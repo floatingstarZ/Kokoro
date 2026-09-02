@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="generator" content="pandoc">
+  <title>Kokoro Source Atlas：Proactive Agent 扩展研究地图</title>
+  <style type="text/css">:root {
+--bg: #0b1020;
+--panel: #121a31;
+--panel-2: #18213d;
+--text: #eef2ff;
+--muted: #a8b2d6;
+--accent: #ff6b9d;
+--accent-2: #7dd3fc;
+--border: #2a365d;
+--good: #5ee6a8;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+margin: 0;
+color: var(--text);
+background:
+radial-gradient(circle at 12% 0%, rgba(255,107,157,.16), transparent 30rem),
+radial-gradient(circle at 90% 8%, rgba(125,211,252,.12), transparent 28rem),
+var(--bg);
+font: 16px/1.72 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+body > header, body > main, body > nav, body > footer { max-width: 1180px; margin-inline: auto; }
+header { padding: 4.8rem 2rem 2rem; }
+header h1 { max-width: 920px; font-size: clamp(2.2rem, 5vw, 4.4rem); line-height: 1.03; letter-spacing: -.045em; margin: 0 0 1rem; }
+header .subtitle { color: var(--accent-2); font-size: 1.2rem; }
+header .date { color: var(--muted); }
+nav#TOC {
+margin: 1rem auto 2rem;
+padding: 1.2rem 2rem;
+border: 1px solid var(--border);
+border-radius: 18px;
+background: rgba(18,26,49,.85);
+backdrop-filter: blur(16px);
+}
+nav#TOC ul { display: flex; flex-wrap: wrap; gap: .55rem 1.1rem; padding: 0; margin: 0; list-style: none; }
+nav#TOC ul ul { display: none; }
+nav#TOC a { color: var(--muted); text-decoration: none; font-size: .92rem; }
+nav#TOC a:hover { color: var(--accent); }
+main { padding: 0 2rem 5rem; }
+section, main > h2, main > h3 { scroll-margin-top: 1rem; }
+h2 { margin: 4rem 0 1rem; font-size: 2rem; letter-spacing: -.03em; border-top: 1px solid var(--border); padding-top: 2rem; }
+h3 { margin-top: 2.4rem; color: var(--accent-2); }
+h4 { color: var(--good); }
+p, li { color: #dbe2ff; }
+a { color: var(--accent-2); text-underline-offset: 3px; }
+a:hover { color: var(--accent); }
+blockquote {
+margin: 1.5rem 0 2rem;
+padding: 1.1rem 1.4rem;
+border-left: 4px solid var(--accent);
+border-radius: 0 14px 14px 0;
+background: linear-gradient(90deg, rgba(255,107,157,.13), rgba(24,33,61,.5));
+}
+code { color: #ffd7e5; background: #202945; padding: .12rem .35rem; border-radius: 5px; }
+pre {
+overflow: auto;
+padding: 1.3rem;
+border: 1px solid var(--border);
+border-radius: 16px;
+background: #080d1a;
+box-shadow: 0 18px 50px rgba(0,0,0,.2);
+}
+pre code { padding: 0; background: transparent; color: #d9e7ff; }
+table {
+display: block;
+width: 100%;
+overflow-x: auto;
+border-collapse: collapse;
+margin: 1.4rem 0 2.2rem;
+border: 1px solid var(--border);
+border-radius: 16px;
+background: rgba(18,26,49,.72);
+}
+th, td { min-width: 150px; padding: .9rem 1rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+th { position: sticky; top: 0; background: var(--panel-2); color: #fff; }
+tr:last-child td { border-bottom: 0; }
+tr:hover td { background: rgba(125,211,252,.04); }
+strong { color: #fff; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 3rem 0; }
+footer { color: var(--muted); padding: 1rem 2rem 3rem; }
+@media (max-width: 700px) {
+header { padding-top: 3rem; }
+header, main, nav#TOC { padding-inline: 1.15rem; }
+nav#TOC { margin-inline: 1rem; }
+th, td { min-width: 190px; }
+}
+</style>
+</head>
+<body>
+<header id="title-block-header">
+  <h1 class="title">Kokoro Source Atlas：Proactive Agent
+扩展研究地图</h1>
+  <p class="subtitle">从主动触发扩展到长期记忆、真实用户、HCI、语音、移动端与协作</p>
+  <p class="date">研究快照：2026-09-02</p>
+</header>
+<nav id="TOC" role="doc-toc">
+<ul>
+<li><a href="#这轮补了什么" id="toc-这轮补了什么">1.
+这轮补了什么</a></li>
+<li><a href="#新增文献精读矩阵" id="toc-新增文献精读矩阵">2.
+新增文献精读矩阵</a>
+<ul>
+<li><a href="#长期个人助手与开放世界" id="toc-长期个人助手与开放世界">2.1 长期个人助手与开放世界</a></li>
+<li><a href="#mobilevoice-与跨模态主动性" id="toc-mobilevoice-与跨模态主动性">2.2 Mobile、Voice
+与跨模态主动性</a></li>
+<li><a href="#真实用户编程与打扰成本" id="toc-真实用户编程与打扰成本">2.3 真实用户、编程与打扰成本</a></li>
+<li><a href="#记忆澄清与主动训练" id="toc-记忆澄清与主动训练">2.4
+记忆、澄清与主动训练</a></li>
+</ul></li>
+<li><a href="#跨论文综合kokoro-应变成四个-policy" id="toc-跨论文综合kokoro-应变成四个-policy">3. 跨论文综合：Kokoro
+应变成四个 policy</a></li>
+<li><a href="#新增-repo-快照" id="toc-新增-repo-快照">4. 新增 repo
+快照</a></li>
+<li><a href="#来源地图与可信度" id="toc-来源地图与可信度">5.
+来源地图与可信度</a></li>
+<li><a href="#对原实验计划的修订" id="toc-对原实验计划的修订">6.
+对原实验计划的修订</a></li>
+<li><a href="#仍然缺什么" id="toc-仍然缺什么">7. 仍然缺什么</a></li>
+</ul>
+</nav>
+<main>
+<blockquote>
+<p>本文是 <a href="review.md">主综述</a> 的第二轮扩展。第一轮建立了
+Kokoro
+的主动介入骨架；本轮专门补齐不同交互表面、真实用户证据和更广的来源层。累计纳入
+<strong>24 篇本地论文、12 个 shallow-clone
+repo</strong>，另有官方标准、数据集页、项目页与 venue
+页面作为交叉验证源。</p>
+</blockquote>
+<h2 id="这轮补了什么">1. 这轮补了什么</h2>
+<p>第一轮的核心证据主要回答“Agent
+能不能主动发现需要、何时介入”。仍缺四块：</p>
+<ol type="1">
+<li><strong>长期任务</strong>：跨天、跨 session、世界在没有新 prompt
+时继续变化；</li>
+<li><strong>真实用户与真实轨迹</strong>：主动建议是否真的提升工作，而非只提高离线
+F1；</li>
+<li><strong>多种交互表面</strong>：mobile、voice、IDE、多人对话的误触发成本并不相同；</li>
+<li><strong>信息不足</strong>：真正的主动不只是“我来做”，还包括知道何时问一个最有价值的问题。</li>
+</ol>
+<p>本轮新增 13 篇论文，分布如下：</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>证据层</th>
+<th>新增研究</th>
+<th>解决的缺口</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>长期个人助手</td>
+<td>π-Bench、VitaBench 2.0、VibeLifeBench</td>
+<td>隐含意图、偏好漂移、跨 session、世界静默变化。</td>
+</tr>
+<tr>
+<td>广域真实任务</td>
+<td>UniClawBench</td>
+<td>双语、Docker、真实工具与 hidden supervisor。</td>
+</tr>
+<tr>
+<td>Mobile / Voice</td>
+<td>FingerTip 20K、ProVoice-Bench</td>
+<td>真实手机轨迹、个性化执行、连续语音中的误触发。</td>
+</tr>
+<tr>
+<td>HCI / 真实人类</td>
+<td>Need Help?、Codellaborator、RealHumanEval</td>
+<td>时机、打扰、presence、用户控制、真实生产力。</td>
+</tr>
+<tr>
+<td>记忆与澄清</td>
+<td>MapDia、Structured Uncertainty / ClarifyBench</td>
+<td>何时借助历史主动转话题；何时应问、问什么、何时停止。</td>
+</tr>
+<tr>
+<td>多人交互</td>
+<td>Proactive Information Support in Small-Group Conversations</td>
+<td>现场多人谈话中的相关性、礼貌与抢话问题。</td>
+</tr>
+<tr>
+<td>训练目标</td>
+<td>BAO</td>
+<td>task success 与 user involvement 的 Pareto frontier。</td>
+</tr>
+</tbody>
+</table>
+<h2 id="新增文献精读矩阵">2. 新增文献精读矩阵</h2>
+<p>所有 PDF 已存入 <code>STUDY/Papers/</code> 并纳入
+PaperIndex。链接同时指向本地全文和权威来源。</p>
+<h3 id="长期个人助手与开放世界">2.1 长期个人助手与开放世界</h3>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr>
+<th>论文</th>
+<th>证据</th>
+<th>对 Kokoro 的影响</th>
+<th>需要警惕</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../../Papers/$π$-Bench:%20Evaluating%20Proactive%20Personal%20Assistant%20Agents%20in%20Long-Horizon%20Workflows.pdf"><span class="math inline"><em>π</em></span>-Bench</a> · <a href="https://arxiv.org/abs/2605.14678">arXiv</a> · <a href="https://simplified-reasoning.github.io/Pi-Bench/">项目页</a></td>
+<td>100 个 multi-turn task、5 类 persona、524 个 hidden intent、678 个
+checklist/rule grader；显式区分 <code>Proc</code> 与
+<code>Comp</code>。</td>
+<td><code>task completion</code> 与
+<code>hidden-intent resolution</code> 必须分别计分；历史
+workspace、文件和 prior session 应成为证据，而不是塞进一段
+persona。</td>
+<td>仍是控制环境；未覆盖真实通知疲劳和敏感账号权限。</td>
+</tr>
+<tr>
+<td><a href="../../../Papers/VitaBench%202.0:%20Evaluating%20Personalized%20and%20Proactive%20Agents%20in%20Long-Term%20User%20Interactions.pdf">VitaBench
+2.0</a> · <a href="https://arxiv.org/abs/2605.27141">arXiv</a> · <a href="https://github.com/meituan-longcat/VitaBench-2.0">GitHub</a></td>
+<td>将任务按单个用户组成时间序列，偏好散落在异构互动中；要求持续抽取、使用、更新偏好，并在缺信息时主动获取。提供可替换
+memory interface。</td>
+<td>Kokoro 的 memory 层应可插拔并支持
+<code>learn / use / update / delete</code> 四类评测；不能只测
+recall。</td>
+<td>当前以 benchmark
+交互为主；真实长期关系里的隐私、遗忘请求和误推断代价仍不足。</td>
+</tr>
+<tr>
+<td><a href="../../../Papers/VibeLifeBench:%20Can%20Your%20Life%20Agent%20Be%20Proactive%20and%20Persistent%20in%20a%20Living%20World?.pdf">VibeLifeBench</a>
+· <a href="https://arxiv.org/abs/2608.10875">arXiv</a> · <a href="https://github.com/evolvent-ai/VibeLifeBench">GitHub</a></td>
+<td>200 个长程任务、10 个生活领域、模拟多周时间线和 22 个 mock
+service；世界会在无 prompt 时静默变化，按 end
+state、timeliness、implicit constraints 评分。</td>
+<td>事件循环必须有 scheduler、re-inspection 和 commitment
+ledger；“没人告诉你变化”应作为核心测试。</td>
+<td>环境和人物为合成；repo 没有统一顶层 license，需要逐目录看授权。</td>
+</tr>
+<tr>
+<td><a href="../../../Papers/UniClawBench:%20A%20Universal%20Benchmark%20for%20Proactive%20Agents%20on%20Real-World%20Tasks.pdf">UniClawBench</a>
+· <a href="https://arxiv.org/abs/2607.08768">arXiv</a> · <a href="https://github.com/HKU-MMLab/UniClawBench">GitHub</a></td>
+<td>400 个中英双语真实任务；live Docker、executor、hidden
+supervisor、user agent 分离。</td>
+<td>可借其 hidden supervisor 设计评测：用户可见信息与评审真相分开，防止
+gate 偷看未来。</td>
+<td>repo 体量大且 task 依赖复杂；更适合 benchmark
+backend，而不是直接嵌入轻量 Kokoro runtime。</td>
+</tr>
+</tbody>
+</table>
+<h3 id="mobilevoice-与跨模态主动性">2.2 Mobile、Voice
+与跨模态主动性</h3>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr>
+<th>论文</th>
+<th>证据</th>
+<th>对 Kokoro 的影响</th>
+<th>需要警惕</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../../Papers/FingerTip%2020K:%20A%20Benchmark%20for%20Proactive%20and%20Personalized%20Mobile%20LLM%20Agents.pdf">FingerTip
+20K</a> · <a href="https://openreview.net/forum?id=n3iFV0gLMc">ICLR
+OpenReview</a> · <a href="https://github.com/tsinghua-fib-lab/FingerTip-20K">GitHub</a></td>
+<td>21,437 条真实 Android 使用示范，来自长期手机使用；拆为 proactive
+task suggestion 与 personalized execution。</td>
+<td>suggestion 与 execution 必须是两个
+policy；用户过去的动作偏好可影响“怎么做”，但不能自动扩大授权。</td>
+<td>手机领域专用；公开 repo 未声明顶层
+license，数据使用需单独核验。</td>
+</tr>
+<tr>
+<td><a href="../../../Papers/From%20Reactive%20to%20Proactive:%20Assessing%20the%20Proactivity%20of%20Voice%20Agents%20via%20ProVoice-Bench.pdf">ProVoice-Bench</a>
+· <a href="https://arxiv.org/abs/2604.15037">arXiv</a></td>
+<td>4 类主动语音任务、1,182 个高质量样本；突出 over-triggering 和
+reasoning gap。</td>
+<td>语音 gate 需要语音活动、turn-taking 和抢话成本；不能把文本
+suggestion 阈值原样搬过去。</td>
+<td>合成 pipeline
+仍占重要位置；真实噪声、口音和多人说话的覆盖有限。</td>
+</tr>
+</tbody>
+</table>
+<h3 id="真实用户编程与打扰成本">2.3 真实用户、编程与打扰成本</h3>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr>
+<th>论文</th>
+<th>证据</th>
+<th>对 Kokoro 的影响</th>
+<th>需要警惕</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../../Papers/Need%20Help?%20Designing%20Proactive%20AI%20Assistants%20for%20Programming.pdf">Need
+Help?</a> · <a href="https://arxiv.org/abs/2410.04596">arXiv</a></td>
+<td>针对编程主动助手的设计与用户研究，公开接口实现与后续数据。</td>
+<td>IDE 是最适合 Kokoro 首发的场景：ground
+truth、状态变化、测试结果和介入后果都较清晰。</td>
+<td>受控任务不能完全代表维护大型真实代码库。</td>
+</tr>
+<tr>
+<td><a href="../../../Papers/Assistance%20or%20Disruption?%20Exploring%20and%20Evaluating%20the%20Design%20and%20Trade-offs%20of%20Proactive%20AI%20Programming%20Support.pdf">Assistance
+or Disruption? / Codellaborator</a> · <a href="https://doi.org/10.1145/3706598.3713357">ACM DOI</a> · <a href="https://kevinpjk.github.io/assets/pdf/codellaborator_chi_2025.pdf">author
+PDF</a></td>
+<td>CHI 2025，18 人 within-subject study；主动 agent
+提升效率但也打断流程，presence indicator 与 interaction context
+可缓解干扰。</td>
+<td>UI 必须展示 agent 正在观察/推理/准备建议的
+presence，并允许用户理解触发上下文。</td>
+<td>样本小；结果更适合形成设计约束，不宜外推为总体效应大小。</td>
+</tr>
+<tr>
+<td><a href="../../../Papers/The%20RealHumanEval:%20Evaluating%20Large%20Language%20Models&#39;%20Abilities%20to%20Support%20Programmers.pdf">RealHumanEval</a>
+· <a href="https://arxiv.org/abs/2404.02806">arXiv</a> · <a href="https://github.com/clinicalml/realhumaneval">GitHub</a></td>
+<td>243 名参与者、7 个 LLM；静态 benchmark
+增益与真实生产力有关，但幅度不成比例，用户偏好与实际表现也不相关。</td>
+<td>不应以 acceptance、like/dislike 或离线 pass rate
+代替用户任务效果；必须记录时间与完成量。</td>
+<td>原研究包含
+chat/autocomplete，不全是主动介入；用于校准评价方法而非直接算法基线。</td>
+</tr>
+<tr>
+<td><a href="../../../Papers/Exploring%20Needs%20and%20Design%20Opportunities%20for%20Proactive%20Information%20Support%20in%20In-Person%20Small-Group%20Conversations.pdf">Proactive
+Information Support in Small-Group Conversations</a> · <a href="https://arxiv.org/abs/2601.17240">arXiv</a></td>
+<td>研究 mixed-reality 场景下现场小组对话的信息支持需求和设计机会。</td>
+<td>多人模式需要
+speaker/role/ownership、公共与私有上下文分离，以及“在谁的回合介入”的协议。</td>
+<td>主要是形成性 HCI 证据，不提供可直接训练的通用 policy。</td>
+</tr>
+</tbody>
+</table>
+<h3 id="记忆澄清与主动训练">2.4 记忆、澄清与主动训练</h3>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr>
+<th>论文</th>
+<th>证据</th>
+<th>对 Kokoro 的影响</th>
+<th>需要警惕</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../../Papers/Interpersonal%20Memory%20Matters:%20A%20New%20Task%20for%20Proactive%20Dialogue%20Utilizing%20Conversational%20History.pdf">Interpersonal
+Memory Matters / MapDia</a> · <a href="https://aclanthology.org/2025.conll-1.4/">ACL Anthology</a> · <a href="https://github.com/FrontierLabs/MapDia">GitHub</a></td>
+<td>定义 memory-aware proactive dialogue；ChMapData
+包含历史话题、当前上下文、转话题时机与 history-informed
+response；方法拆为 summary、retrieval、timing、generation。</td>
+<td><code>memory retrieval</code> 和 <code>是否主动提起</code>
+必须拆开；相关记忆不等于此刻适合提起。</td>
+<td>数据主要由 GPT-4
+生成并经人工验证；中文对话域与生产任务仍有距离。</td>
+</tr>
+<tr>
+<td><a href="../../../Papers/Structured%20Uncertainty%20guided%20Clarification%20for%20LLM%20Agents.pdf">Structured
+Uncertainty / ClarifyBench</a> · <a href="https://aclanthology.org/2026.findings-acl.2028/">ACL
+Anthology</a> · <a href="https://arxiv.org/abs/2511.08798">arXiv</a></td>
+<td>在工具参数域上建模 specification uncertainty，以 EVPI
+和提问成本选问题；coverage 提高 7–39%，问题数减少 1.5–2.7×；GRPO 后
+When2Call 从约 36% 提升至约 63–65%。</td>
+<td><code>clarify</code>
+不应是低置信度兜底，而应计算问题的信息价值、成本和停止条件。</td>
+<td>依赖已知工具参数空间；开放世界需求未必能被枚举为干净 domain。</td>
+</tr>
+<tr>
+<td><a href="../../../Papers/Pushing%20Forward%20Pareto%20Frontiers%20of%20Proactive%20Agents%20with%20Behavioral%20Agentic%20Optimization.pdf">BAO</a>
+· <a href="https://arxiv.org/abs/2602.11351">arXiv</a> · <a href="https://proactive-agentic-rl.github.io/">项目页</a></td>
+<td>将 task reward 与 user involvement 显式组成多目标；增强
+retrospective reasoning / prospective planning，同时正则冗余互动。</td>
+<td>Kokoro 的目标应报告 Pareto frontier，而不是把 user burden
+固定折成一个不可解释 scalar。</td>
+<td>UserRL 类环境仍依赖模拟互动；frontier
+在真人场景是否保持需复验。</td>
+</tr>
+</tbody>
+</table>
+<h2 id="跨论文综合kokoro-应变成四个-policy">3. 跨论文综合：Kokoro
+应变成四个 policy</h2>
+<p>“Proactive policy”过于笼统。更可靠的结构是四个可单独训练和校准的
+policy：</p>
+<pre class="text"><code>Need policy        这里是否存在潜在需要？证据是什么，何时过期？
+Acquire policy     信息不足时，是观察、检索、询问，还是保持沉默？
+Intervene policy   此刻的净收益是否高于打断、隐私与越权成本？
+Act policy         只建议、请求确认，还是执行可逆且已授权的动作？</code></pre>
+<p>这四层对应不同 ground truth：</p>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr>
+<th>Policy</th>
+<th>正例</th>
+<th>负例</th>
+<th>首要指标</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Need</td>
+<td>后续真实需求可由当前证据提前推断。</td>
+<td>巧合、未来泄漏、无行动价值的变化。</td>
+<td>calibrated precision、lead time。</td>
+</tr>
+<tr>
+<td>Acquire</td>
+<td>一个观察或问题显著改变正确动作分布。</td>
+<td>冗余追问、问题无法改变决定。</td>
+<td>information gain / question、user effort。</td>
+</tr>
+<tr>
+<td>Intervene</td>
+<td>当前介入比延迟或沉默净收益更高。</td>
+<td>打断心流、旧建议、重复提醒。</td>
+<td>false alarms/hour、harmful intervention。</td>
+</tr>
+<tr>
+<td>Act</td>
+<td>权限充分、可逆、风险低且 action grounded。</td>
+<td>不可逆、外发、敏感或跨主体动作。</td>
+<td>unauthorized action 必须为 0。</td>
+</tr>
+</tbody>
+</table>
+<h2 id="新增-repo-快照">4. 新增 repo 快照</h2>
+<p>快照时间为 2026-09-02；stars 是当日查询值，commit 是本地 shallow
+clone 固定点。</p>
+<table>
+<colgroup>
+<col style="width: 18%" />
+<col style="width: 25%" />
+<col style="width: 18%" />
+<col style="width: 18%" />
+<col style="width: 18%" />
+</colgroup>
+<thead>
+<tr>
+<th>Repo</th>
+<th style="text-align: right;">Stars</th>
+<th>License</th>
+<th>Commit</th>
+<th>本地用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/Simplified-Reasoning/Pi-Bench">Simplified-Reasoning/Pi-Bench</a></td>
+<td style="text-align: right;">59</td>
+<td>Apache-2.0</td>
+<td><code>383910b16987</code></td>
+<td>长程 hidden-intent、workspace 和 grader 设计；<a href="../repos/Pi-Bench/"><code>repos/Pi-Bench</code></a>。</td>
+</tr>
+<tr>
+<td><a href="https://github.com/meituan-longcat/VitaBench-2.0">meituan-longcat/VitaBench-2.0</a></td>
+<td style="text-align: right;">64</td>
+<td>MIT</td>
+<td><code>f60169e89f30</code></td>
+<td>长期 preference 与 memory interface；<a href="../repos/VitaBench-2.0/"><code>repos/VitaBench-2.0</code></a>。</td>
+</tr>
+<tr>
+<td><a href="https://github.com/HKU-MMLab/UniClawBench">HKU-MMLab/UniClawBench</a></td>
+<td style="text-align: right;">39</td>
+<td>MIT</td>
+<td><code>a8ac4df6c554</code></td>
+<td>双语真实 task、Docker 与 hidden supervisor；<a href="../repos/UniClawBench/"><code>repos/UniClawBench</code></a>。</td>
+</tr>
+<tr>
+<td><a href="https://github.com/clinicalml/realhumaneval">clinicalml/realhumaneval</a></td>
+<td style="text-align: right;">24</td>
+<td>CC0-1.0</td>
+<td><code>29de154c6300</code></td>
+<td>用户实验界面、真实交互日志和分析；<a href="../repos/realhumaneval/"><code>repos/realhumaneval</code></a>。</td>
+</tr>
+<tr>
+<td><a href="https://github.com/evolvent-ai/VibeLifeBench">evolvent-ai/VibeLifeBench</a></td>
+<td style="text-align: right;">15</td>
+<td>mixed / no top-level license</td>
+<td><code>60a042e40537</code></td>
+<td>多周世界和 atomic verifier；<a href="../repos/VibeLifeBench/"><code>repos/VibeLifeBench</code></a>。</td>
+</tr>
+<tr>
+<td><a href="https://github.com/tsinghua-fib-lab/FingerTip-20K">tsinghua-fib-lab/FingerTip-20K</a></td>
+<td style="text-align: right;">9</td>
+<td>未声明</td>
+<td><code>e73a4dac3bd1</code></td>
+<td>mobile suggestion / personalized execution 数据格式；<a href="../repos/FingerTip-20K/"><code>repos/FingerTip-20K</code></a>。</td>
+</tr>
+<tr>
+<td><a href="https://github.com/FrontierLabs/MapDia">FrontierLabs/MapDia</a></td>
+<td style="text-align: right;">3</td>
+<td>Apache-2.0</td>
+<td><code>9e8ac4afc335</code></td>
+<td>summary → retrieval → timing → generation；<a href="../repos/MapDia/"><code>repos/MapDia</code></a>。</td>
+</tr>
+</tbody>
+</table>
+<p>加上第一轮 5 个 repo，本地 Kokoro radar 共 12 个。clone
+的目的为审计接口和复现实验，不代表依赖推荐；无明确 license
+的项目只作阅读源。</p>
+<h2 id="来源地图与可信度">5. 来源地图与可信度</h2>
+<p>本轮不再只以 arXiv + GitHub 为来源。采用如下证据梯度：</p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>级别</th>
+<th>来源</th>
+<th>用法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A</td>
+<td><a href="https://aclanthology.org/">ACL Anthology</a>、<a href="https://openreview.net/">OpenReview</a>、ACM DOI / 作者
+camera-ready</td>
+<td>确认正式版本、venue、页码、方法和实验。</td>
+</tr>
+<tr>
+<td>A-</td>
+<td>arXiv 正文与 revision metadata</td>
+<td>下载全文、获取最新修订；若 venue
+已有正式版，文档同时链接正式页。</td>
+</tr>
+<tr>
+<td>B+</td>
+<td>官方项目页、官方 GitHub、官方 Hugging Face dataset</td>
+<td>核验代码、数据规模、运行入口、license 与开放状态。</td>
+</tr>
+<tr>
+<td>B</td>
+<td>作者实验室页面、Amazon Science 等作者机构页面</td>
+<td>补充 publication / dataset 信息。</td>
+</tr>
+<tr>
+<td>Radar</td>
+<td>awesome list、论文索引、社区讨论</td>
+<td>只用于发现候选，不单独支撑结论。</td>
+</tr>
+</tbody>
+</table>
+<p>关键交叉验证示例：</p>
+<ul>
+<li>FingerTip 同时核对 <a href="https://openreview.net/forum?id=n3iFV0gLMc">ICLR 2026
+OpenReview</a>、<a href="https://github.com/tsinghua-fib-lab/FingerTip-20K">官方 repo</a>
+和 arXiv；</li>
+<li>MapDia 同时核对 <a href="https://aclanthology.org/2025.conll-1.4/">CoNLL 2025 ACL
+Anthology</a>、arXiv 和 repo；</li>
+<li>ClarifyBench 同时核对 <a href="https://aclanthology.org/2026.findings-acl.2028/">Findings ACL
+2026</a> 和 arXiv revision；</li>
+<li>Codellaborator 同时核对 <a href="https://doi.org/10.1145/3706598.3713357">ACM DOI</a> 与作者公开
+PDF；</li>
+<li>ProMISe 暂列扩展源：<a href="https://aclanthology.org/2024.findings-eacl.124.pdf">EACL 2024 ACL
+PDF</a>、<a href="https://www.amazon.science/publications/promise-a-proactive-multi-turn-dialogue-dataset-for-information-seeking-intent-resolution">Amazon
+Science</a>。它适合研究 suggested-question dialogue，但与 Kokoro
+的环境触发距离较远，因此本轮未作为核心下载项。</li>
+</ul>
+<h2 id="对原实验计划的修订">6. 对原实验计划的修订</h2>
+<p>原 Phase 0 仍成立，但数据集应从单一 IDE replay 扩成三层：</p>
+<ol type="1">
+<li><strong>Kokoro-IDE Real Trace</strong>：真实 editor/terminal/test
+事件，测生产力和打断；</li>
+<li><strong>Kokoro-Long</strong>：从 π-Bench、VitaBench
+2.0、VibeLifeBench 接入跨 session 任务，测 hidden intent、偏好更新和
+commitment；</li>
+<li><strong>Kokoro-Surface</strong>：从 mobile/voice/group dialogue
+抽取小型 transfer split，只测 gate 能否感知不同 interruption
+cost，不追求统一 action policy。</li>
+</ol>
+<p>首轮报告至少画三张 frontier，而不是只给一个 F1：</p>
+<ul>
+<li>proactive utility vs. user-involved actions；</li>
+<li>task success vs. false alarms/hour；</li>
+<li>personalization gain vs. retained private memory。</li>
+</ul>
+<h2 id="仍然缺什么">7. 仍然缺什么</h2>
+<ul>
+<li>持续数月、用户可删除记忆的真实部署数据；</li>
+<li>对拒绝、撤销、禁用某类建议的长期行为研究；</li>
+<li>多人协作中的授权归属和 private-to-public leakage；</li>
+<li>低资源语言、口音、无障碍使用与跨文化打断规范；</li>
+<li>对“主动但不执行”的真实成本核算：一次建议本身也可能改变用户注意力；</li>
+<li>能同时报告 task value、认知负荷、隐私成本和安全事件的统一 human
+study protocol。</li>
+</ul>
+<p>当前最重要的研究结论是：<strong>Kokoro
+不应训练一个更爱说话的模型，而应训练一个能区分需要、信息价值、介入价值和行动权限的分层决策系统。</strong></p>
+</main>
+<footer>由同目录 Markdown 源文件生成；论文与 repo 快照日期见正文。</footer>
+</body>
+</html>

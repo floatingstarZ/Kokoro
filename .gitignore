@@ -1,0 +1,11 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+
+# Third-party research snapshots are large independent Git repositories.
+# Keep the reproducible upstream/commit manifest in repos/README.md instead.
+repos/*/

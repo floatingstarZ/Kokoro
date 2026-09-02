@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="$if(lang)$$lang$$else$zh-CN$endif$">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="generator" content="pandoc">
+  <title>$title$</title>
+$for(css)$
+  <link rel="stylesheet" href="$css$">
+$endfor$
+</head>
+<body>
+<header id="title-block-header">
+  <h1 class="title">$title$</h1>
+$if(subtitle)$
+  <p class="subtitle">$subtitle$</p>
+$endif$
+$if(date)$
+  <p class="date">研究快照：$date$</p>
+$endif$
+</header>
+$if(toc)$
+<nav id="TOC" role="doc-toc">
+$toc$
+</nav>
+$endif$
+<main>
+$body$
+</main>
+<footer>由同目录 Markdown 源文件生成；论文与 repo 快照日期见正文。</footer>
+</body>
+</html>
