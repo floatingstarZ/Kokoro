@@ -10,7 +10,12 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
+kokoro = "kokoro.cli:main"
 kokoro-replay = "kokoro.cli:main"
+kokoro-capture-proxy = "kokoro.infra.trajectory.capture_proxy:main"
+kokoro-codex-oauth-proxy = "kokoro.infra.trajectory.codex_oauth_proxy:main"
+kokoro-codex-capture = "kokoro.infra.trajectory.stack:main"
+kokoro-monitor = "kokoro.infra.monitor:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

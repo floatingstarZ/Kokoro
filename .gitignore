@@ -5,6 +5,11 @@ __pycache__/
 .coverage
 htmlcov/
 .venv/
+runs/
+.env
+build/
+dist/
+*.egg-info/
 
 # Third-party research snapshots are large independent Git repositories.
 # Keep the reproducible upstream/commit manifest in repos/README.md instead.
