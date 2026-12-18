@@ -40,6 +40,8 @@ def message(i, sid=MAIN):
         output = "订单核验明细。" * 1400 + "😀末尾唯一位置✦" + "已核对。" * 60
     if i == 50:
         body, output = "Straße 和中文", "附件 Repo/CaSe.AA 已存档"
+    if i == TOTAL - 48:
+        output += "\n本批的补充说明。" * 45
     if i == CUT:
         body = "分叉界线"
     if i == CUT + 1:

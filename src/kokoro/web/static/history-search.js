@@ -5,7 +5,8 @@
 (()=>{
   const pane=$("historyPane"),input=$("findText"),hits=$("findHits"),detail=$("findContext");
   const status=$("findNote"),entry=$("historyFind");
-  let request,pages,page,context,chosen,returnTop,returnHit;
+  const reader=$("scroll"),logSize=()=>document.documentElement.style.getPropertyValue("--log-size");
+  let request,pages,page,context,chosen,returnTop,returnHit,bookmark;
   function note(text="",error=false){
     if(status.textContent!==text)status.textContent=text;
     status.hidden=!text;
@@ -45,12 +46,20 @@
     $("scroll").inert=$("logNav").inert=false;
     input.value="";
     reset();
+    // Font controls can reflow the hidden reader many times. When the user
+    // returns at the original size, restore the original offset within a turn.
+    if(focus&&bookmark?.offsets&&bookmark.width===reader.clientWidth&&bookmark.font===logSize()){
+      restoreReading(reader,bookmark.offsets);
+      rememberReading();
+    }
+    bookmark=null;
     if(focus)entry.focus({preventScroll:true});
   }
   entry.hidden=false;
   entry.onclick=()=>{
     if(!transcript||inCLI)return;
     reset();
+    if(!atBottom(reader))bookmark={offsets:visibleRecords(reader),width:reader.clientWidth,font:logSize()};
     transcript.closeSearch=()=>close(false);
     $("scroll").inert=$("logNav").inert=true;
     pane.hidden=false;

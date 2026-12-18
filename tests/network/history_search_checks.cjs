@@ -289,6 +289,21 @@ const range=(a,b)=>Array.from({length:b-a+1},(_,i)=>"msg:a-"+(a+i));
     assert.equal(await p.inputValue("#prompt"),draft);
     await shot("06-return");
 
+    // Changing size while searching must not reset the hidden reader to a heading.
+    assert(await p.evaluate(n=>locateRecord("msg:a-"+n,-72),n));
+    const partial=await measure(n,"partly visible");
+    await open();await search("老码头");await select("老码头");
+    await click("#fontBtn");
+    await p.locator("#logFont button:last-child").click({clickCount:10});
+    await paint();
+    assert(await p.locator("#findContext .hit mark").evaluate(m=>{
+      const r=m.getBoundingClientRect(),v=m.closest("#findContext").getBoundingClientRect();
+      return getComputedStyle(m).fontSize==="24px"&&r.top<v.bottom&&r.bottom>v.top;
+    }));
+    await click("#fontReset");await click("#fontBtn");await click("#findClose");
+    assert(Math.abs(partial-await measure(n,"return after resizing"))<=1);
+    assert.equal(await p.inputValue("#prompt"),draft);
+
     await open();
     assert.equal((await search("蓝桥")).hits[0].record,"msg:a-"+(total+113));
     await search("同刻同文");assert.equal(await p.locator(".findHit").count(),2);
