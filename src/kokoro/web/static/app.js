@@ -317,7 +317,7 @@ function renderLog(a){
   }
   area.dataset.current=selected;
   $("messages")._version=data.history_version;
-  $("logNav").hidden=false;
+  $("logNav").hidden=!t.rows.length;
   $("logArchive").hidden=!a.closed_at;
   if(a.closed_at)replace("logArchive",'<div>会话已关闭 · '+stamp(a.closed_at)+'<br>重新打开后继续排队消息和定时器。</div>');
   updateComposer();

@@ -32,7 +32,7 @@ const range=(first,last)=>Array.from({length:last-first+1},(_,i)=>key(i+first));
         const r=el.getBoundingClientRect();
         return r.bottom>viewport.top&&r.top<viewport.bottom;
       }).map(el=>[el.dataset.record,el.getBoundingClientRect().top-viewport.top]);
-      return {visible,top:s.scrollTop,gap:s.scrollHeight-s.scrollTop-s.clientHeight,overflow:s.scrollWidth-s.clientWidth,
+      return {visible,top:s.scrollTop,height:s.clientHeight,gap:s.scrollHeight-s.scrollTop-s.clientHeight,overflow:s.scrollWidth-s.clientWidth,
         count:rows.length,first:rows[0].dataset.record,last:rows.at(-1).dataset.record};
     });
     positions.push({label,...info});
@@ -99,9 +99,11 @@ const range=(first,last)=>Array.from({length:last-first+1},(_,i)=>key(i+first));
     await jump(main);
     await count(100);
     assert.deepEqual(await keys(),range(266,365));
-    assert((await measure("initial")).gap<=1);
+    const initial=await measure("initial");
+    assert(initial.gap<=1);
     await top();
     const first=await measure("top");
+    assert.equal(first.height,initial.height);
     await shot("01-top");
     await p.waitForResponse(r=>r.url()===url+"/api"&&r.request().postDataJSON().history_version);
     assert.equal(history().length,0);

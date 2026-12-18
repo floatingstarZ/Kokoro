@@ -84,8 +84,11 @@ h1{font-size:24px;margin:14px 0 8px;letter-spacing:-.6px}
 #scroll #older{align-self:center;margin:14px auto 0;color:var(--accent);font-size:13px}
 #scroll #older:disabled{opacity:1;color:var(--muted)}
 #scroll .historyGap{text-align:center;color:var(--muted);margin-top:16px;font-size:12px}
-#logNav{display:flex;flex:none;justify-content:center;gap:8px}
-#logNav button{min-height:34px;background:var(--soft);border:1px solid #49436c;border-radius:18px;color:var(--accent);font-size:13px}
+/* Use the last article's bottom margin for navigation. Showing the button
+   after a scroll event must not shrink the viewport under the reader. */
+#scroll #messages article:last-child{margin-bottom:0}
+#logNav{display:flex;flex:none;height:32px;justify-content:center;gap:8px}
+#logNav button{padding:4px 12px;background:var(--soft);border:1px solid #49436c;border-radius:18px;color:var(--accent);font-size:13px}
 #logNav button:hover{background:#312e49}
 #messages,#bottom{width:min(100%,870px);margin:0 auto;padding:24px 36px}
 #messages .bubble,#messages .response p{font-size:var(--log-size,14px)}
