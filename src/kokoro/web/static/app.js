@@ -11,6 +11,7 @@ let inCLI = true;
 let replyFocus=0, replyScroll="", inbox, transcript;
 function view(native) {
   rememberReading(native);
+  resetAttention();
   if(native)resetGoal();
   leaveLog();
   replyFocus=0;
@@ -117,18 +118,21 @@ $("stats").onclick=()=>{
 };
 
 const button=(action,text,id)=>'<button type="button" data-action="'+action+'" data-id="'+esc(id)+'">'+text+'</button>';
+const reviewButton=id=>button("review","核对并解除阻塞",id);
+const unknownResult="连接中断，未确认结果，未自动重发。";
+const messageSource=m=>m.timer_id?.startsWith("patrol:")?"Goal 巡检":m.timer_id?"触发器"+(m.sender==="user"?"":" · "+m.sender):m.sender==="user"?"你":(m.reply_to?"回信 · ":"来自 ")+m.sender;
 function renderMessage(m,name,focused,early) {
-  const src=m.timer_id?.startsWith("patrol:")?"Goal 巡检":m.timer_id?"触发器"+(m.sender==="user"?"":" · "+m.sender):m.sender==="user"?"你":(m.reply_to?"回信 · ":"来自 ")+m.sender;
-  const actions=m.inherited?"":m.state==="running"?button("interrupt","中断",m.id):m.state==="queued"?button("drop","撤回",m.id):m.state==="unknown"?button("review","核对并解除阻塞",m.id):"";
+  const src=messageSource(m);
+  const actions=m.inherited?"":m.state==="running"?button("interrupt","中断",m.id):m.state==="queued"?button("drop","撤回",m.id):m.state==="unknown"?reviewButton(m.id):"";
   const brief=m.depth===1&&m.sender==="user"&&m.body.startsWith("【KoKoRo · 首次对齐】");
   const body=brief?'<details><summary>首次对齐 · 查看带入的记录</summary>'+esc(m.body)+'</details>':esc(m.body);
   const key=m.record;
   let html='<article data-record="'+esc(key)+'"'+(focused?' class="located"':'')+'><div class="question"><div class="bubble">'+body+'</div><div class="meta">'+(m.inherited?'继承 · ':'')+esc(src)+' · '+time(m.ts)+' · '+esc(states[m.state]||m.state)+actions+'</div></div>';
   if(m.output || m.state==="running" || m.state==="unknown"){
-    const fallback=m.state==="unknown"?"连接中断，未确认结果，未自动重发。":"正在处理…";
-    html+='<div class="response">'+avatar(name)+'<div><b>'+esc(name)+'</b>'+(focused?' <small>已定位 · 最终回复</small>':'')+'<p>'+esc(m.output||fallback)+'</p><small>'+esc(m.activity)+'</small></div></div>';
+    const fallback=m.state==="unknown"?unknownResult:"正在处理…";
+    html+='<div class="response">'+avatar(name)+'<div><b>'+esc(name)+'</b>'+(focused&&m.focus?' <small>已定位 · 最终回复</small>':'')+'<p>'+esc(m.output||fallback)+'</p><small>'+esc(m.activity)+'</small></div></div>';
   }
-  return html+(early?'<div class="historyGap">已定位到较早的回复 · 继续向前翻阅可查看中间记录</div>':"")+"</article>";
+  return html+(early?'<div class="historyGap">已定位到较早的记录 · 继续向前翻阅可查看中间记录</div>':"")+"</article>";
 }
 function atBottom(area){
   return area.scrollHeight-area.scrollTop-area.clientHeight<=1;
@@ -325,7 +329,7 @@ function renderLog(a){
   const offsets=transcript?(reading?visibleRecords(area):null):saved?.offsets;
   const t=transcript??=saved?.history??{rows:[],gaps:new Set()};
   const recent=recordWindow(data.messages,selected);
-  t.focus=data.messages.find(m=>m.focus);
+  t.focus=data.messages.find(m=>m.focus||m.earlier);
   // Overlap alone doesn't protect the first visible row, including a saved
   // bookmark. Only slide an unexpanded window if that row will survive.
   const anchor=offsets?.keys().next().value;
@@ -413,6 +417,7 @@ function render(){
   replace("current",a?source+avatar(a.name)+"<b>"+esc(a.name)+"</b>"+status(a,true):"工作空间");
   agentList();
   syncInbox();
+  syncAttention(data.attention);
   const checks=patrols.map(w=>`<button class="watchTimer" data-sid="${w.patrol_sid}" title="查看 Goal · ${esc(w.patrol_name)}">
     ${icon("clock")}<b>${esc(w.patrol_name)}</b>巡检 · ${time(w.patrol_due)}</button>`).join("");
   replace("timers",checks+data.timers.map(t=>'<div class="timer">'+button("cancel","取消",t.id)+"<b>"+esc(t.name)+"</b><p title=\""+esc(t.body)+"\">"+esc(t.body)+"</p><small>每 "+t.seconds+" 秒 · 剩 "+t.remaining+" 次 · "+(t.paused?"已暂停":time(t.due))+"</small></div>").join("")||'<div class="hint">暂无定时消息</div>');
@@ -422,8 +427,7 @@ function render(){
   if(inCLI){cli.open(a,data.terminal);return;}
   if(cli.term)cli.close();
   if(data.messages)renderLog(a);
-  const req=data.approval;
-  replace("approval",req?"<b>需要你审批 · "+esc(req.kind)+"</b><pre>"+esc(JSON.stringify(req.details,null,2))+"</pre>"+button("decline","拒绝",req.token)+button("accept","允许这一次",req.token):"");
+  renderAttention(a);
   $("prompt").placeholder="给 "+a.name+" 发消息"+(a.state==="running"?"，将在本轮结束后投递":"");
   if(replyScroll==="locate"&&!document.hidden&&!$("dialog").open&&!(narrow.matches&&document.body.classList.contains("collapsed"))){
     const target=$("messages").querySelector(".located .response");
@@ -438,6 +442,7 @@ function render(){
 }
 function selectAgent(sid,forceOpen=false){
   rememberReading();
+  resetAttention();
   resetGoal();
   const saved=readings.get(sid);
   if(selected!==sid)cli.close();
@@ -450,6 +455,7 @@ function selectAgent(sid,forceOpen=false){
   $("views").hidden=true;
   leaveLog();
   $("prompt").value=drafts.get(sid)||"";
+  replace("approval","");
   $("bottom").hidden=true;
   $("details").hidden=true;
   $("welcome").hidden=true;
@@ -469,11 +475,15 @@ async function refresh(poll=false){
   let retry=true;
   try{
     const network=!$("network").hidden;
+    const list=$("dialog").open&&$("attentionList"),item=list?.item;
     const panel=network?"network":!$("dialog").open?"":
-      $("terminalPanel")?"terminals":$("sharedPanel")?.dataset.tab||"";
+      $("terminalPanel")?"terminals":list&&(!item||item.checking)?"attention":$("sharedPanel")?.dataset.tab||"";
     const reuse=poll&&replyScroll!=="locate"&&(!network||networkWidth===innerWidth);
     const next=await api({action:"state",panel,flow:network||panel==="flow",sid:network||inCLI?null:selected,
       state_version:reuse&&data?.state_version||null,
+      attention:!network,attention_item:item&&item.detail===undefined?{sid:item.sid,kind:item.kind,id:item.id}:undefined,
+      review_id:!network&&!inCLI&&attentionFocus?.kind==="review"?attentionFocus.id:undefined,
+      approval_key:!network&&!inCLI&&attentionFocus?.kind==="approval"?attentionFocus.id:undefined,
       reply_version:network?undefined:inbox?.version||null,reply:!network&&!inCLI&&replyFocus||undefined,
       subagents:network&&expandedSid||undefined,history_version:inCLI?null:$("messages")._version});
     if(n!==seq)return;
@@ -493,13 +503,14 @@ async function refresh(poll=false){
       }
       return;
     }
+    if(!Array.isArray(next?.agents))throw new Error("未能读取会话状态");
     data=next;
     if(readings.size){
       const live=new Set(data.agents.map(a=>a.sid));
       for(const sid of readings.keys())if(!live.has(sid))readings.delete(sid);
     }
     if(network){networkWidth=innerWidth;return drawNetwork()}
-    if(selected&&!current()){cli.close();inCLI=true}
+    if(selected&&!current()){resetAttention();cli.close();inCLI=true}
     if(!selected && data.agents.length){
       const old=sessionStorage.getItem("agent:"+data.cwd);
       selectAgent((data.agents.find(a=>a.sid===old)||data.agents.find(a=>!a.closed_at)||data.agents[0]).sid);
@@ -525,7 +536,7 @@ async function refresh(poll=false){
   }catch(e){
     if(n!==seq)return;
     if(data)data.state_version=null;
-    if(selected && !inCLI && e.code==="session_missing"){inCLI=true;return refresh()}
+    if(selected && !inCLI && e.code==="session_missing"){resetAttention();inCLI=true;return refresh()}
     // Polling reads state only. Never replay a submitted action after a disconnect.
     // A truncated JSON body can fail after the 200 headers have arrived.
     retry=e.name==="NetworkError"||e.status===200||e.status>=500;
@@ -538,6 +549,7 @@ async function refresh(poll=false){
     if($("terminalPanel"))replace("terminalPanel",esc(e.message));
     $("connection").className="dot offline";
     $("connectionText").textContent=retry?"重新连接中":"刷新失败";
+    syncAttention(null);
     if(!inCLI&&current()?.goal)goalUnavailable("Goal 加载失败");
     notice(e.message+(retry?"，正在重试。":""));
   } finally {
@@ -604,10 +616,9 @@ document.addEventListener("click",async e=>{
   if(el.hasAttribute("data-timer"))return schedule();
   if(!action)return;
   if(action==="interrupt")return manage({...current(),active_id:id},action);
-  if(action==="review" && !confirm("请先核对历史和实际工作结果。确认后保留这条未确认记录并放行队列，不会重发。"))return;
+  if(["review","accept","decline"].includes(action))return resolveAttention(el);
   const request={action,sid:selected,name:current()?.name,id};
   if(action==="cancel")request.timer_id=id;
-  if(action==="accept"||action==="decline")Object.assign(request,{action:"approval",token:id,allow:action==="accept"});
   try{await api(request);error=""}catch(e){error=e.message}
   refresh();
 });
@@ -690,6 +701,7 @@ $("composer").onsubmit=async e=>{
 };
 function routeView(){
   if(transcript){rememberReading();leaveLog()}
+  resetAttention();
   const network=location.hash==="#network";
   if(location.hash.startsWith("#agent=")){
     const params=new URLSearchParams(location.hash.slice(1));

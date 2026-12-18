@@ -809,3 +809,54 @@ main:has(#historyPane:not([hidden])) #goalBar{display:none}
   #historyPane .part{gap:8px}
   #historyPane #findContext article{padding-inline:8px}
 }
+
+/* Space-wide attention and the selected record. */
+#attentionBtn{flex:none;margin:-7px 3px 11px;padding:6px 10px;gap:8px;color:#afb4c4;font-size:13px;border:1px solid var(--line)}
+#attentionBtn.due{background:#362b20;border-color:#58452c;color:#ffda9c}
+#attentionBtn:hover{border-color:currentColor}
+#attentionBtn svg{width:16px;height:16px}
+#attentionBtn b{margin-left:auto;min-width:20px;padding:0 5px;border-radius:7px;background:#ffffff12;font-size:12px}
+#attentionBtn.due b{color:#332716;background:var(--patrol)}
+#toggle.hasAttention{position:relative}
+#toggle.hasAttention:before{content:"";position:absolute;right:2px;bottom:3px;width:7px;height:7px;border-radius:50%;background:var(--patrol)}
+#dialog:has(#attentionList){width:min(488px,95vw);padding:clamp(14px,4vw,24px)}
+#attentionList{max-height:60dvh;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+#attentionList button[data-need]{display:grid;width:100%;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;padding:12px 6px;border-top:1px solid #ffffff10;text-align:left}
+#attentionList button[data-need]:hover{background:#ffffff0d}
+#attentionList b,#attentionList small,#attentionBar b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#attentionList small{margin-top:3px;color:#b0b5c4}
+#attentionList [data-need]>span:last-of-type{text-align:right;color:var(--patrol);font-size:12px}
+#attentionList [data-kind=review]>span:last-of-type{color:var(--accent)}
+#attentionList time{display:block;font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted)}
+#attentionList svg,#attentionBar svg{width:14px;height:14px}
+#attentionList .needNav{display:flex;justify-content:space-between;gap:6px;margin-bottom:10px}
+#attentionList .needNav button{padding:4px;color:var(--accent);font-size:13px}
+#attentionDetail{overflow-wrap:anywhere;border-top:1px solid var(--line);padding-top:10px}
+#attentionDetail small{white-space:normal}
+#attentionDetail .needBody,#attentionDetail .needResult,#attentionDetail pre{margin:9px 0;white-space:pre-wrap;overflow:auto;max-height:17dvh;padding:9px 11px;background:var(--bg);border-radius:9px;scrollbar-width:thin}
+#attentionDetail .needBody{background:#332e50;max-height:13dvh}
+#attentionDetail pre{max-height:20dvh}
+#attentionDetail b,#attentionList [role=alert]{color:var(--patrol)}
+#attentionDetail [role]{margin:4px 0;font-size:13px}
+#attentionDetail button{background:#ffffff0c;margin-right:6px}
+#attentionDetail [data-action=accept]{color:#352710;background:#ffda9c}
+#attentionDetail [data-action=review]{background:#493f72;color:#fff}
+#attentionDetail button:hover{filter:brightness(1.14)}
+#attentionBar{display:flex;align-items:center;gap:6px;font-size:13px;color:#d4cfe6;background:var(--soft);padding:4px clamp(8px,3vw,32px);flex:none}
+#attentionBar>span{margin-right:auto;white-space:nowrap}
+#attentionBar button{padding:4px 8px;white-space:nowrap;font-size:12px;gap:4px;color:var(--accent);background:#ffffff08}
+#attentionBar button[data-need]{min-width:0;background:#493f72;color:#fff}
+#attentionBar .icon{flex:none;width:26px;height:26px;color:var(--muted);background:none}
+#attentionBar button:hover{background:#ffffff22}
+#attentionBar:not([hidden])~#bottom #approval:not(:empty){display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto minmax(0,1fr) auto;padding:10px 14px;gap:6px;max-height:38dvh}
+#attentionBar:not([hidden])~#bottom #approval :is(b,pre){grid-column:1/-1;margin:0}
+#attentionBar:not([hidden])~#bottom #approval button{justify-self:start;background:#ffffff0c}
+#attentionBar:not([hidden])~#bottom #approval [data-action=accept]{background:#ffda9c;color:#352710}
+#attentionBar:not([hidden])~#scroll article.located .bubble{outline:2px solid var(--accent);scroll-margin-top:10px}
+#attentionBar:not([hidden])~#scroll article.located .meta button{padding:5px 7px;background:#38314f}
+@media(max-width:420px){
+  #attentionList button[data-need]{grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
+  #attentionList .avatar{display:none}
+  #attentionBar{font-size:12px}
+  #attentionBar:not([hidden])~#bottom #approval:not(:empty){padding:8px 10px}
+}

@@ -97,6 +97,7 @@ class WebRefresh(unittest.TestCase):
         s = self.s
         with s.db:
             s.db.execute("UPDATE messages SET state='running',started=2 WHERE id='m'")
+            s.db.execute("UPDATE agents SET thread='t' WHERE sid='a'")
         s.live["turn"] = dict(output="一", activity="读取")
         total = s.db.total_changes
         view = self.stable(panel="", sid="a")
@@ -108,7 +109,7 @@ class WebRefresh(unittest.TestCase):
         state = self.read(**view)
         self.assertEqual(state["messages"][0]["activity"], "检查")
         view["state_version"] = state["state_version"]
-        s.approvals["甲"] = dict(kind="test", details={"value": 1})
+        s.approvals["甲"] = dict(id=1, kind="test", token="test", details={"threadId": "t", "turnId": "turn", "value": 1})
         state = self.read(**view)
         self.assertEqual(state["agents"][0]["state"], "waiting")
         view["state_version"] = state["state_version"]

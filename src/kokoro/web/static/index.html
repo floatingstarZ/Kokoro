@@ -62,6 +62,10 @@
     <button id="repliesBtn" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 17H3V4h18v13h-9l-6 4v-4zM7 9h10M7 13h6"/></svg>最新回复<span id="replyCount" hidden></span></button>
     <a href="#network" id="networkLink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6" cy="13" r="3"/><circle cx="17" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.4 11 6.5-4.5M8.5 14.5l7 3.5M17 8l1 8"/></svg>协作星图<span>实时</span></a>
   </div>
+  <button id="attentionBtn" aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20a3 3 0 0 0 4 0"/></svg>
+    需要我处理<b id="attentionCount">…</b><svg><use href="#chevron"/></svg>
+  </button>
   <div class="label">Agents <span id="count"></span>
     <button id="terminalsBtn" title="查看终端状态" aria-label="查看终端状态"><svg><use href="#cliIcon"/></svg>终端 <span id="terminalCount">0</span></button>
     <button class="icon" id="searchBtn" aria-label="搜索会话" title="搜索会话"><svg><use href="#searchIcon"/></svg></button><button class="icon" data-new title="新建 Agent" aria-label="新建 Agent"><svg><use href="#plus"/></svg></button>
@@ -87,6 +91,7 @@
     <button class="icon" id="closeSession" title="关闭会话" aria-label="关闭会话" hidden><svg><use href="#close"/></svg></button>
   </header>
   <div id="notice" role="alert" hidden></div>
+  <div id="attentionBar" hidden></div>
   <section id="goalBar" hidden></section>
   <div id="welcome" hidden>
     <svg viewBox="0 0 296 140" width="296" aria-hidden="true">
