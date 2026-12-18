@@ -750,5 +750,5 @@ button.nativeChange:hover,button.nativeChange:focus-visible{background:#1c2c45}
   #goalBar>div:first-child{flex-wrap:wrap}
   #goalProgress{grid-template-columns:minmax(0,1fr);gap:6px}
   #goalProgress>section{padding:8px 10px}
-  #goalBar:has(>details[open]){max-height:clamp(102px, 100dvh - 360px, 54dvh)}
+  #goalBar:has(>details[open])~#scroll{min-height:min(24dvh,160px)}
 }

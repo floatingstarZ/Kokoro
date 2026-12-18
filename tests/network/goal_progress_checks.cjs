@@ -450,6 +450,11 @@ test("窄屏展开团队时留出记录空间，跟随最新或保留阅读位�
     const s=document.querySelector("#scroll");
     return s.clientHeight>=100&&s.scrollHeight-s.clientHeight-s.scrollTop<=1;
   },null,{timeout:2500});
+  await page.click("#fontBtn");
+  await page.getByRole("button",{name:"增大记录字号"}).click({clickCount:10});
+  assert.equal(await page.textContent("#logFont output"),"24 px");
+  await page.click("#fontBtn");
+  assert(await area.evaluate(s=>s.clientHeight>=100&&s.scrollHeight-s.clientHeight-s.scrollTop<=1));
   assert(!await page.isVisible("#latest"));
   const y=await area.evaluate(s=>s.scrollTop=450);
   await page.locator("#latest").waitFor();
