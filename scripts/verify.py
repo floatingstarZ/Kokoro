@@ -16,7 +16,7 @@ NIGHTLY = Path("nightly/tests")
 NET = UNIT / "network"
 QUICK = ("launcher", "subagent", "team", "tui_timer_flow")
 FULL = ("web", "peer", "rework", "preferences", "decision", "alignment", "tabs",
-        "reading_resume", "history_page", "history_search", "needs_attention", "goal_summary",
+        "reading_resume", "history_page", "history_search", "needs_attention", "goal_summary", "star_summary",
         "version", "tui_pty", "tui_reader", "tui_goal_control")
 # The value names the Python test that starts this browser script.
 BROWSER = {

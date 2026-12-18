@@ -242,29 +242,38 @@ function mailKind(m,from,to){
 // Historical names may belong to a different Agent now. Keep only endpoint
 // IDs for messages still in this Space's current window. Never join on names.
 const mailRoutes=new Map();
-function noteRoute({id,sender_sid,target_sid}){
+function noteRoute({id,sender_sid,target_sid},summary=false){
   const prior=mailRoutes.get(id);
   if(prior===null)return;
-  const pair=[sender_sid,target_sid].map((sid,i)=>validStarId(sid)?sid:prior?.[i]);
-  if(prior&&pair.every((sid,i)=>sid===prior[i]))return;
-  // Conflicting evidence for one message invalidates both ends.
-  mailRoutes.set(id,pair.some((sid,i)=>prior?.[i]&&sid!==prior[i])?null:pair);
-  return true;
+  const ids=[sender_sid,target_sid].map(s=>validStarId(s)?s:"");
+  if(ids.some((sid,i)=>sid&&prior?.pair[i]&&sid!==prior.pair[i])){
+    mailRoutes.set(id,null);
+    return true;
+  }
+  // Refresh replaces the previous summary. Only an explicit lookup for this
+  // ID can fill a gap, never a formerly present SID or an Agent's name.
+  const fields=summary?ids:prior.fields;
+  const proof=fields.every(Boolean)?null:summary?prior?.proof:ids;
+  const pair=proof?fields.map((s,i)=>s||proof[i]):fields;
+  const changed=!prior||pair.some((s,i)=>s!==prior.pair[i]);
+  mailRoutes.set(id,{fields,proof,pair});
+  return changed;
 }
 function networkMail(byId){
   const rows=new Map();
   for(const m of data.flow||[]){
     if(m.sender==="user"||m.timer_id)continue;
     const id=validStarId(m.id)?m.id:"";
-    if(id)noteRoute(m);
+    if(id)noteRoute(m,true);
     if(!rows.has(id))rows.set(id||m,{...m,id});
   }
   for(const id of mailRoutes.keys())if(!rows.has(id))mailRoutes.delete(id);
   return Array.from(rows.values(),m=>{
-    const pair=mailRoutes.get(m.id);
-    const from=byId.get(pair?.[0]),to=byId.get(pair?.[1]);
-    const issue=!m.id?"缺少消息 ID":pair===null?"身份冲突":
-      !pair[0]||!pair[1]?"身份待核实":!from||!to?"身份未知":"";
+    const route=mailRoutes.get(m.id);
+    const [sender,target]=route?.pair||[];
+    const from=byId.get(sender),to=byId.get(target);
+    const issue=!m.id?"缺少消息 ID":route===null?"身份冲突":
+      !sender||!target?"身份待核实":!from||!to?"身份未知":"";
     return {...m,from,to,issue};
   });
 }
@@ -282,15 +291,20 @@ function starRelations(open,byId,mail,due){
     const pair=JSON.stringify([from.sid,to.sid]);
     if(!signals.has(pair))signals.set(pair,{kind:"signal",from,to,types:new Set(),count:0});
     const link=signals.get(pair);
-    link.types.add(mailKind(m,from,to));
+    const type=mailKind(m,from,to);
+    link.types.add(type);
     link.count++;
-    if(due(m))link.due=(link.due||0)+1;
+    if(due(m)){
+      link.due=(link.due||0)+1;
+      (link.dueTypes??=new Set()).add(type);
+    }
     link.moving||=liveMail(m);
   }
   return [...links,...signals.values()];
 }
 function relationName(link,incoming){
   if(link.types){
+    if(linkKind==="due"&&link.due)return [...link.dueTypes].join(" / ")+(link.due>1?" "+link.due+" 条":"")+" · 待回信";
     const type=[...link.types].join(" / ");
     if(link.count===1)return type+(link.due?" · 待回信":"");
     return type+" "+link.count+" 条"+(link.due?" · "+link.due+" 条待回信":"");
@@ -405,8 +419,9 @@ function networkView(){
     const stored=sessionStorage.getItem(key);
     let view;
     try{view=JSON.parse(stored)}catch{}
-    for(const [id,pair] of Object.entries(view?.routes||{})){
-      if(pair===null||Array.isArray(pair)&&pair.length===2&&pair.every(validStarId))mailRoutes.set(id,pair);
+    for(const [id,pair] of Object.entries(view?.checked||{})){
+      if(pair===null)mailRoutes.set(id,null);
+      else if(Array.isArray(pair)&&pair.length===2&&pair.every(validStarId))mailRoutes.set(id,{pair,proof:pair});
     }
     teamSid=view?.team||"";
     focusSid=view?.star||"";
@@ -416,9 +431,12 @@ function networkView(){
   }
 }
 function rememberNetwork(){
-  const routes=[...mailRoutes].filter(([,pair])=>pair===null||pair.every(Boolean));
-  const value=teamSid||focusSid||linkKind||routes.length?
-    JSON.stringify({team:teamSid,star:focusSid,kind:linkKind,routes:Object.fromEntries(routes)}):null;
+  const checked=[];
+  for(const [id,route] of mailRoutes){
+    if(route===null||route.proof?.every(Boolean))checked.push([id,route?.proof||null]);
+  }
+  const value=teamSid||focusSid||linkKind||checked.length?
+    JSON.stringify({team:teamSid,star:focusSid,kind:linkKind,checked:Object.fromEntries(checked)}):null;
   if(value===savedView)return;
   if(value)sessionStorage.setItem(viewKey,value);
   else sessionStorage.removeItem(viewKey);
@@ -485,7 +503,6 @@ function drawNetwork(){
   $("allMail").setAttribute("aria-pressed",!showRelations&&!dueOnly);
   $("dueMail").setAttribute("aria-pressed",!showRelations&&dueOnly);
   const list=dueOnly?waiting:related;
-  const pending=allMail.find(m=>m.issue==="身份待核实");
   const empty=root&&agents.length===1?"暂无可见 Worker，新增后会自动显示":
     (root||chosen)&&allMail.some(m=>m.issue)?"当前范围内尚无已核实的"+(dueOnly?"待回信":"消息"):
     dueOnly?"当前范围内没有待回信":"当前范围内没有协作消息";
@@ -500,15 +517,25 @@ function drawNetwork(){
       <span class="pair">${issue?"记录名 · ":""}${esc(sender)} <i>→</i> ${esc(target)}</span>
       <span class="excerpt">${esc(m.preview)}</span><span class="delivery">${esc(label)}</span></button>`;
   }).join("")||`<div class="netEmpty">${empty}</div>`);
-  $("netHint").textContent=(data.network?"近期 40 条协作消息及未结束任务":"最近 20 条记录中的协作消息")+" · 点击查看详情";
+  const windowLabel=data.network?"全图最近 40 条及未结束任务":"最近 20 条记录";
+  $("netHint").textContent=root?"组内消息 · 范围为"+windowLabel:windowLabel+" · 点击查看详情";
   drawRelations(incident.filter(matchesRelation),chosen,root);
-  const action=$("verifyMail");
-  action.hidden=!pending||!root&&!chosen&&!showRelations;
-  if(pending){
-    $("netHint").textContent=action.hidden?"点击消息详情，按消息 ID 核实身份":
-      showRelations&&chosen?"→ 发出　← 收到":root?"已核实组内消息 "+mail.length+" 条":"部分消息身份待核实";
+  const action=$("verifyMail"),seeking=showRelations?linkKind==="due":dueOnly;
+  const pending=allMail.find(m=>(m.issue==="身份待核实"||m.issue==="身份冲突")&&(!seeking||due(m)));
+  const target=showRelations&&seeking&&waiting[0];
+  action.hidden=!target&&(!pending||!root&&!chosen&&!showRelations);
+  if(target){
+    action.dataset.mode="due";
+    action.textContent="查看待回信 "+waiting.length;
+    action.value=target.id;
+    $("netHint").textContent="按发送方向显示 · 点姓名定位";
+  }else if(pending){
+    // A pre-SID server may still provide team evidence on explicit request.
+    const legacy=root&&!seeking&&allMail.every(m=>!("sender_sid" in m||"target_sid" in m));
+    action.dataset.mode=legacy?"legacy":seeking?"globalDue":"global";
+    action.textContent=legacy?"核实团队消息":seeking?"查看全图待核实回信":"查看全图待核实消息";
     action.value=pending.id;
-    action.textContent=root?"核实团队消息":"查看全图待核实消息";
+    $("netHint").textContent=action.hidden?"点击消息详情，按消息 ID 核实身份":"部分消息身份待核实";
   }
 }
 function traceRelation(row){
@@ -671,14 +698,16 @@ for(const id of ["relationTab","allMail","dueMail"])$(id).onclick=()=>{
   drawNetwork();
 };
 $("verifyMail").onclick=async e=>{
-  if(!teamSid){
-    clearTeam();
+  const button=e.currentTarget,mode=button.dataset.mode,id=button.value;
+  if(mode!=="legacy"){
+    if(mode!=="due")clearTeam();
+    showRelations=false;
+    dueOnly=mode==="due"||mode==="globalDue";
     drawNetwork();
-    $("traffic").querySelector(`[data-result="${CSS.escape(e.currentTarget.value)}"]`)?.focus();
+    $("traffic").querySelector(`[data-result="${CSS.escape(id)}"]`)?.focus();
     return;
   }
-  // A single explicit team lookup, never one background request per message.
-  const button=e.currentTarget,root=teamSid,key=viewKey;
+  const root=teamSid,key=viewKey;
   const current=()=>root===teamSid&&viewKey===key&&!$("network").hidden&&!expandedSid;
   button.disabled=true;
   try{
@@ -711,17 +740,29 @@ $("traffic").onclick=async e=>{
   show("消息详情",'<span id="openingMessage">读取中…</span>',"");
   const source=$("openingMessage");
   source.dataset.result=button.dataset.result;
-  const key=viewKey,id=button.dataset.result;
+  const key=viewKey,id=button.dataset.result,disputed=mailRoutes.get(id)===null;
   await openResult(source,"network");
   if($("resultMain")?.record?.id!==id||!$("dialog").open||key!==viewKey)return;
+  // Clear a conflict only on a new, explicit read matching both current endpoints.
+  if(disputed&&mailRoutes.get(id)===null){
+    const matches=data.flow.filter(m=>m.id===id);
+    if(matches.length===1&&["sender_sid","target_sid"].every(k=>
+      validStarId(matches[0][k])&&matches[0][k]===$("resultMain").record[k])){
+      mailRoutes.delete(id);
+      drawNetwork();
+    }
+  }
   // The reader checks IDs and loads related cards asynchronously. Reuse
   // only the records it displays in this dialog, without another request.
+  const seen=new WeakSet();
   function sync(){
     const links=$("resultLinks");
     if(!links||key!==viewKey||!$("dialog").open)return;
     let changed=false;
     function take(id,record){
-      if(record?.id===id&&mailRoutes.has(id)&&noteRoute(record))changed=true;
+      if(!record||record.id!==id||!mailRoutes.has(id)||seen.has(record))return;
+      seen.add(record);
+      if(noteRoute(record))changed=true;
     }
     take(links.dataset.message,$("resultMain").record);
     for(const b of links.querySelectorAll("button[data-result]"))take(b.dataset.result,b.nextElementSibling?.record);
