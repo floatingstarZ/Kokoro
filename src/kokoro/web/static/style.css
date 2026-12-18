@@ -88,6 +88,8 @@ h1{font-size:24px;margin:14px 0 8px;letter-spacing:-.6px}
 #logNav button{min-height:34px;background:var(--soft);border:1px solid #49436c;border-radius:18px;color:var(--accent);font-size:13px}
 #logNav button:hover{background:#312e49}
 #messages,#bottom{width:min(100%,870px);margin:0 auto;padding:24px 36px}
+#messages .bubble,#messages .response p{font-size:var(--log-size,14px)}
+#messages pre{font-size:calc(var(--log-size,14px) - 2px)}
 #messages:has(.intro){margin:auto}
 article{margin:12px 0 32px;word-break:break-word}
 .question{display:flex;flex-direction:column;align-items:flex-end;margin:0 0 23px 8%}
@@ -101,7 +103,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface);paddin
 #composer{background:var(--surface);border:1px solid #393c49;border-radius:18px;padding:15px 14px 12px;box-shadow:0 4px 17px #24213b09}
 #composer:focus-within{border-color:#968ae6}
 textarea,input,select{background:var(--bg);width:100%;resize:none;border-radius:9px;border:1px solid #3e414d;padding:10px;outline-color:var(--accent)}
-#prompt{background:transparent;border:0;outline:none;padding:2px 6px;font-size:15px;max-height:26vh}
+#prompt{background:transparent;border:0;outline:none;padding:2px 6px;font-size:calc(var(--log-size,14px) + 1px);max-height:26vh}
 .tools button:first-child{color:#b7bccd;padding:6px;font-size:13px}
 #send{border-radius:11px;width:36px;height:36px}
 #notice,#approval:not(:empty){background:#49381f;color:#ffdaa5;padding:12px 20px;overflow-wrap:anywhere}
@@ -126,6 +128,17 @@ header{padding:0 12px}
 #views{display:flex;align-items:center;gap:2px;margin-left:auto;background:#111218;border:1px solid var(--line);padding:3px;border-radius:10px}
 #views button{padding:5px 12px;font-size:13px;color:var(--muted);white-space:nowrap}
 #views .chosen{background:#323441;box-shadow:0 1px 4px #0003;color:#f1f0ff;font-weight:550;border-radius:8px}
+#fontBtn{font:600 16px Georgia,serif;flex:none}
+#fontBtn:hover,body:has(#fontPanel:popover-open) #fontBtn{color:var(--accent)}
+#fontPanel{inset:54px 12px auto auto;margin:0;padding:12px 16px;width:min(254px,94vw);background:var(--surface);color:inherit;border:1px solid #393c49;border-radius:16px;box-shadow:0 12px 38px #0006}
+#fontPanel>div{display:flex;align-items:center;gap:8px}
+#fontPanel>div+div{margin-top:10px}
+#fontPanel button{margin-left:auto;color:var(--accent)}
+#fontReset{font-size:12px;padding:6px}
+#fontPanel button:not(#fontReset){width:36px;height:34px;padding:0;font-size:19px;background:var(--soft);border:1px solid #393c49}
+#fontPanel button:not(:disabled):hover{background:#ffffff12}
+#fontPanel output{min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
+#fontPanel output+button{margin-left:0}
 header #details{margin-left:0}
 #console{flex:1;min-height:0;position:relative;background:#15161b;padding:13px 12px 8px 18px}
 #terminal{width:100%;height:100%}
@@ -272,7 +285,7 @@ header,#current{gap:6px}
 .parentLink span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #current .avatar{flex:none}
 @media(max-width:960px){.parentLink span{display:none}}
-@media(max-width:500px){.parentLink{display:none}}
+@media(max-width:500px){.parentLink,#current small span{display:none}#current{gap:2px}}
 
 /* Workers and decision twins share the session tree with forks. */
 .twinBadge{color:var(--twin);font-size:10px;background:#ff89ad17;border-radius:4px;padding:0 4px}

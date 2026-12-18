@@ -571,6 +571,44 @@ function updateComposer(){
   input.style.height="auto";
   input.style.height=input.scrollHeight+"px";
 }
+// Font sizes belong to this browser. Changing the terminal must not reconnect it.
+function fontControl(id,min,defaultSize,apply){
+  const panel=$(id),key="kokoro."+id;
+  const [less,more]=panel.querySelectorAll("button");
+  function set(value,save){
+    const size=Number.isInteger(value)&&value>=min&&value<=24?value:defaultSize();
+    panel.querySelector("output").textContent=size+" px";
+    less.disabled=size===min;
+    more.disabled=size===24;
+    less.onclick=()=>set(size-1,true);
+    more.onclick=()=>set(size+1,true);
+    if(save){
+      try{
+        if(value==null)localStorage.removeItem(key);
+        else localStorage.setItem(key,size);
+      }catch{} // Private windows may allow only in-memory preferences.
+    }
+    apply(size);
+  }
+  let stored;
+  try{stored=localStorage.getItem(key)}catch{}
+  set(Number(stored));
+  window.addEventListener("storage",e=>{
+    if(e.key===key||e.key===null)set(Number(e.newValue));
+  });
+  $("fontReset").addEventListener("click",()=>set(null,true));
+}
+fontControl("cliFont",10,()=>cli.defaultSize(),size=>cli.setFontSize(size));
+fontControl("logFont",12,()=>14,size=>{
+  const area=$("scroll"),reading=!inCLI&&area.dataset.current===selected&&area.clientHeight;
+  const offsets=reading&&!atBottom(area)?visibleRecords(area):null;
+  document.documentElement.style.setProperty("--log-size",size+"px");
+  if(!reading)return;
+  updateComposer();
+  if(offsets)restoreReading(area,offsets,true);
+  else area.scrollTop=area.scrollHeight;
+  rememberReading();
+});
 $("prompt").oninput=e=>{
   const area=$("scroll"),end=replyFocus&&atBottom(area);
   drafts.set(selected,e.target.value);

@@ -80,6 +80,7 @@
     <div id="views" hidden>
       <button id="toCLI" class="chosen"><svg><use href="#cliIcon"/></svg>终端</button><button id="toLog"><svg><use href="#listIcon"/></svg><span id="logLabel">记录</span></button>
     </div>
+    <button id="fontBtn" class="icon" popovertarget="fontPanel" title="调整字号" aria-label="调整字号">Aa</button>
     <button class="primary" id="reopen" hidden><svg><use href="#refreshIcon"/></svg>重新打开</button>
     <button class="icon" id="details" title="会话详情" aria-label="会话详情" hidden><svg><use href="#info"/></svg></button>
     <button class="icon" id="closeSession" title="关闭会话" aria-label="关闭会话" hidden><svg><use href="#close"/></svg></button>
@@ -155,6 +156,11 @@
     <div id="traffic"></div>
     <div id="netScope"></div>
   </div>
+</section>
+<section id="fontPanel" popover aria-label="字号设置">
+  <div><strong>字号</strong><button id="fontReset">恢复默认</button></div>
+  <div id="logFont">记录<button aria-label="减小记录字号">−</button><output></output><button aria-label="增大记录字号">+</button></div>
+  <div id="cliFont">终端<button aria-label="减小终端字号">−</button><output></output><button aria-label="增大终端字号">+</button></div>
 </section>
 <div id="menu" popover></div>
 <dialog id="comparison" aria-labelledby="compareTitle">
