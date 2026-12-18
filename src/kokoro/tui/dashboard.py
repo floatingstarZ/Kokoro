@@ -17,6 +17,7 @@ from textual.widgets.option_list import Option
 from websockets.exceptions import WebSocketException
 
 from kokoro.tui.attach import api_client, join
+from kokoro.tui.goals import GoalDetails, GoalForm, goal_status
 
 STATES = {
     "idle": ("空闲", "#83debc"),
@@ -237,6 +238,7 @@ class Dashboard(App):
         ("right", "branch('right')", "展开或下级"),
         ("backspace", "branch('parent')", "返回来源"),
         Binding("v", "reader", "查看记录", priority=True),
+        Binding("g", "goal", "自主推进", priority=True),
         ("w", "team", "团队观察台"),
         ("escape", "restore_tree", "返回原树"),
         ("n", "create", "新建"),
@@ -318,7 +320,7 @@ class Dashboard(App):
             return action == "switch"
         if action == "restore_tree":
             return self.page == "agents" and self.saved_tree is not None and not isinstance(self.screen, ModalScreen)
-        if action in ("search", "team", "reader"):
+        if action in ("search", "team", "reader", "goal"):
             return self.page == "agents" and not isinstance(self.screen, ModalScreen)
         return True
 
@@ -338,6 +340,30 @@ class Dashboard(App):
 
         self.reader_screen = Reader(self.current)
         return self.push_screen(self.reader_screen, done)
+
+    def action_goal(self):
+        option = self.rows.highlighted_option
+        if not option or option.disabled or not self.online or self.page != "agents":
+            return
+        if not self.data.get("supports_decisions"):
+            return self.notify("当前后台不支持 Goal", severity="warning")
+        self.selected["agents"] = option.id
+        agent = self.current
+        if not agent:
+            return
+        if agent.get("goal") or agent.get("patrol_sid"):
+            panel = GoalDetails(agent)
+        elif agent["closed_at"]:
+            return self.notify("请先重新打开主 Agent")
+        else:
+            panel = GoalForm(agent, self.data.get("supports_patrol"))
+
+        def done(created):
+            self.selected["agents"] = created or option.id
+            self.draw()
+            self.poll()
+
+        return self.push_screen(panel, done)
 
     def action_team(self):
         from kokoro.tui.team import Team
@@ -604,7 +630,10 @@ class Dashboard(App):
                 if not item["closed_at"]:
                     info.append("Ctrl+Q 返回列表")
                 if item.get("decision_sid"):
-                    info.insert(0, "KoKoRo · 主 Agent " + (item.get("decision_name") or "已移除"))
+                    role = "KoKoRo"
+                    if goal := item.get("goal"):
+                        role = f"{item['name']} · {goal_status(item)} {goal['done']}/{goal['count']}"
+                    info.insert(0, role + " · 主 Agent " + (item.get("decision_name") or "已移除"))
                 twins = [a["name"] for a in self.data["agents"] if a.get("decision_sid") == item["sid"]]
                 if twins:
                     info.append("KoKoRo " + "、".join(twins))
@@ -635,15 +664,30 @@ class Dashboard(App):
                 detail = f"{item['name']} · {repeat}" if narrow else f"{due} · {repeat} · {item['body']}"
         if not self.online and not (self.search.display and self.search_lost):
             detail = "正在连接本目录的 Web 服务…"
-        self.query_one("#detail", Static).update(" ".join(detail.split()))
         keys = hint
         if not self.search.display:
             search = ""
             if self.page == "agents":
+                goal_label = ""
+                if item and self.online and self.data.get("supports_decisions"):
+                    if item.get("goal") or item.get("patrol_sid"):
+                        goal_label = "查看 Goal"
+                    elif not item["closed_at"]:
+                        goal_label = "新建 Goal"
+                # Keep the three shortcut rows available even on a pinned branch
+                # with a return path from Team.
                 if self.saved_tree:
-                    search += "[b]Esc[/] 返回原树   "
-                team = "团队" if self.size.width < 40 else "团队观察台"
+                    if goal_label and narrow:
+                        detail = "Esc 返回原树 · " + detail
+                    else:
+                        search += "[b]Esc[/] 返回原树   "
+                team = "团队" if narrow else "团队观察台"
                 search += f"[b]/[/] 搜索   [b]v[/] 记录   [b]w[/] {team}   "
+                if goal_label:
+                    if narrow and item["pinned"]:
+                        detail = f"g {goal_label} · {detail}"
+                    else:
+                        search += f"[b]g[/] {goal_label}   "
             keys = f"{search}[b]Tab[/] 切换   [b]q[/] 退出   {hint}"
         if self.page == "agents":
             keys = shortcut_lines(keys, self.size.width)
@@ -651,6 +695,7 @@ class Dashboard(App):
             keys = " ".join(group.replace(" ", "") for group in re.split("  +", keys))
         elif narrow:
             keys = " ".join(keys.split())
+        self.query_one("#detail", Static).update(" ".join(detail.split()))
         self.query_one("#keys", Static).update(keys)
 
     def poll(self):
