@@ -431,6 +431,51 @@ test("未选择的满额汇总不能单独证明达成，切换后没有残留�
   assert.doesNotMatch(await label.textContent(),/已达成|2\/2/);
 });
 
+test("未满额的缺损摘要在选择前后都标明不完整，只保留可核对的成果",async t=>{
+  const {page,open,agents,goals,requests,row}=await fixture(t);
+  const summary=agents.find(a=>a.sid==="a").goal,entry=page.locator('[data-goal="a"]');
+  summary.incomplete=true;
+  goals.a.accepted.push(null);
+  await open("b");
+  await page.locator('#goalJobs [data-result="b2"]').waitFor();
+  assert.match(await entry.textContent(),/验收不完整/);
+  assert.equal(requests.some(r=>r.sid==="a"),false);
+  await open("a");
+  await page.locator("#goalAccepted").filter({hasText:"完整 1 条"}).waitFor();
+  for(const selector of ['[data-goal="a"]',"#current .twinBadge","#goalBar"]){
+    assert.match(await page.innerText(selector),/验收不完整/);
+    assert.doesNotMatch(await page.innerText(selector),/已达成|[12]\/4/);
+  }
+  await row("a1").click();
+  await page.locator("#resultMain").filter({hasText:"核对订单"}).waitFor();
+  assert.match(await page.innerText("#resultAcceptance"),/逐笔核对/);
+  await page.click("#backRules");
+  goals.a.accepted.pop();
+  summary.incomplete=false;
+  await page.locator("#goalBar").filter({hasText:"已验收 1/4"}).waitFor();
+  assert.match(await entry.textContent(),/进展 1\/4/);
+  assert.doesNotMatch(await page.innerText("#goalBar"),/验收不完整/);
+});
+
+test("已核验的历史成果满额时，未选中、选中和切走都显示相同进度",async t=>{
+  const {page,open,agents,goals,requests}=await fixture(t);
+  const summary=agents.find(a=>a.sid==="a").goal,entry=page.locator('[data-goal="a"]');
+  summary.done=summary.count=goals.a.count=2;
+  summary.incomplete=false;
+  goals.a.accepted.push({id:"old",title:"历史成果",evidence:"历史依据"});
+  await open("b");
+  await page.locator('#goalJobs [data-result="b2"]').waitFor();
+  assert.match(await entry.textContent(),/进展 2\/2/);
+  assert.equal(requests.some(r=>r.sid==="a"),false);
+  await open("a");
+  await page.locator("#goalBar").filter({hasText:"已达成 2/2"}).waitFor();
+  assert.match(await page.innerText("#current .twinBadge"),/2\/2/);
+  assert.match(await page.innerText("#goalAccepted"),/历史成果[\s\S]*历史依据/);
+  await open("b");
+  await page.locator('#goalJobs [data-result="b2"]').waitFor();
+  assert.match(await entry.textContent(),/进展 2\/2/);
+  assert.doesNotMatch(await page.innerText("#goalBar"),/历史依据/);
+});
 test("窄屏展开团队时留出记录空间，跟随最新或保留阅读位置",async t=>{
   const {page,records,open}=await fixture(t,320);
   for(let i=0;i<32;i++)records.push({

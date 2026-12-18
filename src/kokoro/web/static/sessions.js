@@ -255,19 +255,19 @@ const goalField=v=>typeof v==="string"&&v.trim()&&(v.length<=500||v.length<=1000
 // Keep intact historical rows without requiring a recent team message.
 function goalRows(g,summary){
   if(!Array.isArray(g?.accepted)||!Number.isInteger(g.count)||g.count<1||g.count>100||
-      g.count!==summary?.count||g.accepted.length>g.count||g.accepted.length!==summary.done)return null;
+      g.count!==summary?.count||g.accepted.length>g.count)return null;
   const complete=g.accepted.filter(i=>["id","title","evidence"].every(k=>goalField(i?.[k])));
-  return complete.filter(i=>!complete.some(j=>j!==i&&(i.id===j.id||i.title===j.title)));
+  const rows=complete.filter(i=>!complete.some(j=>j!==i&&(i.id===j.id||i.title===j.title)));
+  // Partial summaries count only complete rows. Reject conflicting snapshots.
+  return (summary.incomplete?rows.length:g.accepted.length)===summary.done?rows:null;
 }
 function goalLabel(a,prefix){
-  const {done,count}=a.goal;
-  if(!Number.isInteger(done)||!Number.isInteger(count)||count<1||count>100||done<0||done>count)
+  const {done,count,incomplete}=a.goal;
+  if(incomplete||!Number.isInteger(done)||!Number.isInteger(count)||count<1||count>100||done<0||done>count)
     return "验收不完整";
-  // Only the selected log includes acceptance rows. An aggregate alone
-  // cannot establish completion, even if its two numbers agree.
   if(a.sid===selected&&!inCLI){
     if(goalRows(data.goal,a.goal)?.length!==done)return "验收不完整";
-  }else if(done===count)return "验收待核实";
+  }else if(done===count&&incomplete!==false)return "验收待核实"; // Older servers only reported a length.
   return prefix+done+"/"+count;
 }
 function resetGoal(){
@@ -296,7 +296,7 @@ function renderGoal(g,closed){
   $("goalBar").hidden=false;
   const summary=current().goal,rows=goalRows(g,summary);
   if(!rows)return goalUnavailable("Goal 验收数据缺失或已变化");
-  const n=rows.length,partial=n!==summary.done,done=!partial&&n===g.count;
+  const n=rows.length,partial=summary.incomplete||n!==summary.done,done=!partial&&n===g.count;
   const control=partial||done||closed?"":g.paused?button("goal-resume","继续",""):button("goal-pause","暂停","");
   const label=partial?"验收不完整":(done?"已达成":g.paused?"已暂停":"已验收")+` ${n}/${g.count}`;
   const reason=g.accepted.some(i=>goalField(i?.title)&&!goalField(i.evidence))?"缺少验收依据":"验收数据缺失、无效或重复";
@@ -305,9 +305,8 @@ function renderGoal(g,closed){
     <span class="goalLine"><strong>${esc(i.title)}</strong>
       <button data-result="${esc(i.id)}" aria-label="查看${esc(i.title)}的原委托">原委托${icon("chevron")}</button></span>
     <span class="goalEvidence">${esc(i.evidence)}</span></li>`).join("");
-  // If a whole row is absent, let the user inspect the surviving records
-  // separately from the warning about a potentially torn snapshot.
-  const missing=g.accepted.some(i=>!i||typeof i!=="object"||Array.isArray(i));
+  // A missing row without an explicit partial summary can be a torn snapshot.
+  const missing=!summary.incomplete&&g.accepted.some(i=>!i||typeof i!=="object"||Array.isArray(i));
   const list=items?`<ol>${items}</ol>`:partial?"":"暂无已验收成果";
   const evidence=missing&&n?`<details><summary>查看其余 ${n} 条完整记录</summary>${list}</details>`:list;
   const w=g.patrol&&data.agents.find(a=>a.sid===g.patrol.sid&&a.patrol_sid===selected);

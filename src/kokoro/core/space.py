@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import threading
 import time
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -22,6 +23,27 @@ from kokoro.core.subagents import NativeStars
 from kokoro.core.triggers import Triggers
 from kokoro.errors import Conflict, RequestError, SessionMissing
 from kokoro.runtime import LOCAL_CODE, SHARED, WEB_VERSION, machine_dir, prepare_workspace, public_dir, uid
+
+
+def _goal_summary(goal):
+    # Other sessions only receive this summary. Validate the stored entries
+    # without requiring historical tasks to be in the recent message window.
+    if not isinstance(goal, dict):
+        goal = {}
+    count, items = goal.get("count"), goal.get("accepted")
+    if type(count) is not int or not 1 <= count <= 100:
+        count = None
+    paused = goal.get("paused") is True
+    if count is None or not isinstance(items, list) or len(items) > count:
+        return dict(count=count, done=0, paused=paused, incomplete=True)
+    valid = [item for item in items if isinstance(item, dict) and all(
+        isinstance(item.get(k), str) and 0 < len(item[k]) <= 500 and item[k].strip()
+        for k in ("id", "title", "evidence")
+    )]
+    ids = Counter(item["id"] for item in valid)
+    titles = Counter(item["title"] for item in valid)
+    done = sum(ids[item["id"]] == titles[item["title"]] == 1 for item in valid)
+    return dict(count=count, done=done, paused=paused, incomplete=done != len(items))
 
 
 class Space:
@@ -300,8 +322,7 @@ class Space:
             row["decision_name"] = names.get(row["decision_sid"])
             row["patrol_name"] = names.get(row["patrol_sid"])
             if row["goal"]:
-                g = json.loads(row["goal"])
-                row["goal"] = dict(count=g["count"], done=len(g["accepted"]), paused=g["paused"])
+                row["goal"] = _goal_summary(json.loads(row["goal"]))
             name = row["name"]
             tty = self.terminals.get(name)
             row["terminal"] = (
