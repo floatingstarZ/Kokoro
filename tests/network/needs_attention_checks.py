@@ -251,6 +251,32 @@ class NeedsAttention(unittest.TestCase):
         self.run_browser("duplicate")
         self.answer.assert_not_called()
 
+    def check_consistency(self, case):
+        self.agent("素材")
+        self.message("素材", "asset", "running")
+        self.request("素材", 12, "fileChange")
+        self.agent("档案")
+        self.message("报表导出" if case == "atReview" else "档案", "archive", "unknown")
+        self.agent("普通排队")
+        self.message("普通排队", "queue", "queued")
+        rows = self.run_browser(case)
+        self.assertEqual({mid for mid, state in rows.items() if state == "unknown"}, {"archive", "old"})
+
+    def test_consistency_of_list(self):
+        self.check_consistency("inconsistent")
+        self.answer.assert_not_called()
+
+    def test_consistency_after_approval(self):
+        self.check_consistency("afterApproval")
+        self.answer.assert_called_once_with(11, {"decision": "decline"})
+        self.assertEqual(set(self.s.approvals), {"素材"})
+
+    def test_consistency_at_review(self):
+        for i in range(105):
+            self.message("报表导出", f"q{i}", "queued")
+        self.check_consistency("atReview")
+        self.answer.assert_not_called()
+
     def test_noop_review(self):
         rows = self.run_browser("noop")
         self.answer.assert_not_called()

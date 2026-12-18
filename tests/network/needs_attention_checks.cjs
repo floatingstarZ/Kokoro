@@ -509,6 +509,83 @@ async function duplicate(p) {
   assert.deepEqual(writes,[]);
 }
 
+async function inconsistent(p) {
+  const panel = await list(p,4);
+  const post = mode==="afterApproval", log = mode==="atReview";
+  if (log) {
+    await panel.locator('[data-need="old"]').click();
+    await panel.getByRole("button",{name:"打开原会话"}).click();
+    await atLog(p,report);
+    await p.locator('article.located[data-record="msg:old"]').waitFor();
+  }
+  // The selected session has no approval. Only corrupt the delivered list, never the agents.
+  let fault;
+  await p.route(url,async route=>{
+    const {action} = route.request().postDataJSON();
+    if (post && action==="approval") fault="empty";
+    if (action!=="state" || !fault) return route.fallback();
+    const response = await route.fetch({postData:{...route.request().postDataJSON(),state_version:null}});
+    const data = await response.json();
+    assert.equal(data.approval,null);
+    assert.equal(data.attention.length,post?3:4);
+    if (log) {
+      assert.equal(data.messages,null);
+      assert.equal(data.history_version,route.request().postDataJSON().history_version);
+      assert.equal(data.attention.filter(i=>i.sid===ids[report]).length,2);
+    }
+    const approval = data.attention.find(i=>i.kind==="approval");
+    const queued = ids["普通排队"];
+    assert.equal(data.agents.find(a=>a.sid===queued).state,"queued");
+    if (fault==="empty") data.attention=[];
+    if (fault==="missingReview") data.attention=data.attention.filter(i=>i.id!=="old");
+    if (fault==="missingApproval") data.attention=data.attention.filter(i=>i!==approval);
+    if (fault==="owner") approval.sid=queued;
+    if (fault==="extra") data.attention.push({...approval,sid:queued,id:"extra"});
+    if (fault==="extraReview") data.attention.push({sid:queued,id:"queue",kind:"review",ts:1});
+    await route.fulfill({response,json:data});
+  });
+  if (post) {
+    await panel.getByRole("button",{name:/图标检查/}).click();
+    await p.click('#attentionList [data-action="decline"]');
+  }
+  const box = log ? p.locator("#attentionBar") : panel;
+  const faults = post ? ["empty"] : log ? ["missingReview","empty"] :
+    ["owner","extra","extraReview","missingReview","missingApproval","empty"];
+  for (const kind of faults) {
+    fault=kind;
+    await (await response(p,"state")).finished();
+    await painted(p);
+    await shot(p,kind);
+    assert.equal(await p.textContent("#attentionCount"),"—",kind);
+    assert.match(await box.innerText(),/冲突|不完整|无法读取/);
+    assert.doesNotMatch(await box.innerText(),/普通排队|暂无|下一项|全部 0/);
+    assert.equal(await box.locator("[data-need],[data-action]:enabled").count(),0);
+    if (log) assert.ok(await p.isDisabled(review("old")));
+    const retry = box.getByRole("button",{name:"重试"});
+    assert.ok(await retry.isVisible());
+    fault=null;
+    await retry.click();
+    if (log) {
+      await p.locator(review("old")+":enabled").waitFor();
+      assert.equal(await p.locator("article.located").getAttribute("data-record"),"msg:old");
+    } else {
+      await panel.getByRole("button",{name:/报表导出/}).waitFor();
+      assert.equal(await panel.locator("[data-need]").count(),post?3:4);
+      assert.equal(await panel.getByRole("button",{name:/图标检查/}).count(),post?0:1);
+    }
+    assert.equal(await p.textContent("#attentionCount"),post?"3":"4");
+    assert.deepEqual(writes,post?[["approval",ids[icons],false]]:[]);
+  }
+  // A corrupt list must not be reused even if the server revision is unchanged.
+  if(post){
+    fault="empty";
+    await p.locator('#attentionCount:text-is("—")').waitFor();
+    fault=null;
+    await p.locator('#attentionCount:text-is("3")').waitFor();
+    assert.deepEqual(writes,[["approval",ids[icons],false]]);
+  }
+}
+
 async function noop(p) {
   const before = writes.length;
   await confirmReview(p,"old",false);
@@ -564,7 +641,8 @@ async function empty(p) {
       await ({scope,narrow,replaced,switchItems,race,noop,empty,heldApproval:held,heldReview:held,
               newToken,retry,reopen:staleReview,close:staleReview,rename:staleReview,
               deepApproval:locateApproval,recentApproval:locateApproval,invalidApproval,
-              duplicateRequest:invalidApproval,wrongThread:invalidApproval,duplicate})[mode](p,browser);
+              duplicateRequest:invalidApproval,wrongThread:invalidApproval,duplicate,
+              inconsistent,afterApproval:inconsistent,atReview:inconsistent})[mode](p,browser);
       assert.deepEqual(errors,[]);
     } catch (error) {
       await shot(p,"failed");

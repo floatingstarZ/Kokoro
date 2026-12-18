@@ -242,6 +242,7 @@ function create(owner){
 // A session may have both an approval and several blocked turns. Keep each identity
 // from the locked snapshot; the sidebar tree and the recent log are only views.
 let attentionItems=null, attentionFocus=null, attentionProblem="", attentionSupported=false;
+let reviewHistory=null;
 const pendingNeeds=new Map();
 const needKey=({sid,kind,id})=>JSON.stringify([sid,kind,id]);
 const isSubmitting=item=>!!item&&pendingNeeds.has(needKey(item));
@@ -258,13 +259,21 @@ function resetAttention(){
   attentionFocus=null;
   $("attentionBar").hidden=true;
 }
-function checkedNeeds(items){
-  const agents=new Map(data.agents.map(a=>[a.sid,a])),unique=new Map(),approvals=new Set();
-  if(agents.size!==data.agents.length)return null;
+function checkedNeeds(items,reviews){
+  const agents=new Map(),unique=new Map(),waiting=new Set(),blocked=new Set();
+  // The same snapshot proves one approval per waiting SID and at least one
+  // review per unknown SID. Other work or closure may mask additional reviews.
+  for(const a of data.agents){
+    if(items.length)agents.set(a.sid,a);
+    if(a.closed_at)continue;
+    if(a.state==="waiting")waiting.add(a.sid);
+    if(a.state==="unknown")blocked.add(a.sid);
+  }
+  if(items.length&&agents.size!==data.agents.length)return null;
   for(const i of items){
     const a=agents.get(i?.sid);
     if(!a||typeof i.id!=="string"||!i.id||!(i.kind==="review"&&Number.isFinite(i.ts)||
-        i.kind==="approval"&&!a.closed_at&&i.method))return null;
+        i.kind==="approval"&&i.method))return null;
     // Message ids and request fingerprints are unique across sessions. Never
     // pick between conflicting owners, payloads or two requests for one SID.
     const key=i.kind+":"+i.id,old=unique.get(key);
@@ -273,19 +282,36 @@ function checkedNeeds(items){
       continue;
     }
     if(i.kind==="approval"){
-      if(approvals.has(i.sid))return null;
-      approvals.add(i.sid);
+      if(!waiting.delete(i.sid))return null;
+    }else{
+      if(!a.closed_at&&!["unknown","waiting","running","sending"].includes(a.state))return null;
+      blocked.delete(i.sid);
     }
     unique.set(key,i);
   }
+  if(waiting.size||blocked.size)return null;
+  if(reviews?.some(id=>unique.get("review:"+id)?.sid!==selected))return null;
   return Array.from(unique.values(),i=>({...i,agent:agents.get(i.sid)}));
 }
 function syncAttention(items){
+  // A version hit omits the log. Keep just the known local review IDs, never
+  // infer that a record outside this window has been resolved.
+  let reviews;
+  if(!inCLI&&data?.selected){
+    if(data.messages){
+      reviews=data.messages.filter(m=>!m.inherited&&m.state==="unknown").map(m=>m.id);
+      reviewHistory={sid:selected,version:data.history_version,ids:reviews};
+    }else if(data.history_version&&reviewHistory?.sid===selected&&reviewHistory.version===data.history_version){
+      reviews=reviewHistory.ids;
+    }
+  }
   attentionSupported ||= Array.isArray(items)||!!data?.approval?.key||!!data?.attention_error;
-  attentionItems=Array.isArray(items)?(items.length?checkedNeeds(items):[]):null;
+  attentionItems=Array.isArray(items)?checkedNeeds(items,reviews):null;
   if(attentionItems&&data.approval&&!matchesApproval(data.approval,
       attentionItems.find(i=>i.kind==="approval"&&i.sid===selected)))attentionItems=null;
   attentionProblem=data?.attention_error||(!attentionItems&&Array.isArray(items)?"待办记录存在冲突，请重新核实":"");
+  // Re-read a locally rejected list on the next scheduled poll.
+  if(!attentionItems&&Array.isArray(items))data.state_version=null;
   // refresh() supersedes all pre-response reads. A failed read cannot unlock a submission.
   if(attentionItems||items===undefined&&!attentionSupported){
     for(const [key,op] of pendingNeeds)if(op.done)pendingNeeds.delete(key);
