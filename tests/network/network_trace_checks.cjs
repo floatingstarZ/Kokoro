@@ -500,3 +500,137 @@ test("同 ID 手动刷新后旧失败不覆盖结果，旧请求也不派生查�
   await shown(y.output);
   assert.deepEqual(ids,[b.id,b.id,y.id,z.id]);
 });
+
+for(const reverse of [false,true])test((reverse?"反查原单":"跟读回信")+"时同 ID 的 SID 冲突立即撤边，显式重查才恢复",async t=>{
+  const {page,state,a,x,row,ids,panel,open,shown,back,refresh}=await fixture(t,360,740,true);
+  state.feed=[x,a];
+  await refresh();
+  const [entry,related,key]=reverse?[x,a,"target_sid"]:[a,x,"sender_sid"];
+  const route=m=>'[data-from="'+m.sender_sid+'"][data-to="'+m.target_sid+'"]';
+  const path=m=>page.locator("#orbits path.signal"+route(m));
+  const check=async()=>{
+    assert.equal(await path(related).count(),0);
+    assert.equal(await path(entry).count(),1);
+    assert.match(await row(related).textContent(),/身份冲突/);
+    assert.equal(await row(related).getAttribute("data-from"),null);
+    assert.equal(await row(related).getAttribute("data-to"),null);
+  };
+  assert.equal(await path(related).count(),1);
+  state.answers.set(related.id,(r,m)=>r.fulfill({json:{...m,[key]:"other"}}));
+  await open(entry);await shown("回信关联不一致");
+  assert.deepEqual(ids,[entry.id,related.id]);
+  assert.deepEqual(await panel.locator("[data-message]").evaluateAll(nodes=>nodes.map(n=>n.dataset.message)),[entry.id]);
+  await check();await back();
+  state.answers.clear();
+  await refresh();await check();
+  await page.locator("#relationTab").click();
+  assert.equal(await page.locator(".relationRow[data-kind=signal]"+route(related)).count(),0);
+  await page.locator("#allMail").click();
+  await open(entry);await shown("消息身份冲突");await check();await back();
+  await open(related);await shown(x.output);await shown(a.body);
+  assert.equal(await path(related).count(),1);
+  assert.equal(await row(related).getAttribute("data-to"),related.target_sid);
+});
+
+test("错 ID、仅关联矛盾、缺 SID 和过期结果不撤销已核实的消息边",async t=>{
+  const {page,state,a,b,x,row,panel,open,shown,back,refresh}=await fixture(t,1440,900,true);
+  state.feed=[x,a];
+  await refresh();
+  const intact=async()=>{
+    assert.equal(await row(x).getAttribute("data-from"),"qa");
+    assert.equal(await page.locator("#orbits path.signal").count(),2);
+  };
+  for(const [fields,notice] of [[{id:"other",sender_sid:"other"},"消息 ID 不一致"],
+    [{reply_to:b.id,sender_sid:"other"},"消息关联不一致"],[{sender_sid:null},"双方身份未核实"]]){
+    state.answers.set(x.id,(r,m)=>r.fulfill({json:{...m,...fields}}));
+    await open(a);await shown(notice);await back();await intact();
+  }
+  state.answers.clear();
+  for(const replies of [[],undefined,["other"]]){
+    state.answers.set(a.id,(r,m)=>r.fulfill({json:{...m,replies,target_sid:"other"}}));
+    await open(x);await shown("回信关联不一致");await back();await intact();
+    assert.equal(await row(a).getAttribute("data-to"),"qa");
+  }
+  state.answers.clear();
+  const held=new Promise(resolve=>state.answers.set(x.id,(route,m)=>resolve({route,m})));
+  await open(a);
+  const {route,m}=await held;
+  state.answers.clear();
+  await panel.getByRole("button",{name:"手动刷新"}).click();await shown(x.output);
+  const done=page.waitForResponse(r=>r.request()===route.request());
+  await route.fulfill({json:{...m,sender_sid:"other"}});await (await done).finished();
+  await refresh();await shown(x.output);await intact();await back();
+  // The two messages disagree about the handoff, but each matches its own summary.
+  state.agents.push({name:"旁组",sid:"other",state:"idle"});
+  Object.assign(x,{id:"new-reply",sender_sid:"other",sender:"旁组"});
+  await refresh();await open(a);await shown("回信关联不一致");await back();
+  assert.equal(await row(x).getAttribute("data-from"),"other");
+  assert.equal(await row(a).getAttribute("data-to"),"qa");
+});
+
+test("同方向另一条回信保留，聚焦消息和关系目录只计入有效证据",async t=>{
+  const {page,state,a,b,x,y,row,open,back,shown,refresh}=await fixture(t,360,740,true);
+  state.feed=[x,a,y,b];
+  state.answers.set(x.id,(r,m)=>r.fulfill({json:{...m,target_sid:"other"}}));
+  await refresh();await open(a);await shown("回信关联不一致");await back();
+  assert.match(await row(x).innerText(),/身份冲突/);
+  assert.equal(await row(y).getAttribute("data-to"),"lead");
+  await page.locator("#starSearch").fill("lead");
+  await page.locator("#starSearch").press("Enter");
+  const incoming=page.locator(".relationRow[data-kind=signal][data-from=qa][data-to=lead]");
+  assert.match(await incoming.innerText(),/回信/);
+  assert.doesNotMatch(await incoming.innerText(),/2 条/);
+  await page.locator("#allMail").click();
+  assert.equal(await row(x).count(),0);
+  assert(await row(y).isVisible());
+  await page.locator("#focusTeam").click();
+  assert.equal(await row(x).count(),0);
+  assert(await row(y).isVisible());
+});
+
+test("退出后迟到的原单 SID 矛盾不撤边，不污染再次打开的追踪",async t=>{
+  const {page,state,a,x,row,open,back,panel,shown,refresh,ids}=await fixture(t,320,568,true);
+  state.feed=[x,a];await refresh();
+  const held=new Promise(resolve=>state.answers.set(a.id,(route,m)=>resolve({route,m})));
+  await open(x);
+  const {route,m}=await held;
+  await back();state.answers.clear();
+  await open(x);await shown(a.body);
+  const done=page.waitForResponse(r=>r.request()===route.request());
+  await route.fulfill({json:{...m,target_sid:"other"}});await (await done).finished();
+  await refresh();
+  assert.equal(await row(a).getAttribute("data-to"),"qa");
+  assert.equal(await page.locator("#orbits path.signal").count(),2);
+  assert.doesNotMatch(await panel.innerText(),/身份冲突|不一致/);
+  assert.deepEqual(ids,[x.id,a.id,x.id,a.id]);
+});
+
+test("窄屏移出列表的返回提示跨刷新保留，切换列表、重新选单或原行恢复时清除",async t=>{
+  const {page,state,a,b,x,row,open,shown,back,refresh,ids}=await fixture(t,320,568,true);
+  const hint=page.locator("#netHint");
+  for(const action of ["tab","restore","select","native"]){
+    if(action==="native"){
+      await page.locator("#starSearch").fill("lead");
+      await page.locator("#starSearch").press("Enter");
+      await page.locator("#allMail").click();
+    }
+    state.feed=[x,a,b];await refresh();await open(x);await shown(a.body);
+    state.feed=[b];await refresh();await back();
+    const before=ids.slice();
+    for(let i=0;i<3;i++){
+      await refresh();
+      assert.equal(await hint.innerText(),"原消息已移出当前列表");
+      assert.equal(await page.evaluate(()=>document.activeElement.id),"allMail");
+      assert(await hint.evaluate(n=>n.scrollWidth<=n.clientWidth+1&&n.getBoundingClientRect().bottom<=innerHeight+1));
+    }
+    assert.deepEqual(ids,before);
+    if(action==="restore"){state.feed=[x,a,b];await refresh();await row(x).waitFor()}
+    else if(action==="select"){await open(b);await shown(b.id);await back()}
+    else if(action==="native"){
+      await page.locator("#toggleNative").click();await page.locator("#toggleNative").click();
+      await refresh();
+    }else await page.locator("#allMail").click();
+    assert.match(await hint.innerText(),/点击追踪任务/);
+    assert.doesNotMatch(await hint.innerText(),/原消息已移出|原生事件/);
+  }
+});
