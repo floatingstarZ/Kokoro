@@ -211,20 +211,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(dict(version=WEB_VERSION, **self.server.build.check(WEB_FILES)))
             if self.path == "/api" and data.get("action") == "preferences":
                 return self.respond(preference_notes(space))
-            with space.lock:
-                if self.path == "/peer":
-                    result = space.peer(self.headers.get("X-Codex-Thread"), data)
-                elif data.get("action") == "alignment":
-                    result = space.alignment.handle(data)
-                elif data.get("action") == "state":
-                    reply = data.get("reply")
-                    if reply is not None and (type(reply) is not int or not 0 < reply < 2**53 or not data.get("sid")):
-                        raise RequestError("请从最新回复打开对应会话")
-                    name = space.by_sid(data["sid"])["name"] if data.get("sid") else data.get("name")
-                    result = space.snapshot(
-                        name, panel=data.get("panel"), history_version=data.get("history_version"),
-                        reply=reply,
-                    )
+            if self.path == "/api" and data.get("action") == "state":
+                reply = data.get("reply")
+                if reply is not None and (type(reply) is not int or not 0 < reply < 2**53 or not data.get("sid")):
+                    raise RequestError("请从最新回复打开对应会话")
+                with space.state_view(
+                    data.get("name"), sid=data.get("sid"), panel=data.get("panel"),
+                    history_version=data.get("history_version"), reply=reply,
+                ) as result:
                     if "reply_version" in data:
                         result["replies"] = space.replies.summary(data["reply_version"])
                     if data.get("panel") == "terminals":
@@ -241,6 +235,8 @@ class Handler(BaseHTTPRequestHandler):
                                          and a["sid"] == data.get("subagents")), None)
                         if expanded:
                             result["subagents"] = space.native_stars.view(space, expanded, agents)
+                        # The recent peer index orders the first 40. Search pending states
+                        # separately to avoid scanning the entire peer history again.
                         result["flow"] = space.rows("""
                             WITH recent AS (
                               SELECT rowid FROM messages WHERE sender!='user' AND timer_id IS NULL
@@ -250,7 +246,8 @@ class Handler(BaseHTTPRequestHandler):
                               EXISTS(SELECT 1 FROM messages r WHERE r.reply_to=m.id) AS answered
                             FROM messages m WHERE m.rowid IN (
                               SELECT rowid FROM recent UNION
-                              SELECT rowid FROM messages WHERE state IN ('queued','sending','running','unknown')
+                              SELECT rowid FROM messages INDEXED BY by_state
+                              WHERE state IN ('queued','sending','running','unknown')
                                 AND sender!='user' AND timer_id IS NULL
                             ) ORDER BY m.rowid DESC
                         """)
@@ -259,10 +256,16 @@ class Handler(BaseHTTPRequestHandler):
                             space.rows("""SELECT id,name,sender,ts,state,timer_id,reply_to,return_result,substr(body,1,90) AS preview
                             FROM messages ORDER BY rowid DESC LIMIT 20""")
                         )
-                    result["supports_web_version"] = True
-                    result["terminal"] = self.server.bridge
-                    result["board"] = self.server.board_url if board_file(space) else None
-                    result["system"] = self.server.stats.latest
+                result["supports_web_version"] = True
+                result["terminal"] = self.server.bridge
+                result["board"] = self.server.board_url if board_file(space) else None
+                result["system"] = self.server.stats.latest
+                return self.respond(result)
+            with space.lock:
+                if self.path == "/peer":
+                    result = space.peer(self.headers.get("X-Codex-Thread"), data)
+                elif data.get("action") == "alignment":
+                    result = space.alignment.handle(data)
                 else:
                     key = data.get("request_id")
                     if key and (not isinstance(key, str) or len(key) > 100):

@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from kokoro.codex.capture import Capture
@@ -57,6 +58,7 @@ class Space:
         self.lock = threading.RLock()
         self.turn_finished = threading.Condition(self.lock)
         self.instance = uid()
+        self._agent_cache = (None, None)
         self.db = sqlite3.connect(root / "space.sqlite", check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
@@ -74,8 +76,12 @@ class Space:
             CREATE INDEX IF NOT EXISTS by_agent ON messages(name,ts);
             CREATE INDEX IF NOT EXISTS by_name ON messages(name);
             CREATE INDEX IF NOT EXISTS by_state ON messages(state);
+            CREATE INDEX IF NOT EXISTS by_queued ON messages(name) WHERE state='queued';
+            CREATE INDEX IF NOT EXISTS by_peer_recent ON messages(timer_id)
+                WHERE timer_id IS NULL AND sender!='user';
             CREATE TABLE IF NOT EXISTS timers(id TEXT PRIMARY KEY,name TEXT,sender TEXT,body TEXT,
                 seconds INTEGER,remaining INTEGER,due REAL);
+            CREATE INDEX IF NOT EXISTS by_active_timer ON timers(name) WHERE remaining>0;
         """)
         # Additive migration for existing Spaces. Preserve SIDs, turns and timer receipts.
         for table, column, kind in (
@@ -269,14 +275,19 @@ class Space:
         return self.one("""SELECT count(DISTINCT name) FROM messages
             WHERE state IN ('running','sending')""")[0]
 
-    def agents(self):
-        rows = self.rows("""SELECT a.*,
+    def _agent_rows(self):
+        return self.rows("""SELECT a.*,
             EXISTS(SELECT 1 FROM messages WHERE id=a.naming_id AND state IN ('queued','sending','running')) naming,
             (SELECT count(*) FROM messages WHERE name=a.name AND state='queued') queued,
             (SELECT state FROM messages WHERE name=a.name ORDER BY rowid DESC LIMIT 1) last,
             (SELECT max(ts) FROM messages WHERE name=a.name) updated,
             (SELECT count(*) FROM timers t JOIN definitions d ON t.id=d.id WHERE t.name=a.name AND t.remaining>0 AND d.enabled=1) timer_count
             FROM agents a ORDER BY a.pinned DESC,a.rowid""")
+
+    def agents(self):
+        return self._agent_status(self._agent_rows())
+
+    def _agent_status(self, rows):
         busy = {
             m["name"]: m
             for m in self.rows("""SELECT name,state,id,turn,coalesce(started,ts) started
@@ -325,7 +336,10 @@ class Space:
                       JOIN agents a ON t.name=a.name WHERE t.remaining>0 AND t.id IN (SELECT id FROM definitions WHERE enabled=1) ORDER BY paused,t.due""")
 
     def history(self, name, limit=100):
-        agent = self.agent(name)
+        return self._history(self.agent(name), limit)
+
+    def _history(self, agent, limit):
+        name = agent["name"]
         rows = self.rows("SELECT * FROM messages WHERE name=? ORDER BY rowid DESC LIMIT ?", name, limit)
         for row in rows:
             if row["turn"] in self.live:
@@ -336,7 +350,44 @@ class Space:
         return rows[::-1]
 
     def snapshot(self, name, *, panel=None, history_version=None, reply=None):
-        agents = self.agents()
+        with self.state_view(name, panel=panel, history_version=history_version, reply=reply) as result:
+            return result
+
+    @contextmanager
+    def state_view(self, name, *, sid=None, panel=None, history_version=None, reply=None):
+        """Keep selection, history and optional Web panels on one SQLite read snapshot."""
+        with self.lock:
+            # Never cache uncommitted rows or end a caller's transaction.
+            own = not self.db.in_transaction
+            if own:
+                self.db.execute("BEGIN")
+            try:
+                # total_changes sees our writes, data_version sees other connections' commits.
+                revision = (self.db.total_changes, self.one("PRAGMA data_version")[0]) if own else None
+                if sid:
+                    selected = self.by_sid(sid)
+                    name = selected["name"]
+                else:
+                    selected = self.agent(name) if name else None
+                yield self._snapshot(name, selected, revision, panel, history_version, reply)
+            finally:
+                if own:
+                    self.db.rollback()
+
+    def _snapshot(self, name, selected, revision, panel, history_version, reply):
+        if revision is None:
+            agents = self.agents()
+        else:
+            # Only reuse raw SQLite scalars. Each response gets its own dictionaries
+            # and fresh live state, including approvals, terminals and turn deltas.
+            cached, rows = self._agent_cache
+            if cached != revision:
+                if cached and cached[1] != revision[1]:
+                    # External commits bypass Replies.add/remove.
+                    self.replies.version = uid()
+                rows = self._agent_rows()
+                self._agent_cache = revision, rows
+            agents = self._agent_status([row.copy() for row in rows])
         # Native prefixes can outlive an intermediate agent and its parent SID link.
         for agent in agents:
             base = self.archive.inherited.get(agent["thread"])
@@ -345,16 +396,16 @@ class Space:
         version = None
         messages = []
         if name:
-            if not any(a["name"] == name and a["active_id"] for a in agents):
-                version = f"{self.instance}:{self.db.total_changes}:{name}:{reply}"
-            messages = None if version and version == history_version else self.history(name)
+            if revision and not any(a["name"] == name and a["active_id"] for a in agents):
+                version = f"{self.instance}:{revision[0]}:{revision[1]}:{name}:{reply}"
+            messages = None if version and version == history_version else self._history(selected, 100)
             if reply and messages is not None:
                 self.replies.locate(name, reply, messages)
         return dict(
             cwd=str(self.cwd),
             agents=agents,
             selected=name,
-            goal=json.loads(self.agent(name)["goal"] or "null") if name else None,
+            goal=json.loads(selected["goal"] or "null") if selected else None,
             history_version=version,
             messages=messages,
             timers=self.schedules(),
