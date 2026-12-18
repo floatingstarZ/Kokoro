@@ -1,0 +1,15 @@
+test_concurrent_retry (__main__.PeerLab.test_concurrent_retry) ... ok
+test_fan_in (__main__.PeerLab.test_fan_in) ... ok
+test_concurrent_retry (__main__.PeerLab.test_concurrent_retry) ... ok
+test_fan_in (__main__.PeerLab.test_fan_in) ... ok
+test_concurrent_retry (__main__.PeerLab.test_concurrent_retry) ... ok
+test_fan_in (__main__.PeerLab.test_fan_in) ... ok
+test_concurrent_retry (__main__.PeerLab.test_concurrent_retry) ... ok
+test_fan_in (__main__.PeerLab.test_fan_in) ... ok
+test_concurrent_retry (__main__.PeerLab.test_concurrent_retry) ... ok
+test_fan_in (__main__.PeerLab.test_fan_in) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 12.355s
+
+OK

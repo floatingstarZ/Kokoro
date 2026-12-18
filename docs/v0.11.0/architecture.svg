@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="660" viewBox="0 0 960 660" role="img" aria-labelledby="title desc" font-family="Inter, -apple-system, BlinkMacSystemFont, Helvetica, Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+  <title id="title">KoKoRo 系统架构</title>
+  <desc id="desc">Web、TUI 和协作脚本接入同一 Space。消息调度与原生终端共享 Codex App Server，SQLite 和本地文件保存状态与记录。</desc>
+  <rect x="0" y="0" width="960" height="660" rx="20" fill="#10172a" stroke="none" stroke-width="1.5"/>
+  <text x="30" y="43" font-size="25" font-weight="700" text-anchor="start" fill="#f7f8ff">01   /   系统架构</text>
+  <text x="930" y="42" font-size="18" font-weight="500" text-anchor="end" fill="#bdcce2">一个工作目录 + 一个状态根 → 一个 Space</text>
+  <rect x="30" y="70" width="290" height="80" rx="12" fill="#1c2840" stroke="#3f5574" stroke-width="1.5"/>
+  <text x="175" y="102" font-size="23" font-weight="700" text-anchor="middle" fill="#94c6ff">Web</text>
+  <text x="175" y="131" font-size="18" font-weight="500" text-anchor="middle" fill="#bdcce2">浏览器 · 记录与终端</text>
+  <path d="M175 151v30m-5 -7 5 7 5 -7" fill="none" stroke="#94c6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="335" y="70" width="290" height="80" rx="12" fill="#1c2840" stroke="#3f5574" stroke-width="1.5"/>
+  <text x="480" y="102" font-size="23" font-weight="700" text-anchor="middle" fill="#94c6ff">TUI / SSH</text>
+  <text x="480" y="131" font-size="18" font-weight="500" text-anchor="middle" fill="#bdcce2">Textual · 终端接入</text>
+  <path d="M480 151v30m-5 -7 5 7 5 -7" fill="none" stroke="#94c6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="640" y="70" width="290" height="80" rx="12" fill="#1c2840" stroke="#3f5574" stroke-width="1.5"/>
+  <text x="785" y="102" font-size="23" font-weight="700" text-anchor="middle" fill="#94c6ff">Agent 协作</text>
+  <text x="785" y="131" font-size="18" font-weight="500" text-anchor="middle" fill="#bdcce2">技能脚本 peers.py</text>
+  <path d="M785 151v30m-5 -7 5 7 5 -7" fill="none" stroke="#94c6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="30" y="184" width="900" height="191" rx="16" fill="#211f3e" stroke="#67599b" stroke-width="1.5"/>
+  <text x="53" y="220" font-size="23" font-weight="700" text-anchor="start" fill="#f7f8ff">KoKoRo Web 服务</text>
+  <text x="905" y="219" font-size="18" font-weight="500" text-anchor="end" fill="#c2b6ff">本机回环地址 · 同一端口</text>
+  <rect x="50" y="240" width="420" height="82" rx="12" fill="#302956" stroke="#6854a3" stroke-width="1.5"/>
+  <text x="260" y="272" font-size="23" font-weight="700" text-anchor="middle" fill="#c2b6ff">消息调度  /  Runner</text>
+  <text x="260" y="301" font-size="18" font-weight="500" text-anchor="middle" fill="#bdcce2">HTTP · 记录、委托、触发器与回信</text>
+  <rect x="490" y="240" width="420" height="82" rx="12" fill="#19383e" stroke="#32736f" stroke-width="1.5"/>
+  <text x="700" y="272" font-size="23" font-weight="700" text-anchor="middle" fill="#68ead0">原生终端  /  PTY</text>
+  <text x="700" y="301" font-size="18" font-weight="500" text-anchor="middle" fill="#bdcce2">WebSocket · 转发 Codex CLI 输入输出</text>
+  <text x="260" y="355" font-size="19" font-weight="600" text-anchor="middle" fill="#f7f8ff">队列按 Agent 串行派发</text>
+  <text x="700" y="355" font-size="19" font-weight="600" text-anchor="middle" fill="#f7f8ff">终端直接请求开始一轮</text>
+  <path d="M260 376v30m-5 -7 5 7 5 -7" fill="none" stroke="#c2b6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M700 376v30m-5 -7 5 7 5 -7" fill="none" stroke="#68ead0" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="30" y="409" width="900" height="85" rx="12" fill="#162f43" stroke="#447697" stroke-width="1.5"/>
+  <text x="480" y="444" font-size="25" font-weight="700" text-anchor="middle" fill="#f7f8ff">Codex App Server</text>
+  <text x="480" y="475" font-size="19" font-weight="500" text-anchor="middle" fill="#bdcce2">通过 Unix 套接字连接 · 复用原生线程 · 返回轮次事件</text>
+  <text x="30" y="538" font-size="21" font-weight="700" text-anchor="start" fill="#f7f8ff">本机持久化</text>
+  <path d="M162 531H930" fill="none" stroke="#45506b" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="30" y="558" width="290" height="79" rx="12" fill="#1a243b" stroke="#374663" stroke-width="1.5"/>
+  <text x="175" y="590" font-size="23" font-weight="700" text-anchor="middle" fill="#ffcf83">SQLite</text>
+  <text x="175" y="619" font-size="18" font-weight="500" text-anchor="middle" fill="#bdcce2">队列、关系、Goal 进度</text>
+  <rect x="335" y="558" width="290" height="79" rx="12" fill="#1a243b" stroke="#374663" stroke-width="1.5"/>
+  <text x="480" y="590" font-size="23" font-weight="700" text-anchor="middle" fill="#ffcf83">Codex 会话</text>
+  <text x="480" y="619" font-size="18" font-weight="500" text-anchor="middle" fill="#bdcce2">原生线程与轮次记录</text>
+  <rect x="640" y="558" width="290" height="79" rx="12" fill="#1a243b" stroke="#374663" stroke-width="1.5"/>
+  <text x="785" y="590" font-size="23" font-weight="700" text-anchor="middle" fill="#ffcf83">共享目录</text>
+  <text x="785" y="619" font-size="18" font-weight="500" text-anchor="middle" fill="#bdcce2">迁移清单、事件、工作成果</text>
+</svg>

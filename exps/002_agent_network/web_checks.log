@@ -1,0 +1,51 @@
+test_peers (__main__.WebLab.test_peers) ... native skill discovery and shell delivery on distinct threads without a dynamic tool
+ok
+test_resume_skill (__main__.WebLab.test_resume_skill) ... peer script works after cold restart
+ok
+test_refine (__main__.WebLab.test_refine) ... same live thread picked up the edited shared script on its next call
+ok
+test_commands (__main__.WebLab.test_commands) ... skill CLI list/create/read/timer/cancel, identity, @me, stale thread and loop checks
+ok
+test_legacy (__main__.WebLab.test_legacy) ... legacy thread retained, old action rejected, subsequent script delivered once
+ok
+test_close (__main__.WebLab.test_close) ... close interrupts only confirmed work, persists pin, pauses queue/timer, reopens in place
+ok
+test_portable (__main__.WebLab.test_portable) ... folder copy into fresh workdir, index rebuild, unchanged SID/thread, prior context and cold resume
+ok
+test_bad_copy (__main__.WebLab.test_bad_copy) ... invalid and duplicate imports did not affect healthy agents
+ok
+test_file_triggers (__main__.WebLab.test_file_triggers) ... timer file edit, invalid config pause, cold restart, event dispatch without feedback, rename, cancel
+ok
+test_trigger_failure_route (__main__.WebLab.test_trigger_failure_route) ... ok
+test_watch_workspace (__main__.WebLab.test_watch_workspace) ... ok
+test_restart_rule (__main__.WebLab.test_restart_rule) ... crash rule restores terminal once, no in-flight replay
+ok
+test_capture (__main__.WebLab.test_capture) ... concurrent Responses capture, full SSE, reversible deduplication, thread and turn attribution
+ok
+test_isolation (__main__.WebLab.test_isolation) ... ok
+test_daemon (__main__.WebLab.test_daemon) ... daemon start, reuse, cross-origin rejection, stop, persisted transcript
+ok
+test_terminal (__main__.WebLab.test_terminal)
+Attach the same way as xterm. Only the simulated terminal answers cursor queries. ... clock-1 09:56:29
+native CLI, isolated viewer, resize, reconnect, Chinese input, peer script, live timer
+ok
+test_rename (__main__.WebLab.test_rename) ... rename kept SID, thread, running turn, queue, timers and historical routing after restart
+ok
+test_permissions (__main__.WebLab.test_permissions) ... full access on independent and resumed threads
+ok
+test_queue (__main__.WebLab.test_queue) ... concurrent agents, FIFO, idempotency, restart
+ok
+test_clock (__main__.WebLab.test_clock) ... clock-1 09:56:42
+clock-2 09:56:52
+clock-3 09:57:02
+clock-4 09:57:12
+clock-5 09:57:22
+ok
+test_crash (__main__.WebLab.test_crash) ... unconfirmed delivery held, restart without replay
+ok
+test_interrupt (__main__.WebLab.test_interrupt) ... ok
+
+----------------------------------------------------------------------
+Ran 22 tests in 78.605s
+
+OK

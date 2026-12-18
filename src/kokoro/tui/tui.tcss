@@ -1,0 +1,49 @@
+Screen { background: #15161b; color: #e7e8ef; }
+#brand, #directory, #columns, #detail, #keys {
+    height: 1; padding: 0 2; text-wrap: nowrap; text-overflow: ellipsis;
+}
+#brand { margin-top: 1; }
+#directory { color: #a0a5b7; }
+Tabs { margin: 1 1 0 1; background: #15161b; }
+Tab.-active { color: #c2b8ff; text-style: bold; }
+Underline > .underline--bar { color: #9c89ff; }
+#columns { background: #22252f; color: #aeb5ca; }
+#search { margin: 0 1; }
+#rows, #rows:focus {
+    height: 1fr; background: #15161b; background-tint: transparent;
+    border: none; padding: 0 2; scrollbar-size-vertical: 1;
+}
+#rows > .option-list--option { padding: 0; }
+#rows > .option-list--option-highlighted { background: #393254; color: #ffffff; }
+#rows > .option-list--option-disabled { color: #969bb0; }
+#empty { height: 1fr; content-align: center middle; color: #b8adcF; }
+#detail { color: #afb5c9; }
+#keys { background: #29273c; color: #d5ccff; height: auto; max-height: 3; text-wrap: wrap; }
+Dialog { align: center middle; background: #080a10 75%; }
+#dialog {
+    width: 54; max-width: 96%; height: auto; max-height: 100%;
+    border: round #9987ee; padding: 1 2; background: #1d1f29;
+}
+#dialog Label { width: 100%; height: auto; text-wrap: wrap; color: #e5e1fb; text-style: bold; margin-bottom: 1; }
+#dialog Input { margin: 0; }
+#dialog Input:focus { border: tall #af9afa; }
+#dialog Button { width: 100%; background: #6957cb; }
+#dialog Button.-error { background: #a73549; }
+#cancel { text-align: center; color: #b1aec9; }
+
+Team { background: #15161b; }
+#team-title, #team-summary, #team-columns, #team-status, #team-keys {
+    height: 1; padding: 0 2; text-wrap: nowrap; text-overflow: ellipsis;
+}
+#team-title { margin-top: 1; color: #c2b8ff; text-style: bold; }
+#team-summary { color: #eacd87; margin-bottom: 1; }
+#team-columns { background: #22252f; color: #aeb5ca; }
+#team-list, #team-list:focus, #team-body, #team-body:focus {
+    height: 1fr; background: #15161b; background-tint: transparent;
+    border: none; padding: 0 2; scrollbar-size-vertical: 1;
+}
+#team-list > .option-list--option { padding: 0; }
+#team-list > .option-list--option-highlighted { background: #393254; color: #ffffff; }
+#team-empty { height: 1fr; content-align: center middle; color: #aeb5ca; }
+#team-status { color: #aeb5ca; }
+#team-keys { height: auto; background: #29273c; color: #d5ccff; text-wrap: wrap; }

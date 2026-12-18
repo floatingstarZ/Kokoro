@@ -1,0 +1,6 @@
+# Relative paths resolve from the project root. Override with KOKORO_SESSION_ROOT.
+[paths]
+session_root = "shared/state/sessions"
+
+[codex]
+binary = "codex"

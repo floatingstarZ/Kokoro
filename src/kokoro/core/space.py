@@ -1,0 +1,743 @@
+"""One workdir, one local Codex process, one durable queue for people, agents and timers."""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+from kokoro.codex.capture import Capture
+from kokoro.codex.client import Codex
+from kokoro.core import decision, delivery, patrol, rework
+from kokoro.core.alignment import Alignment
+from kokoro.core.archive import Archive
+from kokoro.core.replies import Replies
+from kokoro.core.sessions import Sessions
+from kokoro.core.subagents import NativeStars
+from kokoro.core.triggers import Triggers
+from kokoro.errors import Conflict, RequestError, SessionMissing
+from kokoro.runtime import SHARED, WEB_VERSION, public_dir, space_dir, uid
+
+
+class Space:
+    agent_limit = 20
+
+    def __init__(self, cwd, port=0, capture=False):
+        self.port = port
+        self.skills = SHARED / "skills"
+        self.cwd = Path(cwd).resolve(strict=True)
+        root = space_dir(self.cwd)
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.home = root / "codex"
+        self.home.mkdir(exist_ok=True, mode=0o700)
+        source = Path(os.getenv("KOKORO_NATIVE_HOME") or os.getenv("CODEX_HOME") or "~/.codex").expanduser()
+        for name in ("config.toml", "auth.json", "AGENTS.md", "rules", "skills"):
+            src, dst = source / name, self.home / name
+            if src.exists() and not dst.exists() and not dst.is_symlink():
+                if name in ("config.toml", "AGENTS.md"):
+                    shutil.copyfile(src, dst)
+                else:
+                    dst.symlink_to(src.resolve())
+        self.lock = threading.RLock()
+        self.turn_finished = threading.Condition(self.lock)
+        self.instance = uid()
+        self.db = sqlite3.connect(root / "space.sqlite", check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript("""
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS definitions(
+            id TEXT PRIMARY KEY,file TEXT UNIQUE,enabled INTEGER,body TEXT);
+            CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, sid TEXT UNIQUE, thread TEXT UNIQUE);
+            CREATE TABLE IF NOT EXISTS peer_keys(
+                sid TEXT, request_id TEXT, signature TEXT, receipt TEXT, PRIMARY KEY(sid,request_id));
+            CREATE TABLE IF NOT EXISTS reworks(
+                id TEXT PRIMARY KEY, origin TEXT UNIQUE, sponsor TEXT, token TEXT, lead TEXT, team TEXT,
+                quota INTEGER, used INTEGER DEFAULT 0, stopped INTEGER DEFAULT 0, UNIQUE(sponsor,token));
+            CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, name TEXT, sender TEXT, body TEXT, ts REAL,
+                state TEXT, turn TEXT UNIQUE, output TEXT DEFAULT '', timer_id TEXT, depth INTEGER);
+            CREATE INDEX IF NOT EXISTS by_agent ON messages(name,ts);
+            CREATE INDEX IF NOT EXISTS by_name ON messages(name);
+            CREATE INDEX IF NOT EXISTS by_state ON messages(state);
+            CREATE TABLE IF NOT EXISTS timers(id TEXT PRIMARY KEY,name TEXT,sender TEXT,body TEXT,
+                seconds INTEGER,remaining INTEGER,due REAL);
+        """)
+        # Additive migration for existing Spaces. Preserve SIDs, turns and timer receipts.
+        for table, column, kind in (
+            ("agents", "parent_sid", "TEXT"),
+            ("agents", "owner_sid", "TEXT"),
+            ("agents", "decision_sid", "TEXT"),
+            ("agents", "goal", "TEXT"),
+            ("agents", "patrol_sid", "TEXT"),
+            ("agents", "patrol_due", "REAL"),
+            ("agents", "naming_id", "TEXT"),
+            ("agents", "closed_at", "REAL"),
+            ("agents", "pinned", "INTEGER DEFAULT 0"),
+            ("messages", "rework", "TEXT"),
+            ("messages", "decision", "TEXT"),
+            ("messages", "started", "REAL"),
+            ("messages", "sender_sid", "TEXT"),
+            ("messages", "target_sid", "TEXT"),
+            ("messages", "reply_to", "TEXT"),
+            ("messages", "return_result", "INTEGER DEFAULT 0"),
+            ("definitions", "baseline", "TEXT"),
+            ("definitions", "last_run", "TEXT"),
+        ):
+            if not any(c["name"] == column for c in self.db.execute(f"PRAGMA table_info({table})")):
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        self.db.execute(
+            "CREATE INDEX IF NOT EXISTS by_reply ON messages(reply_to) WHERE reply_to IS NOT NULL"
+        )
+        self.db.execute("CREATE INDEX IF NOT EXISTS by_rework ON messages(rework) WHERE rework IS NOT NULL")
+        self.db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS by_decision ON messages(decision) WHERE decision IS NOT NULL"
+        )
+        self.db.execute(
+            "CREATE INDEX IF NOT EXISTS by_route ON messages(sender_sid,target_sid) WHERE sender_sid IS NOT NULL"
+        )
+        self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_patrol ON agents(patrol_sid) WHERE patrol_sid IS NOT NULL")
+        self.db.execute("CREATE INDEX IF NOT EXISTS patrol_clock ON agents(patrol_due) WHERE patrol_due IS NOT NULL")
+        self.client = None
+        self.loaded = set()
+        self.approvals = {}
+        self.terminals = {}
+        self.live = {}
+        self.native_stars = NativeStars()
+        self.warning = ""
+        self.lost()
+        self.sessions = Sessions(self)
+        self.alignment = Alignment(self)
+        self.archive = Archive(self, public_dir(self.cwd))
+        self.replies = Replies(self, root)
+        self.archive.emit("space.started")
+        self.triggers = Triggers(self)
+        self.archive.next_sync = 0
+        self.capture = Capture(self) if capture else None
+
+    def rows(self, query, *args):
+        return [dict(row) for row in self.db.execute(query, args)]
+
+    def one(self, query, *args):
+        return self.db.execute(query, args).fetchone()
+
+    def lost(self):
+        for terminal in self.terminals.values():
+            terminal.close()
+        self.terminals.clear()
+        self.loaded.clear()
+        self.approvals.clear()
+        self.live.clear()
+        with self.db:
+            self.db.execute("UPDATE messages SET state='unknown' WHERE state IN ('sending','running')")
+
+    def connect(self):
+        if self.client and self.client.connected:
+            return
+        if self.client:
+            self.client.disconnect()
+            self.lost()
+        self.client = Codex(self.cwd, self.home, self.port)
+        if self.capture:
+            self.client.flags = self.capture.flags
+        try:
+            self.client.connect()
+            self.client.request("skills/extraRoots/set", {"extraRoots": [str(self.skills)]})
+        except Exception:
+            self.client.disconnect()
+            self.client = None
+            raise
+        self.warning = ""
+
+    def agent(self, name):
+        row = self.one("SELECT * FROM agents WHERE name=?", name)
+        if not row:
+            raise RequestError("此 Space 中没有该 Agent")
+        return row
+
+    @staticmethod
+    def validate_name(name):
+        if not isinstance(name, str) or not re.fullmatch(r"[\w][\w.-]{0,31}", name) or name == "user":
+            raise RequestError("名称用 1–32 个字母、数字、中文或 _ . -，不能是 user，首字符不能为 . 或 -")
+
+    def by_sid(self, sid):
+        row = self.one("SELECT * FROM agents WHERE sid=?", sid)
+        if not row:
+            raise SessionMissing("此 Space 中没有该会话")
+        return row
+
+    def thread_options(self, name):
+        row = self.one("SELECT * FROM agents WHERE name=?", name)
+        role = decision.ROLE if row and row["decision_sid"] else None
+        config = {"agents.enabled": False}
+        if row and row["patrol_sid"]:
+            role = patrol.ROLE
+            _, goal = patrol.binding(self, row)
+            config["web_search"] = "live" if goal and goal["patrol"]["search"] else "disabled"
+        return dict(
+            cwd=str(self.cwd),
+            sandbox="danger-full-access",
+            approvalPolicy="never",
+            developerInstructions=(
+                f"Your initial KoKoRo agent name is {name}.\n"
+                f"Shared Space: {self.archive.root}\n"
+                + (role or (SHARED / "AGENTS.md").read_text())
+            ),
+            **({"config": config} if role else {}),
+        )
+
+    def load(self, name):
+        row = self.agent(name)
+        if name in self.archive.errors:
+            raise RequestError(self.archive.errors[name])
+        if row["closed_at"]:
+            raise Conflict("会话已关闭，请先重新打开")
+        self.connect()
+        tid = row["thread"]
+        if tid in self.loaded:
+            return tid
+        args = self.thread_options(name)
+        if tid:
+            result = self.client.request("thread/resume", dict(threadId=tid, **args))
+            if result["thread"]["id"] != tid:
+                raise RequestError("恢复的线程 ID 不匹配")
+        else:
+            result = self.client.request("thread/start", args)
+            tid = result["thread"]["id"]
+            # A blank thread needs a durable rollout before the native CLI can resume it.
+            self.client.request("thread/name/set", dict(threadId=tid, name=name))
+            with self.db:
+                self.db.execute("UPDATE agents SET thread=? WHERE name=?", (tid, name))
+        self.archive.bind(self.agent(name))
+        self.archive.emit("agent.resumed" if row["thread"] else "agent.started", name, thread_id=tid)
+        self.loaded.add(tid)
+        self.archive.next_sync = 0
+        return tid
+
+    def index_native(self, thread, turn):
+        self.db.execute(
+            """INSERT OR IGNORE INTO messages(id,name,sender,body,ts,state,turn,depth)
+            SELECT ?,name,'user','',?,'running',?,0 FROM agents WHERE thread=?""",
+            (uid(), time.time(), turn, thread),
+        )
+
+    def native_start(self, client, params):
+        with self.lock:
+            self.drain()
+            if client is not self.client or not client.connected:
+                raise RequestError("终端已断开，请重新连接")
+            if not self.one("SELECT 1 FROM agents WHERE thread=? AND closed_at IS NULL", params["threadId"]):
+                raise Conflict("会话已关闭或已删除")
+            if self.running_count() >= self.agent_limit:
+                raise RequestError(f"已有 {self.agent_limit} 个 Agent 运行中。本次未发送，请稍后重试或在记录页排队。")
+            result = client.request("turn/start", params)
+            # Reserve the slot before the next tick receives turn/started.
+            with self.db:
+                self.index_native(params["threadId"], result["turn"]["id"])
+            return result
+
+    def terminal(self, sid, cols, rows):
+        from kokoro.codex.native_pty import NativePTY, terminal_socket
+
+        with self.lock:
+            name = self.by_sid(sid)["name"]
+            tid = self.load(name)
+            if not self.client.terminal_server:
+                self.client.terminal_server, self.client.terminal_url = terminal_socket(self.client, self.native_start)
+            tty = self.terminals.get(name)
+            if not tty or tty.process.poll() is not None:
+                tty = self.terminals[name] = NativePTY(self.client, tid, cols, rows)
+            return tty
+
+    def running_count(self):
+        # An open session or attached terminal doesn't consume a turn.
+        return self.one("""SELECT count(DISTINCT name) FROM messages
+            WHERE state IN ('running','sending')""")[0]
+
+    def agents(self):
+        rows = self.rows("""SELECT a.*,
+            EXISTS(SELECT 1 FROM messages WHERE id=a.naming_id AND state IN ('queued','sending','running')) naming,
+            (SELECT count(*) FROM messages WHERE name=a.name AND state='queued') queued,
+            (SELECT state FROM messages WHERE name=a.name ORDER BY rowid DESC LIMIT 1) last,
+            (SELECT max(ts) FROM messages WHERE name=a.name) updated,
+            (SELECT count(*) FROM timers t JOIN definitions d ON t.id=d.id WHERE t.name=a.name AND t.remaining>0 AND d.enabled=1) timer_count
+            FROM agents a ORDER BY a.pinned DESC,a.rowid""")
+        busy = {
+            m["name"]: m
+            for m in self.rows("""SELECT name,state,id,turn,coalesce(started,ts) started
+              FROM messages WHERE state IN ('unknown','running','sending')""")
+        }
+        names = {a["sid"]: a["name"] for a in rows}
+        for row in rows:
+            row["parent_name"] = names.get(row["parent_sid"])
+            row["owner_name"] = names.get(row["owner_sid"])
+            row["decision_name"] = names.get(row["decision_sid"])
+            row["patrol_name"] = names.get(row["patrol_sid"])
+            if row["goal"]:
+                g = json.loads(row["goal"])
+                row["goal"] = dict(count=g["count"], done=len(g["accepted"]), paused=g["paused"])
+            name = row["name"]
+            tty = self.terminals.get(name)
+            row["terminal"] = (
+                "none"
+                if not tty
+                else "exited"
+                if tty.process.poll() is not None
+                else "attached"
+                if tty.viewer
+                else "background"
+            )
+            active = busy.get(name)
+            row["active_id"] = active["id"] if active and active["state"] == "running" else None
+            row["started"] = active["started"] if row["active_id"] else None
+            if row["closed_at"]:
+                state = "closed"
+            elif name in self.approvals:
+                state = "waiting"
+            elif active:
+                state = active["state"]
+            elif row["queued"]:
+                state = "queued"
+            elif row["last"] in ("failed", "interrupted"):
+                state = row["last"]
+            else:
+                state = "idle"
+            row["state"] = state
+        return rows
+
+    def schedules(self):
+        return self.rows("""SELECT t.*, a.closed_at IS NOT NULL AS paused FROM timers t
+                      JOIN agents a ON t.name=a.name WHERE t.remaining>0 AND t.id IN (SELECT id FROM definitions WHERE enabled=1) ORDER BY paused,t.due""")
+
+    def history(self, name, limit=100):
+        agent = self.agent(name)
+        rows = self.rows("SELECT * FROM messages WHERE name=? ORDER BY rowid DESC LIMIT ?", name, limit)
+        for row in rows:
+            if row["turn"] in self.live:
+                row.update({k: v for k, v in self.live[row["turn"]].items() if k != "final"})
+        if agent["parent_sid"] and len(rows) < limit:
+            base = self.archive.inherited.get(agent["thread"], [])
+            return [dict(m, name=name) for m in base[len(rows)-limit:]] + rows[::-1]
+        return rows[::-1]
+
+    def snapshot(self, name, *, panel=None, history_version=None, reply=None):
+        agents = self.agents()
+        # Native prefixes can outlive an intermediate agent and its parent SID link.
+        for agent in agents:
+            base = self.archive.inherited.get(agent["thread"])
+            agent["fork_root"] = base[0]["source_thread"] if base else agent["thread"]
+        # Running turns also receive in-memory deltas between SQLite writes.
+        version = None
+        messages = []
+        if name:
+            if not any(a["name"] == name and a["active_id"] for a in agents):
+                version = f"{self.instance}:{self.db.total_changes}:{name}:{reply}"
+            messages = None if version and version == history_version else self.history(name)
+            if reply and messages is not None:
+                self.replies.locate(name, reply, messages)
+        return dict(
+            cwd=str(self.cwd),
+            agents=agents,
+            selected=name,
+            goal=json.loads(self.agent(name)["goal"] or "null") if name else None,
+            history_version=version,
+            messages=messages,
+            timers=self.schedules(),
+            approval=self.approvals.get(name),
+            session_actions=True,
+            agent_limit=self.agent_limit,
+            running_count=self.running_count(),
+            web_version=WEB_VERSION,
+            supports_compare=True,
+            supports_workers=True,
+            supports_decisions=True,
+            supports_patrol=True,
+            alignment=True,
+            rule_editor=True,
+            triggers=self.triggers.last,
+            capture=bool(self.capture),
+            shared=str(self.archive.root),
+            activity={
+                name: {k: state.get(k) for k in ("model", "usage", "statistics")}
+                for name, state in self.archive.last.items()
+            } if panel in (None, "members") else {},
+            events=list(reversed(self.archive.recent)) if panel in (None, "events") else [],
+            warning=self.warning or " · ".join(f"{k} {v}" for k, v in self.archive.errors.items()),
+        )
+
+    def brief(self, row):
+        # Do not relay partial output or intermediate tool commentary to another agent.
+        turn_id = row["turn"]
+        log = self.archive.rollouts.get(self.agent(row["name"])["thread"])
+        turn = log.conversation.turns.get(turn_id) if log else None
+        if row["state"] == "running":
+            row["output"] = ""
+        elif turn and turn["status"] == "completed":
+            row["output"] = turn["final"] or turn["legacy_final"] or ""
+        row.pop("activity", None)
+        return row
+
+    def team(self, sid, selected, detail):
+        # Include the whole reply chain even when just one end is recent or active.
+        # UNION (not ALL) also bounds cycles in imported data.
+        members = self.rows("""
+            WITH RECURSIVE team(sid) AS (
+                SELECT sid FROM agents WHERE sid=? AND closed_at IS NULL
+                UNION SELECT a.sid FROM agents a JOIN team t ON a.owner_sid=t.sid OR a.patrol_sid=t.sid
+                    WHERE a.closed_at IS NULL
+            )
+            SELECT sid,name,owner_sid,patrol_sid FROM agents WHERE sid IN team ORDER BY rowid
+        """, sid)
+        if not members:
+            return dict(members=[], messages=[])
+        ids = json.dumps([a["sid"] for a in members])
+        messages = self.rows("""
+            WITH RECURSIVE team AS (SELECT value FROM json_each(?)),
+            recent AS (
+                SELECT id FROM messages WHERE sender_sid IS NOT NULL AND sender_sid IN team AND target_sid IN team
+                ORDER BY rowid DESC LIMIT 40
+            ),
+            family(id) AS (
+                SELECT id FROM recent
+                UNION SELECT id FROM messages WHERE state IN ('queued','sending','running','unknown')
+                    AND sender_sid IN team AND target_sid IN team
+                UNION SELECT id FROM messages WHERE id=? AND sender_sid IN team AND target_sid IN team
+                UNION SELECT m.reply_to FROM messages m JOIN family f ON m.id=f.id
+                    WHERE m.reply_to IS NOT NULL
+                UNION SELECT m.id FROM messages m JOIN family f ON m.reply_to=f.id
+            )
+            SELECT id,sender_sid,target_sid,state,return_result,reply_to,turn IS NOT NULL AS started,
+                substr(body,1,90) AS preview
+            FROM messages WHERE id IN family AND sender_sid IN team AND target_sid IN team
+            ORDER BY rowid DESC
+        """, ids, selected)
+        result = dict(members=members, messages=messages)
+        if detail and any(m["id"] == selected for m in messages):
+            row = self.brief(dict(self.one("SELECT * FROM messages WHERE id=?", selected)))
+            result["detail"] = dict(id=selected, body=row["body"], output=row["output"])
+        return result
+
+    def action(self, data, sender="user", depth=0, key=None, reply_to=None):
+        op, name = data.get("action"), data.get("name")
+        if op == "list":
+            return dict(
+                self=sender,
+                agent_limit=self.agent_limit,
+                running_count=self.running_count(),
+                shared=str(self.archive.root),
+                agents=self.agents(),
+                timers=self.schedules(),
+                supports_return_result=True,
+                supports_workers=True,
+                supports_team=True,
+                supports_decisions=True,
+                supports_patrol=True,
+            )
+        if op == "team" and sender == "user":
+            return self.team(data.get("sid"), data.get("selected"), data.get("detail"))
+        if op in ("goal-pause", "goal-resume") and sender == "user":
+            return decision.toggle(self, self.by_sid(data.get("sid")), op == "goal-pause")
+        if op == "goal-check" and sender == "user":
+            lead = self.by_sid(data.get("sid"))
+            watcher = self.one("SELECT * FROM agents WHERE patrol_sid=?", lead["sid"])
+            if not watcher:
+                raise Conflict("未找到对应的巡检 Agent")
+            return patrol.check(self, watcher, time.time(), manual=True)
+        if op == "decision":
+            source = self.by_sid(data.get("sid")) if sender == "user" else self.agent(sender)
+            if source["closed_at"]:
+                raise RequestError("请先重新打开主 Agent")
+            if name is not None and not isinstance(name, str):
+                raise RequestError("分身名称应为文本")
+            if sender != "user" and not name:
+                raise RequestError("请为决策分身命名")
+            if key:
+                prior = self.one("SELECT target_sid FROM messages WHERE id=?", key)
+                if prior:
+                    child = self.by_sid(prior["target_sid"])
+                    if child["decision_sid"] != source["sid"] or name and child["name"] != name:
+                        raise Conflict("请求 ID 已被使用")
+                    return dict(child)
+            return self.sessions.create(
+                name or decision.available_name(self, source["name"]), source=source,
+                auto_name=not name, request_id=key, goal=decision.goal_spec(data.get("goal")),
+            )
+        if op == "worker":
+            owner = self.by_sid(data.get("owner_sid")) if sender == "user" else self.agent(sender)
+            if owner["closed_at"]:
+                raise RequestError("请先重新打开负责该 Worker 的会话")
+            return self.sessions.create(name, owner_sid=owner["sid"])
+        if op == "release":
+            worker = self.by_sid(data.get("sid")) if sender == "user" else self.agent(name)
+            if worker["name"] != name or not worker["owner_sid"]:
+                raise Conflict("Worker 已变化，请重新选择")
+            if sender != "user" and worker["owner_sid"] != self.agent(sender)["sid"]:
+                raise RequestError("只能解除自己的 Worker")
+            with self.db:
+                rework.revoke(self, worker["sid"])
+                self.db.execute("UPDATE agents SET owner_sid=NULL WHERE sid=?", (worker["sid"],))
+                self.archive.bind(self.agent(name))
+            self.archive.emit("worker.released", name)
+            return dict(self.agent(name))
+        if sender == "user" and op in ("pin", "close", "reopen"):
+            return self.sessions.manage(data)
+        if sender == "user" and op == "compare_forks":
+            return self.archive.compare(self.by_sid(data["sid"]), self.by_sid(data["other_sid"]))
+        if sender == "user" and op in ("fork_points", "fork", "delete"):
+            source = self.by_sid(data["sid"])
+            if op == "fork_points":
+                return self.sessions.fork_points(source["name"])
+            if source["name"] != name:
+                raise Conflict("会话名称已变化，请重新选择")
+            if op == "fork":
+                return self.sessions.fork(source, data.get("new_name"), data.get("last_turn_id"))
+            return self.sessions.delete(source, direct=data.get("direct") is True, active_id=data.get("id"))
+        if op == "rename" and sender == "user":
+            row = self.by_sid(data.get("sid"))
+            if row["name"] != name:
+                raise Conflict("名称已更新，请重新打开重命名窗口")
+            return self.sessions.rename(row["sid"], data.get("new_name"))
+        if sender == "user" and data.get("sid"):
+            name = self.by_sid(data["sid"])["name"]
+        if op == "read":
+            rows = self.history(name, max(1, min(100, int(data.get("limit", 5)))))
+            return [self.brief(r) for r in rows]
+        if op == "status":
+            msg = self.one("SELECT * FROM messages WHERE id=?", data.get("id"))
+            if not msg:
+                raise RequestError("找不到消息，请核对当前 Space 和消息 ID")
+            row = self.brief(dict(msg))
+            row["replies"] = [
+                r["id"]
+                for r in self.rows("SELECT id FROM messages WHERE reply_to=? ORDER BY rowid", msg["id"])
+            ]
+            return row
+        if sender == "user" and op in ("rule", "toggle"):
+            return self.triggers.change(data)
+        if op == "create":
+            return self.sessions.create(name)
+        if op == "cancel":
+            tid = data.get("timer_id")
+            if not self.one("SELECT 1 FROM timers WHERE id=?", tid):
+                raise RequestError("找不到定时器")
+            with self.db:
+                self.triggers.cancel(tid)
+                self.db.execute("UPDATE timers SET remaining=0 WHERE id=?", (tid,))
+                self.db.execute(
+                    "UPDATE messages SET state='cancelled' WHERE state='queued' AND timer_id=?", (tid,)
+                )
+            self.archive.emit("trigger.cancelled", sender, trigger=tid)
+            self.triggers.status()
+            return dict(cancelled=tid)
+        target = self.agent(name)
+        if op == "send" and data.get("worker") and target["owner_sid"] != self.agent(sender)["sid"]:
+            raise RequestError("该会话不是你的 Worker，请用 workers 核对")
+        if op in ("send", "timer"):
+            text = data.get("text")
+            if not isinstance(text, str) or not text.strip() or len(text) > 50000:
+                raise RequestError("请输入 1–50000 个字符")
+            if sender != "user" and op == "send" and name == sender:
+                raise RequestError("不允许直接给自己投递消息")
+            auto = data.get("return_result", False)
+            if (
+                type(auto) is not bool
+                or auto
+                and (sender == "user" or op != "send" or reply_to)
+            ):
+                raise RequestError("仅普通 Agent 委托可请求回传结果")
+            key = key or uid()
+            token = data.get("request_id") if sender != "user" else None
+            with self.db:
+                if token is not None:
+                    if not isinstance(token, str) or not token.strip() or len(token) > 100:
+                        raise RequestError("重试标识应为 1–100 个字符")
+                    sid = self.agent(sender)["sid"]
+                    args = [op, target["sid"], text, reply_to]
+                    if auto:
+                        args.append("return_result")
+                    if op == "timer":
+                        args.extend((data.get("seconds"), data.get("count")))
+                    signature = hashlib.sha256(json.dumps(args).encode()).hexdigest()
+                    prior = self.one("SELECT * FROM peer_keys WHERE sid=? AND request_id=?", sid, token)
+                    if prior:
+                        if prior["signature"] != signature:
+                            raise Conflict("同一重试标识对应的请求已变化")
+                        receipt = prior["receipt"]
+                        if op == "timer":
+                            return dict(timer_id=receipt)
+                        return dict(
+                            id=receipt,
+                            state=self.one("SELECT state FROM messages WHERE id=?", receipt)["state"],
+                        )
+                    self.db.execute("INSERT INTO peer_keys VALUES(?,?,?,?)", (sid, token, signature, key))
+                if target["closed_at"]:
+                    raise Conflict("目标会话已关闭，请先重新打开")
+                if op == "timer":
+                    seconds, count = data.get("seconds"), data.get("count")
+                    if (
+                        type(seconds) is not int
+                        or type(count) is not int
+                        or not (1 <= seconds <= 31536000 and 1 <= count <= 1000)
+                    ):
+                        raise RequestError("间隔至少 1 秒，次数为 1–1000 的整数")
+                    created = self.db.execute(
+                        "INSERT OR IGNORE INTO timers VALUES(?,?,?,?,?,?,?)",
+                        (key, name, sender, text, seconds, count, time.time() + seconds),
+                    )
+                    if created.rowcount:
+                        self.triggers.publish(key, name, text, seconds, count)
+                else:
+                    self.enqueue(key, name, sender, text, None, depth, reply_to, auto)
+            if op == "timer":
+                self.triggers.status()
+                return dict(timer_id=key)
+            return dict(id=key, state=self.one("SELECT state FROM messages WHERE id=?", key)["state"])
+        if sender != "user":
+            raise RequestError("未知的 Agent 操作")
+        if op == "approval":
+            approval = self.approvals.get(name)
+            if not approval or approval["token"] != data.get("token"):
+                raise Conflict("审批已失效")
+            self.client.answer(
+                approval["id"], {"decision": "accept" if data.get("allow") is True else "decline"}
+            )
+            self.approvals.pop(name)
+        elif op == "interrupt":
+            msg = self.one(
+                "SELECT * FROM messages WHERE name=? AND id=? AND state='running'", name, data["id"]
+            )
+            if not msg:
+                raise Conflict("任务已结束")
+            self.client.request(
+                "turn/interrupt", dict(threadId=self.agent(name)["thread"], turnId=msg["turn"])
+            )
+        elif op == "drop":
+            with self.db:
+                self.db.execute(
+                    "UPDATE messages SET state='cancelled' WHERE name=? AND id=? AND state='queued'",
+                    (name, data["id"]),
+                )
+        elif op == "review":
+            with self.db:
+                self.db.execute(
+                    "UPDATE messages SET state='unconfirmed' WHERE name=? AND id=? AND state='unknown'",
+                    (name, data["id"]),
+                )
+        else:
+            raise RequestError("未知操作")
+        return {}
+
+    def enqueue(
+        self, key, name, sender, text, timer, depth, reply_to=None, auto=False, *, rework=None, decision=None
+    ):
+        inserted = self.db.execute(
+            """INSERT INTO messages(id,name,sender,body,ts,state,timer_id,depth,reply_to,
+                return_result,rework,decision,sender_sid,target_sid)
+            VALUES(?,?,?,?,?,'queued',?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING""",
+            (
+                key, name, sender, text, time.time(), timer, depth, reply_to, auto, rework, decision,
+                self.agent(sender)["sid"] if timer is None and sender != "user" else None,
+                self.agent(name)["sid"],
+            ),
+        )
+        if inserted.rowcount:
+            self.archive.emit(
+                "message.queued", name, sender=sender, message_id=key, trigger=timer, reply_to=reply_to
+            )
+        old = self.one("SELECT name,sender,body FROM messages WHERE id=?", key)
+        if tuple(old) != (name, sender, text):
+            raise Conflict("请求 ID 已被使用")
+
+    def peer(self, thread_id, data):
+        # Resolve identity at delivery time, even after a rename or a native CLI turn.
+        self.drain()
+        active = self.one(
+            """SELECT m.name,m.depth,m.sender,m.id,m.timer_id,m.rework,m.reply_to,a.sid
+               FROM messages m JOIN agents a ON m.name=a.name
+               WHERE a.thread=? AND a.closed_at IS NULL AND m.state='running'""",
+            thread_id,
+        )
+        if not active:
+            raise RequestError("当前 Space 中没有对应的运行中会话")
+        reply_to = None
+        op = data.get("action")
+        if op == "timer" and (active["sender"] != "user" or active["timer_id"]):
+            raise RequestError("转发或定时任务不能创建定时器")
+        twin = self.agent(active["name"])
+        if twin["patrol_sid"] and op not in ("list", "read", "status"):
+            raise RequestError("巡检报告由后台转交，派工和验收由决策分身负责")
+        if twin["decision_sid"]:
+            if twin["goal"] and op == "rework-send":
+                raise RequestError("Goal 派工请使用 send")
+            if op == "goal-accept":
+                return decision.accept(self, twin, active, data)
+            if op == "send":
+                data = dict(data, worker=True)
+                if twin["goal"]:
+                    goal = json.loads(twin["goal"])
+                    if goal["paused"] or len(goal["accepted"]) >= goal["count"]:
+                        raise RequestError("Goal 已暂停或已达成")
+                    if not (active["sender"] == "user" and not active["timer_id"]
+                            or decision.worker_result(self, active) or patrol.verified(self, active)):
+                        raise RequestError("仅用户目标、直属 Worker 完成回信或本目标巡检报告可推进 Goal")
+                    data["return_result"] = True
+            elif op not in ("list", "worker", "release", "status", "rework-send", "rework-status", "rework-stop"):
+                raise RequestError("决策分身只通过自己的 Worker 执行任务")
+        if op in ("rework-start", "rework-send", "rework-status", "rework-stop"):
+            return rework.handle(self, active, data)
+        if active["rework"] and op in ("send", "reply", "timer"):
+            raise RequestError("返工轮次只允许负责人用 rework-send 派工，Worker 由 Runner 自动回传")
+        if op == "reply":
+            if active["sender"] == "user" or active["timer_id"]:
+                raise RequestError("只有收到 Agent 直接消息的当前轮可以回信")
+            reply_to = active["id"]
+            data = dict(data, action="send", name=active["sender"])
+        elif op in ("read", "timer", "send") and data.get("name") == "@me":
+            data = dict(data, name=active["name"])
+        return self.action(data, sender=active["name"], depth=active["depth"] + 1, reply_to=reply_to)
+
+    def drain(self):
+        if self.client:
+            self.client.drain()
+            while not self.client.events.empty():
+                delivery.handle_event(self, self.client.events.get_nowait())
+            if not self.client.connected:
+                self.client.disconnect()
+                self.client = None
+                affected = [a for a in self.agents() if not a["closed_at"] and a["thread"] in self.loaded]
+                self.lost()
+                for agent in affected:
+                    self.triggers.pending.append(("agent.crashed", agent["name"], None))
+                    self.archive.emit("agent.crashed", agent["name"])
+                self.archive.emit("app_server.disconnected")
+                self.warning = "App Server 已断开。下次投递会重启，未确认的任务不会重发。"
+
+    def tick(self):
+        with self.lock:
+            self.drain()
+            self.triggers.poll()
+            self.triggers.fire()
+            delivery.timers(self)
+            slots = max(0, self.agent_limit - self.running_count())
+            for m in self.rows("""SELECT * FROM messages m WHERE state='queued'
+                  AND EXISTS (SELECT 1 FROM agents a WHERE a.name=m.name AND a.closed_at IS NULL)
+                  AND NOT EXISTS (SELECT 1 FROM messages b WHERE b.name=m.name AND b.state IN ('running','unknown','sending'))
+                  AND rowid=(SELECT min(rowid) FROM messages q WHERE q.name=m.name AND q.state='queued')
+                  ORDER BY m.rowid LIMIT ?""", slots):
+                delivery.dispatch(self, m)
+            self.archive.sync()
+
+    def close(self):
+        with self.lock:
+            self.lost()
+            if self.client:
+                self.client.disconnect()
+            self.archive.sync(force=True)
+            self.triggers.status()
+            self.archive.emit("space.stopped")
+            self.alignment.closed = True
+            self.db.close()
+        if self.capture:
+            self.capture.close()

@@ -30,4 +30,4 @@ git -C repos/hermes-agent fetch --depth 1 origin 9514d354ca47
 git -C repos/hermes-agent checkout 9514d354ca47
 ```
 
-The review documents link both to these local paths and to authoritative upstream sources. A local snapshot is a research aid, not an endorsement or a dependency of the Kokoro runtime.
+The [archived reviews](../docs/archive/README.md) cite these local names and link to this manifest and the upstream sources. A local snapshot is a research aid, not an endorsement or a dependency of the Kokoro runtime.

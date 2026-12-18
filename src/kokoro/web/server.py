@@ -1,0 +1,338 @@
+"""Local web frontend and background service for a single KoKoRo Space."""
+
+import errno
+import fcntl
+import json
+import os
+import re
+import secrets
+import signal
+import socket
+import stat
+import sys
+import threading
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from kokoro.codex.native_pty import REPLAY_LIMIT, terminal_server
+from kokoro.core.space import Space
+from kokoro.errors import Conflict, RequestError, SessionMissing
+from kokoro.infra.app_server import AppServerRpcError
+from kokoro.runtime import BUNDLED, DATA, WEB_VERSION
+from kokoro.web.build import WebBuild, digest
+from kokoro.web.system_stats import SystemStats
+
+HERE = Path(__file__).resolve().parent / "static"
+ASSETS = HERE / "vendor"
+
+
+WEB_FILES = {
+    "/": HERE / "index.html",
+    **{"/" + name: HERE / name for name in (
+        "app.js", "api.js", "sessions.js", "collaboration.js", "network.js",
+        "alignment.js", "compare.js", "terminal.js", "style.css",
+    )},
+    **{"/" + name: ASSETS / name for name in ("xterm.css", "xterm.js", "addon-fit.js")},
+}
+
+BOARD_POLICY = (
+    "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
+    "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+)
+
+
+def board_file(space):
+    # Publish only the dedicated standalone page, never the whole workspace.
+    path = space.archive.root / "workspace" / "绘心" / "index.html"
+    try:
+        if path.is_file() and path.resolve() == path and path.stat().st_nlink == 1:
+            return path
+    except (OSError, RuntimeError):
+        return None
+
+
+def preference_notes(space):
+    """Read only per-Agent notes, on demand and outside the Space lock."""
+    notes = []
+    skipped = 0
+    try:
+        base = DATA if space.skills.parent == BUNDLED else space.skills.parent
+        root = os.open(base / "preferences", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return dict(notes=[], skipped=0)
+    try:
+        for filename in sorted(os.listdir(root)):
+            match = re.fullmatch(r"(\w[\w.-]{0,31})--([a-f0-9]{32})\.md", filename)
+            if not match:
+                continue
+            try:
+                fd = os.open(filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
+                with os.fdopen(fd, "rb") as file:
+                    info = os.fstat(fd)
+                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                        skipped += 1
+                        continue
+                    text = file.read(1024 * 1024 + 1)
+                    if len(text) > 1024 * 1024:
+                        skipped += 1
+                        continue
+                    lines = [line for line in text.decode().splitlines() if line.strip()]
+                    if lines:
+                        notes.append(dict(name=match[1], sid=match[2], lines=lines))
+            except (OSError, UnicodeError):
+                skipped += 1
+    finally:
+        os.close(root)
+    return dict(notes=notes, skipped=skipped)
+
+
+class WebServer(ThreadingHTTPServer):
+    """Share one loopback port. Leave the entire upgrade request for websockets."""
+
+    def __init__(self, address, handler):
+        super().__init__(address, handler)
+        self.build = WebBuild()
+        self.terminal = terminal_server(self)
+        self.board_url = "/board/" + secrets.token_urlsafe(24)
+        self.access = secrets.token_urlsafe(32) if sys.platform.startswith("linux") else ""
+
+    def finish_request(self, request, client_address):
+        prefix = b"GET /terminal "
+        if request.recv(len(prefix), socket.MSG_PEEK | socket.MSG_WAITALL) == prefix:
+            self.terminal.handler(request, client_address)
+        else:
+            super().finish_request(request, client_address)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def respond(self, data, status=200, mime="application/json", policy=None):
+        if not isinstance(data, bytes):
+            data = json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header(
+            "Content-Security-Policy",
+            policy
+            or f"default-src 'self'; connect-src 'self' {self.server.bridge['url']}; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'",
+        )
+        if self.path in WEB_FILES and status == 200:
+            # Resource Timing captures the bytes actually served, even during an update.
+            self.send_header("Server-Timing", f'kokoro;desc="{digest(data)}"')
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def valid(self):
+        host = f"127.0.0.1:{self.server.server_port}"
+        return (
+            self.headers.get("Host") == host
+            and self.headers.get("Origin", "http://" + host) == "http://" + host
+        )
+
+    def do_GET(self):
+        if not self.valid():
+            return self.respond({}, 403)
+        if self.path == "/favicon.ico":
+            return self.respond(b"", 204)
+        if self.path == self.server.board_url:
+            path = board_file(self.server.space)
+            if path:
+                try:
+                    return self.respond(path.read_bytes(), mime="text/html", policy=BOARD_POLICY)
+                except OSError:
+                    pass
+            return self.respond({"error": "看板尚未发布，请稍后刷新"}, 404)
+        file = WEB_FILES.get(self.path)
+        if not file:
+            return self.respond({}, 404)
+        mime = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+        self.respond(file.read_bytes(), mime=mime[file.suffix])
+
+    def do_POST(self):
+        if (
+            not self.valid()
+            or self.headers.get("X-KoKoRo") != "1"
+            or self.headers.get_content_type() != "application/json"
+        ):
+            return self.respond({}, 403)
+        if self.path == "/control" and secrets.compare_digest(self.headers.get("X-Key", ""), self.server.key):
+            space = self.server.space
+            client = space.client
+            self.respond(
+                {
+                    "ok": True,
+                    "access": self.server.access,
+                    "pid": os.getpid(),
+                    "runner": self.server.worker.is_alive(),
+                    "app": client.process.pid if client and client.connected else None,
+                    "terminals": sum(t.process.poll() is None for t in space.terminals.copy().values()),
+                }
+            )
+            if self.headers.get("X-Stop") == "yes":
+                self.server.stopping.set()
+            return
+        if (
+            self.path == "/api"
+            and self.server.access
+            and not secrets.compare_digest(self.headers.get("X-Space-Key", ""), self.server.access)
+        ):
+            return self.respond({"error": "请用 kokoro web status 显示的完整地址重新打开"}, 403)
+        if self.path not in ("/api", "/peer"):
+            return self.respond({}, 404)
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            if not 0 < n <= 500000:
+                raise ValueError("请求长度不正确")
+            data = json.loads(self.rfile.read(n))
+            if not isinstance(data, dict):
+                raise ValueError("请求格式不正确")
+        except ValueError as exc:
+            return self.respond({"error": str(exc), "code": "invalid_request"}, 400)
+        try:
+            space = self.server.space
+            if data.get("cwd", str(space.cwd)) != str(space.cwd):
+                raise Conflict("端口已切换到其他工作目录，请重新打开对应 Space")
+            if self.path == "/api" and data.get("action") == "web-version":
+                return self.respond(dict(version=WEB_VERSION, **self.server.build.check(WEB_FILES)))
+            if self.path == "/api" and data.get("action") == "preferences":
+                return self.respond(preference_notes(space))
+            with space.lock:
+                if self.path == "/peer":
+                    result = space.peer(self.headers.get("X-Codex-Thread"), data)
+                elif data.get("action") == "alignment":
+                    result = space.alignment.handle(data)
+                elif data.get("action") == "state":
+                    reply = data.get("reply")
+                    if reply is not None and (type(reply) is not int or not 0 < reply < 2**53 or not data.get("sid")):
+                        raise RequestError("请从最新回复打开对应会话")
+                    name = space.by_sid(data["sid"])["name"] if data.get("sid") else data.get("name")
+                    result = space.snapshot(
+                        name, panel=data.get("panel"), history_version=data.get("history_version"),
+                        reply=reply,
+                    )
+                    if "reply_version" in data:
+                        result["replies"] = space.replies.summary(data["reply_version"])
+                    if data.get("panel") == "terminals":
+                        result["replay_limit"] = REPLAY_LIMIT
+                        for agent in result["agents"]:
+                            tty = space.terminals.get(agent["name"])
+                            if tty:
+                                agent.update(replay_bytes=tty.length, clipped=tty.clipped)
+                    if data.get("panel") == "network":
+                        # Keep outstanding work visible even after it leaves the recent window.
+                        result["network"] = True
+                        agents = result["agents"]
+                        expanded = next((a for a in agents if not a["closed_at"]
+                                         and a["sid"] == data.get("subagents")), None)
+                        if expanded:
+                            result["subagents"] = space.native_stars.view(space, expanded, agents)
+                        result["flow"] = space.rows("""
+                            WITH recent AS (
+                              SELECT rowid FROM messages WHERE sender!='user' AND timer_id IS NULL
+                              ORDER BY rowid DESC LIMIT 40
+                            )
+                            SELECT id,name,sender,ts,state,reply_to,return_result,substr(body,1,90) AS preview,
+                              EXISTS(SELECT 1 FROM messages r WHERE r.reply_to=m.id) AS answered
+                            FROM messages m WHERE m.rowid IN (
+                              SELECT rowid FROM recent UNION
+                              SELECT rowid FROM messages WHERE state IN ('queued','sending','running','unknown')
+                                AND sender!='user' AND timer_id IS NULL
+                            ) ORDER BY m.rowid DESC
+                        """)
+                    elif data.get("flow"):
+                        result["flow"] = (
+                            space.rows("""SELECT id,name,sender,ts,state,timer_id,reply_to,return_result,substr(body,1,90) AS preview
+                            FROM messages ORDER BY rowid DESC LIMIT 20""")
+                        )
+                    result["supports_web_version"] = True
+                    result["terminal"] = self.server.bridge
+                    result["board"] = self.server.board_url if board_file(space) else None
+                    result["system"] = self.server.stats.latest
+                else:
+                    key = data.get("request_id")
+                    if key and (not isinstance(key, str) or len(key) > 100):
+                        raise RequestError("请求 ID 无效")
+                    result = space.action(data, key=key)
+            self.respond(result)
+        except RequestError as exc:
+            if isinstance(exc, SessionMissing):
+                status, code = 404, "session_missing"
+            elif isinstance(exc, Conflict):
+                status, code = 409, "conflict"
+            else:
+                status, code = 400, "invalid_request"
+            self.respond({"error": str(exc), "code": code}, status)
+        except AppServerRpcError as exc:
+            traceback.print_exc()
+            self.respond({"error": f"Codex 拒绝了 {exc.method} 请求（{exc.code}），详见 web.log", "code": "codex_rpc"}, 502)
+        except Exception:
+            traceback.print_exc()
+            self.respond({"error": "后台内部错误，请查看本机 web.log", "code": "internal_error"}, 500)
+
+
+def listen(port):
+    try:
+        return WebServer(("127.0.0.1", port if port is not None else 8770), Handler)
+    except OSError as exc:
+        if port is not None or exc.errno != errno.EADDRINUSE:
+            raise
+        return WebServer(("127.0.0.1", 0), Handler)
+
+
+def serve(cwd, port, root, capture=False):
+    with (root / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        http = listen(port)
+        with http:
+            http.space = Space(cwd, http.server_port, capture=capture)
+            http.stats = SystemStats(cwd)
+            http.key = secrets.token_hex(32)
+            http.stopping = threading.Event()
+            http.timeout = 0.2
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                signal.signal(sig, lambda *_: http.stopping.set())
+
+            def run():
+                while not http.stopping.wait(0.12):
+                    try:
+                        http.space.tick()
+                        try:
+                            http.stats.sample()
+                        except (OSError, RuntimeError):
+                            http.stats.latest = None
+                    except Exception as exc:
+                        traceback.print_exc()
+                        http.space.warning = str(exc)
+                        http.stopping.wait(1)
+
+            http.worker = worker = threading.Thread(target=run, daemon=True)
+            worker.start()
+            record = root / "service.json"
+            tmp = record.with_suffix(".tmp")
+            tmp.write_text(json.dumps(dict(port=http.server_port, key=http.key)))
+            tmp.replace(record)
+            print(browser_url(f"http://127.0.0.1:{http.server_port}", http.access), flush=True)
+            try:
+                while not http.stopping.is_set():
+                    http.handle_request()
+            finally:
+                record.unlink(missing_ok=True)
+                http.stopping.set()
+                http.terminal.shutdown()
+                worker.join()
+                http.space.close()
+
+
+def browser_url(url, access):
+    return url + ("/#key=" + access if access else "")

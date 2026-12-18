@@ -1,0 +1,15 @@
+[runner]
+poll_seconds = 0.05
+observation_seconds = 1.0
+heartbeat_seconds = 2.0
+input_limit_bytes = 65536
+pending_input_limit_bytes = 1048576
+
+[recording]
+enabled = true
+segment_bytes = 8388608
+segments = 8
+
+[cruise]
+enabled = false
+interval_seconds = 1800.0

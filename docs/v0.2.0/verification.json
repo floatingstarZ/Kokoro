@@ -1,0 +1,106 @@
+{
+  "version": "0.2.0-nightly",
+  "channel": "nightly",
+  "checked_at": "2026-12-15T10:57:04+00:00",
+  "status": "passed_local",
+  "experiment_dir": "history/experiments/nightly/keyword-v0.2.0-20261215T105509Z-436c16",
+  "environment": {
+    "os": "macOS 26.6.2 (25G83)",
+    "arch": "arm64",
+    "codex": "0.174.0",
+    "nightly_python": "3.13.11",
+    "system_python": "3.14.3",
+    "dependencies": {
+      "pyte": "0.8.2",
+      "psutil": "7.2.2",
+      "wcwidth": "0.9.4"
+    }
+  },
+  "tests": [
+    {
+      "command": "./nightly/check.sh --native",
+      "passed": [
+        51,
+        1
+      ],
+      "failed": 0,
+      "log": "native.log",
+      "sha256": "569c4403214f126a4144f918d3964d38c98970d4a217936f0895318438ab929c",
+      "scope": [
+        "离线规则、输入、模拟 CLI 真 PTY、会话互斥、故障注入及回执",
+        "本机真实 Codex CLI，独立临时 home，两个会话切换，2 秒定时消息，断开，回执与 JSONL 轮次匹配，停止 Runner 后按原生 ID 恢复。增加了退格纠错、行中补字、取消和回车选择，断开前模拟模型收到 0 次请求。"
+      ]
+    },
+    {
+      "command": "PYTHONPATH=src python3 -B -m unittest discover -s tests -v",
+      "passed": [
+        20
+      ],
+      "failed": 0,
+      "log": "legacy.log",
+      "sha256": "c2750bde9249993c7a4d0971b907df4a0885bb4ab04388d9079a3b6a7efefb48",
+      "scope": [
+        "旧版回归"
+      ]
+    },
+    {
+      "command": "PYTHONPATH=nightly/tests nightly/.venv/bin/python -B history/experiments/nightly/keyword-v0.2.0-20261215T105509Z-436c16/reattach.py",
+      "passed": [
+        1
+      ],
+      "failed": 0,
+      "scope": [
+        "独立临时目录中的旧版 Runner 和新版前端重连，确认同一 PTY、草稿保留、清空输入、进入菜单和断开后就绪。"
+      ],
+      "log": "reattach.log",
+      "sha256": "263e9e77f46b955ccf7265ebd3656015bba40cffaa78e5eb9be76cb9b9f15af0"
+    }
+  ],
+  "unique_tests_passed": 73,
+  "model_access": {
+    "external_provider_requests": 0,
+    "local_stub_requests": 2,
+    "confirmed_user_turns_in_native_smoke": 1,
+    "response": "offline-ok",
+    "note": "本地模拟 Responses API。只验证 CLI、PTY 与回执链路，未评测模型行为。"
+  },
+  "static_checks": {
+    "commands": [
+      "sh -n (nightly.sh and nightly/*.sh)",
+      "nightly/.venv/bin/ruff check --isolated --select E4,E7,E9,F nightly/scripts nightly/tests",
+      "nightly/.venv/bin/ruff format --isolated --line-length 110 --check nightly/scripts nightly/tests",
+      "git diff --check"
+    ],
+    "log": "static.log",
+    "sha256": "2cd43fe381386c514a5163fac24352238de10782d2176e30e1dfb5760654b6b6",
+    "result": "pass"
+  },
+  "resolved_during_development": [
+    "先前一次规则缩进错误导致测试加载失败，已修正。原始失败记录见 prior/kokoro-regression-2.log。",
+    "原生输入框位于高窗口上方时误判，已去除尾部空行。",
+    "切换重绘时保留输入，修复抢先输入丢失。",
+    "先核对自动轮次再判断完成触发，防止任务循环。暂停后旧状态不能恢复已取消事件。",
+    "旧版暂存关键词前缀且纠错后未重新识别。改为原生回显、单行匹配并回车确认。",
+    "首次联调清空组合键被 Runner 误认为草稿，定时消息未投递。已修复并回归，失败记录在 prior/kokoro-enter-smoke.log。"
+  ],
+  "not_verified": [
+    "外部模型、真实限流、自然语言管理效果",
+    "长周期定时、休眠及整机重启",
+    "多种真实终端中的鼠标复制与审批操作",
+    "Linux、release 共存与旧版个人数据迁移",
+    "历史终端录制回放"
+  ],
+  "user_acceptance": "pending",
+  "release_promoted": false,
+  "previous_experiment": "history/experiments/nightly/native-v0.2.0-20261215T103827Z-2a7df3",
+  "input_measurement": {
+    "scope": "短英文逐字输入，每组 25 行，5 组取中位数。只衡量输入识别，不包含终端渲染、模型响应和关键词回车时的屏幕核对。",
+    "command": "PYTHONPATH=nightly/scripts nightly/.venv/bin/python -B history/experiments/nightly/keyword-v0.2.0-20261215T105509Z-436c16/key_cost.py",
+    "log": "key_cost.log",
+    "microseconds_per_key": {
+      "previous_with_logging": 22.04,
+      "previous_after_logging_cap": 1.04,
+      "current": 0.51
+    }
+  }
+}

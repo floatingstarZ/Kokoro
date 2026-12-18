@@ -1,0 +1,26 @@
+test_detach_active (__main__.Lifecycle.test_detach_active) ... frontend gone, pending turn completed with same CLI and server
+clock-1 14:03:01
+clock-2 14:03:11
+clock-3 14:03:21
+clock-4 14:03:31
+clock-5 14:03:41
+reattach reused both PIDs and the original thread with 6 turns
+ok
+test_frontend_hangup (__main__.Lifecycle.test_frontend_hangup) ... terminal hangup left CLI and server running, turn completed
+ok
+test_headless (__main__.Lifecycle.test_headless) ... zero clients, no native CLI, active turn completed
+unloaded idle thread, app-server alive
+resume restored the same thread, no second request
+second turn completed on restored thread without a TUI
+ok
+test_ctrl_c_active (__main__.Lifecycle.test_ctrl_c_active) ... busy Ctrl+C interrupted closed False
+ok
+test_ctrl_c_idle (__main__.Lifecycle.test_ctrl_c_idle) ... first idle Ctrl+C kept both processes alive
+second idle Ctrl+C stopped both processes; timer stayed queued until cancelled
+new CLI and server PIDs, original thread, no replay
+ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 87.327s
+
+OK

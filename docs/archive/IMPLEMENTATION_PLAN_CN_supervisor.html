@@ -1,0 +1,1721 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="011 持久 Supervisor / Worker 最终设计：架构、时序、状态机与实验结果；12 张离线图示"><title>011 Supervisor / Worker · 最终设计与实验结果</title><style>
+:root{--ink:#182537;--muted:#5c6e82;--brand:#126a75;--line:#dce6ed;--paper:#fff;--bg:#edf3f7;--sidebar:270px;scroll-behavior:smooth;color-scheme:light}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,"Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.85;font-size:15px}a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--brand);border-radius:9px;padding:7px 12px}button:hover{background:#e9f5f5}button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #309aa9;outline-offset:3px}
+aside{position:fixed;inset:0 auto 0 0;width:var(--sidebar);background:#102d3b;color:#c6dbe3;padding:32px 22px;overflow-y:auto}.brand{font-size:20px;color:white;font-weight:750;line-height:1.5}.eyebrow{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#85b7c8}.side-caption{font-size:12px;line-height:1.8;color:#94b4c2;margin:15px 0 26px}nav a{display:block;color:#c6dbe3;font-size:13px;padding:10px 12px;border-radius:8px;margin:3px 0}nav a:hover,nav a.active{background:#214957;color:white;text-decoration:none}.side-footer{margin-top:30px;padding-top:20px;border-top:1px solid #315261;font-size:12px;color:#a5c6d3}.side-footer a{color:#c1e7eb}
+main{margin-left:var(--sidebar);padding:32px 44px 70px;max-width:1600px}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:20px;font-size:12px;color:var(--muted)}.actions{display:flex;gap:8px;align-items:center}.hero{background:linear-gradient(120deg,#133846,#145e69);border-radius:20px;color:#fff;padding:38px 40px;margin-bottom:22px;box-shadow:0 8px 30px #123a4618}.hero h1{font-size:clamp(26px,3vw,38px);line-height:1.45;margin:10px 0}.hero p{margin:12px 0;color:#d4e9ed;max-width:850px}.badge{display:inline-block;background:#ffffff18;color:#c5edf0;border:1px solid #ffffff35;border-radius:30px;padding:3px 12px;font-size:12px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:0 0 26px}.card{padding:20px 22px;border:1px solid var(--line);border-radius:14px;background:#fff}.card strong{font-size:24px;color:var(--brand);display:block;line-height:1.4}.card span{color:var(--muted);font-size:12px}
+article{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:28px 38px;box-shadow:0 4px 20px #163b4c05}article>h1{font-size:25px;margin-top:0}h2{font-size:23px;line-height:1.5;border-top:1px solid var(--line);padding-top:30px;margin-top:42px;scroll-margin-top:24px}h3{font-size:18px;margin-top:26px;scroll-margin-top:24px}p{margin:12px 0}blockquote{margin:18px 0;border-left:4px solid #2493a2;background:#f0f8fa;padding:12px 22px;color:#39576a;border-radius:0 10px 10px 0}blockquote p{margin:8px 0}ul,ol{padding-left:26px}li{margin:6px 0}code{background:#eef3f7;border-radius:4px;padding:2px 5px;font-family:"SFMono-Regular",Consolas,monospace;font-size:.86em;overflow-wrap:anywhere}pre{overflow:auto;padding:16px;border-radius:10px;background:#f4f7fa;line-height:1.6}pre code{padding:0;background:none;white-space:pre}table{border-collapse:collapse;width:100%;font-size:13px;margin:20px 0;display:block;overflow-x:auto}th{background:#eaf3f5;color:#244b5d;text-align:left}th,td{padding:12px 14px;border:1px solid var(--line);vertical-align:top;min-width:95px}tr:nth-child(even) td{background:#f8fafc}.render-note{font-size:13px;color:var(--muted)}.check-item{list-style:none}.check-box{color:var(--brand);margin-right:8px;font-size:18px}
+.diagram{border:1px solid #d4e5e9;border-radius:14px;margin:26px 0;background:#fbfdfd;overflow:hidden}figcaption{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:14px 18px;background:#edf6f7;color:#31596a;font-size:13px}figcaption b{color:var(--brand)}.zoom{font-size:12px;white-space:nowrap;padding:4px 10px}.diagram-canvas{padding:22px 12px;overflow-x:auto;min-height:100px;display:flex;justify-content:center}.diagram-canvas svg{width:100%;height:auto;max-height:none}.diagram-canvas pre{width:100%;font-size:12px}.diagram details{border-top:1px solid var(--line);padding:10px 16px;background:#f8fbfc;color:var(--muted);font-size:12px}.diagram summary{cursor:pointer}.diagram details pre{max-height:360px}#render-status{font-size:12px}#render-status.error{color:#b33931}.error-note{padding:12px;color:#a5342e;background:#fff0ed;border-radius:8px;font-size:13px}
+dialog{border:1px solid var(--line);border-radius:16px;width:96vw;max-width:1600px;max-height:94vh;padding:0;color:var(--ink)}dialog::backdrop{background:#102d3bcc}dialog header{display:flex;justify-content:space-between;align-items:center;padding:15px 22px;position:sticky;top:0;background:#edf6f7;z-index:1}.modal-canvas{padding:24px;overflow:auto;max-height:80vh}.modal-canvas svg{display:block;min-width:900px;width:100%;height:auto}.footer{overflow-wrap:anywhere;font-size:12px;color:var(--muted);padding:22px 4px}.noscript{padding:15px;background:#fff4d9;color:#76521b;border-radius:10px}
+@media(min-width:1800px){main{margin-right:auto}}@media(max-width:1050px){:root{--sidebar:220px}aside{padding:25px 16px}main{padding:24px}article{padding:24px}.cards{grid-template-columns:repeat(2,1fr)}}@media(max-width:760px){aside{position:static;width:auto;padding:20px}.side-caption,.side-footer{display:none}nav{display:flex;gap:6px;overflow:auto;margin-top:12px}nav a{white-space:nowrap;font-size:12px}main{margin:0;padding:16px}.hero{padding:25px}.toolbar{flex-wrap:wrap}article{padding:20px 16px}article>h1{font-size:22px}h2{font-size:20px}.cards{gap:8px}.card{padding:15px}.diagram-canvas{justify-content:flex-start}.diagram-canvas svg{min-width:620px}figcaption{padding:12px;font-size:12px}}
+@media print{aside,.toolbar,.cards,.zoom,.diagram details,.footer,dialog{display:none!important}main{margin:0;padding:0;max-width:none}body{background:white;font-size:10pt}.hero{background:#fff;color:#182537;box-shadow:none;border:1px solid #bbb;padding:18px}.hero p,.badge{color:#182537}article{border:0;padding:0;box-shadow:none}h2{break-after:avoid}.diagram{break-inside:avoid}.diagram-canvas svg{min-width:0!important}table{display:table;font-size:9pt}a{color:#182537}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+.review-tabs{position:sticky;top:0;z-index:10;display:flex;gap:8px;background:var(--bg);padding:12px 0;margin-bottom:16px}
+.review-tabs button{padding:10px 20px;font-weight:650}
+.review-tabs button[aria-selected="true"]{color:#fff;background:var(--brand);border-color:var(--brand)}
+.review-label{font-size:12px;color:var(--muted)}
+.evidence-status{display:inline-block;border-radius:5px;padding:1px 7px;background:#e6f3ec;color:#21684c;font-size:12px;white-space:nowrap}
+.evidence-status.partial{background:#fff0d8;color:#90631e}
+.review-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.review-grid section{border:1px solid var(--line);padding:16px 20px;border-radius:12px;background:#f8fbfc}
+.review-grid h3{margin-top:0}
+.source-notice{background:#fff5df;border-left-color:#c58a31}
+.diagram{margin-left:0;margin-right:0}
+article{min-width:0}
+article>h1{scroll-margin-top:85px}
+h2,h3{scroll-margin-top:85px}
+.review-tabs button:focus-visible{outline:3px solid #d49135;outline-offset:3px}
+@media(max-width:760px){.review-tabs{overflow-x:auto}.review-tabs button{font-size:12px;padding:9px 13px;white-space:nowrap}.review-grid{grid-template-columns:1fr}.actions{flex-wrap:wrap}.toolbar{align-items:flex-start}pre{font-size:12px}.diagram-canvas svg{min-width:620px}.modal-canvas{padding:12px}h2,h3{scroll-margin-top:70px}}
+@media print{.review-tabs{display:none!important}article[hidden]{display:block!important}article{break-before:page}#design{break-before:auto}.diagram-canvas svg{min-width:0!important}}
+</style></head>
+<body><aside><div class="eyebrow">Agent System Review · 011</div><div class="brand">Supervisor<br>× Worker</div><p class="side-caption">监管 · 协调 · 持久身份 · 自我改进<br>2026-11-12 / 最终设计</p><nav aria-label="章节导航"><a href="#current-architecture">1. 架构与复用</a><a href="#current-sequences">2. 交互与 fork Goal 时序</a><a href="#current-states">3. Goal / Job 状态机</a><a href="#current-recovery">4. 恢复与终端重连</a><a href="#current-learning">5. 监管与自我改进</a><a href="#current-contracts">6. 工具与数据契约</a><a href="#current-roadmap">7. 验收与下一阶段</a><a href="#results">实验结果 / 验收证据</a></nav><div class="side-footer">一份最终设计，12 张架构 / 时序 / 状态图。<br>可运行原型，非生产部署。<br>Markdown 设计 ↗ <code>DESIGN_CN.md</code></div></aside>
+<main><p>历史原型。下文用等宽字体标注未随仓库分发的原始附件路径。参见<a href="README.md">归档说明</a>。</p><div class="toolbar"><span>DESIGN / IMPLEMENTATION PLAN</span><div class="actions"><span id="render-status" role="status">正在离线渲染图示…</span><button type="button" id="print-page">打印 / 保存 PDF</button></div></div>
+<header class="hero"><span class="badge">最终设计 · 已实测原型 / 未部署业务</span><h1>持久 Supervisor：整体监管与协调<br>独立 Worker 执行，原生 fork 推进 Goal</h1><p>Supervisor 组织观察、分配执行、核对证据并记录可验证改进；实际工作由独立持久 Worker 完成。以下统一呈现最终架构、时序、状态机与契约，不并列展示历史设计。</p></header>
+<section class="cards" aria-label="评审概览"><div class="card"><strong>12 张</strong><span>最终架构 / 时序 / 状态 / 验收图</span></div><div class="card"><strong>1 + 可选 1</strong><span>持久 Worker · 非内部 spawn</span></div><div class="card"><strong>原生 fork</strong><span>Goal 工作分支 · 继承安全边界历史</span></div><div class="card"><strong>15 passed</strong><span>既有回归 + 3 份真实 PASS 回执</span></div></section>
+<nav class="review-tabs" role="tablist" aria-label="设计与实验页签">
+<button id="tab-design" type="button" role="tab" aria-controls="design" aria-selected="true" tabindex="0">最终设计</button>
+<button id="tab-results" type="button" role="tab" aria-controls="results" aria-selected="false" tabindex="-1">实验结果</button>
+</nav>
+<noscript><p class="noscript">JavaScript 未启用：设计与实验结果正文、12 张图的 Mermaid 定义按顺序可读；启用后可离线渲染、切换页签并放大。</p></noscript>
+<article id="design" role="tabpanel" aria-labelledby="tab-design" tabindex="0">
+<h1>011 最终设计：持久监管、协调与可追溯改进</h1>
+<blockquote><p><strong>阅读口径：</strong>本文依据实际原型源码和已有实测回执统一描述最终设计。未实现或未验证的恢复、并发和部署能力明确列为边界，不把“最终设计”误写成生产能力已全部完成。</p></blockquote>
+<div class="review-grid">
+<section><h3>首要目标</h3><p>同一持久监管入口统筹目标、风险、优先级和证据；实际观察、执行、修改、验证交给独立 Worker。Worker 身份不能随 Supervisor 单轮结束消失。</p></section>
+<section><h3>工程原则</h3><p>会话、压缩、历史、模型调用和 TUI 优先复用新 Codex；仅增加薄宿主、控制 SQLite、收据与 outbox。默认一个 Worker、最多一个未结束 Goal。</p></section>
+</div>
+
+<h2 id="current-architecture">1. 系统架构、职责和复用</h2>
+<p>011 直接复用本机 <strong>Codex app-server</strong> 和复制的 Infra 运行配置，使用薄宿主控制独立原生 thread；没有升级 TaskDeliver 业务 Runner。Goal 是同一个监管者的工作分支，不是新增永久指挥层。</p>
+<figure class="diagram" id="diagram-13" data-current><figcaption><span><b>图 01</b> · 系统上下文：监管、持久 Worker 与薄宿主</span></figcaption><div class="diagram-canvas"><pre class="mermaid">flowchart TB
+    U["用户"] &lt;--&gt; T["006 Textual / PTY 外壳"]
+    T &lt;--&gt; UI["原生 Codex TUI remote resume"]
+    UI &lt;--&gt; A["本机 Codex app-server"]
+    A --- S["Supervisor 主交互 SID"]
+    S -- "原生 thread/fork" --&gt; G["Goal SID：可选目标分支"]
+    A --- W1["Worker1 独立持久 SID"]
+    A --- W2["Worker2 可选独立 SID"]
+    S &lt;--&gt; M["五个 supervisor_ops MCP"]
+    G &lt;--&gt; M
+    M &lt;--&gt; H["薄宿主：队列 / 准入 / timer / 回报"]
+    H &lt;--&gt; D[("control.sqlite")]
+    H &lt;--&gt; A
+    A -- "turn/completed" --&gt; R["持久原生终态收据 / 完整日志"]
+    R -- "核对结果" --&gt; H
+    W1 &lt;--&gt; B["授权实验资源：实际观察 / 修改 / 测试"]
+    W2 &lt;--&gt; B
+    H -. "结果唤醒，非业务判断" .-&gt; S
+    H -. "结果 / 周期唤醒" .-&gt; G</pre></div></figure>
+<table><thead><tr><th>角色</th><th>权威事实 / 职责</th><th>禁止或不能保证</th></tr></thead><tbody>
+<tr><td>Supervisor / Goal</td><td>授权理解、整体监管、协调优先级、委托观察和执行、核对完整完成条件、记录经验。</td><td>不直接 shell / patch / 内部 spawn；get_status 只表示控制状态，不证明业务现状。</td></tr>
+<tr><td>Worker</td><td>原生持久 SID；实际命令、变化、验证、失败和未知；可以被追加独立只读复查。</td><td>cwd 不是权限边界；不改原失败，不用多目录别名绕过同资源单 writer。</td></tr>
+<tr><td>薄宿主</td><td>持久接收、同 SID 串行、解析后的工作目录串行、原生 idle 准入、周期合并、结果投递与最低完成门槛。</td><td>不判断业务正确性；不造模型代理、Agent 树、学习平台或业务 scheduler。</td></tr>
+<tr><td>原生 app-server</td><td>thread / turn、完整历史与上下文压缩、模型调用、原生终态事件、远程 TUI。</td><td>当前 schema 存在的 API 不一定已支持；历史投影不能覆盖已核对的执行收据。</td></tr>
+</tbody></table>
+<figure class="diagram" id="diagram-14" data-current><figcaption><span><b>图 02</b> · 部署与多 Worker 准入：身份持久不等于进程永久活跃</span></figcaption><div class="diagram-canvas"><pre class="mermaid">flowchart TB
+    subgraph FRONT["可断开的前端"]
+        F["Textual / 原生 TUI"]
+    end
+    subgraph INSTANCE["一个实验实例"]
+        H["Host：恢复绑定 / 控制 socket / 单实例"]
+        DB[("SQLite：thread / job / goal / learning")]
+        A["原生 app-server：Unix WebSocket"]
+        N["native 目录：历史 / 终态收据"]
+        H &lt;--&gt; DB
+        H &lt;--&gt; A
+        A &lt;--&gt; N
+    end
+    F &lt;--&gt; A
+    H -- "检查目标 idle / admission" --&gt; GATE{"同 SID 或同实际目录已有未解决 job?"}
+    GATE -- "是" --&gt; WAIT["保持 queued；unknown 仍占资源"]
+    GATE -- "否" --&gt; START["原 SID turn/start"]
+    START --&gt; W1["Worker1：目录 A"]
+    START --&gt; W2["Worker2：目录 B，显式配置"]
+    W1 --- RULE["同目录串行，不同目录可并行"]
+    W2 --- RULE
+    RULE -. "不是权限边界 / 全局租约" .-&gt; LIMIT["不得让不同实例接管同业务资源"]</pre></div></figure>
+<p><strong>复用来源：</strong>004 的入口实际转接 006，复制 006 Textual / PTY 与样式；Infra 副本复用配置、可信 env、prepare_runtime。Unix WebSocket 参考 Infra 003 RPC；proxy --sock 面向另一控制接口，首轮失败保留。DSH 克隆固定 deepseek-harness commit e8f7b93…，借鉴持久 session / activation、异步结果路由、授权与 stop fence，不照搬重型插件体系。未确认另一个同名“Super Agent”仓库。</p>
+
+<h2 id="current-sequences">2. 交互与 fork Goal：完整时序</h2>
+<h3>2.1 用户委托后仍可交流；结果自动回主入口</h3>
+<figure class="diagram" id="diagram-15" data-current><figcaption><span><b>图 03</b> · 持久接收、异步执行、原生终态与 outbox 回报</span></figcaption><div class="diagram-canvas"><pre class="mermaid">sequenceDiagram
+    actor U as 用户
+    participant S as Supervisor
+    participant M as MCP
+    participant H as Host / SQLite
+    participant A as 原生 app-server
+    participant W as Worker SID
+    U-&gt;&gt;S: 检查问题，修改并给出验收证据
+    S-&gt;&gt;M: delegate_to_worker(instructions)
+    M-&gt;&gt;H: owner / request_id / instructions
+    H-&gt;&gt;H: 去重并持久 enqueue job
+    H--&gt;&gt;S: accepted，completed=false
+    S--&gt;&gt;U: 已委托，尚未完成
+    H-&gt;&gt;A: 核 idle、SID、目录、资源准入
+    H-&gt;&gt;H: job=starting
+    H-&gt;&gt;A: turn/start 原 Worker SID
+    A--&gt;&gt;H: turn_id；job=running
+    A-&gt;&gt;W: 执行
+    par Worker 工作
+        W-&gt;&gt;W: 观察 / 修改 / 测试 / 保留证据
+    and 用户继续交流
+        U-&gt;&gt;S: 为什么需要这样改？
+        S--&gt;&gt;U: 回答已知事实；未知再委托核查
+    end
+    A--&gt;&gt;H: turn/completed 原生终态
+    H-&gt;&gt;H: 收据原子写入并 fsync；保存终态
+    H-&gt;&gt;H: 未投递结果形成 outbox
+    H-&gt;&gt;A: 原 Supervisor 下一 idle turn 消费 completion
+    A-&gt;&gt;S: Worker 真实结果与证据
+    S-&gt;&gt;S: 核需求、风险、未知；必要时再委托独立复查
+    S--&gt;&gt;U: 已做 / 未做 / 失败 / 未知 / 下一步
+    Note over H,S: 确定性 completion ID；重投递不重执行 Worker</pre></div></figure>
+<p>accepted 只证明持久接收，Supervisor 应结束本轮，不 wait / sleep / 轮询。结果进入下一可用 turn；模型上下文与历史由原生会话管理。原生 TUI 可直接操作同 thread，宿主 idle 检查与键盘输入之间仍有 steer / 抢占竞态，尚未完全验收。</p>
+<h3>2.2 Goal 创建：fork 安全边界，不复制整段聊天</h3>
+<figure class="diagram" id="diagram-16" data-current><figcaption><span><b>图 04</b> · 原生 fork、周期推进、Worker 回报与完成即停</span></figcaption><div class="diagram-canvas"><pre class="mermaid">sequenceDiagram
+    actor U as 用户
+    participant S as 主 Supervisor
+    participant H as Host / SQLite
+    participant A as 原生 app-server
+    participant G as Goal fork SID
+    participant W as Worker
+    U-&gt;&gt;S: 持续推进目标，给出完成条件
+    S-&gt;&gt;H: start_goal(objective, done_when, interval)
+    H-&gt;&gt;H: 校验授权、正周期、最多一个未结束 Goal
+    H-&gt;&gt;A: thread/read 核父历史边界
+    H-&gt;&gt;A: thread/fork；在途时 beforeTurnId
+    A--&gt;&gt;H: 独立 Goal SID
+    H-&gt;&gt;H: 保存 parent / objective / revision / active
+    H--&gt;&gt;S: Goal 已创建
+    loop active 且周期到期，无相关未解决 job
+        H-&gt;&gt;H: revision 与 next_wake 形成去重 timer job
+        H-&gt;&gt;G: 原 Goal SID turn/start
+        G-&gt;&gt;G: 监管进展、风险、证据新鲜度
+        G-&gt;&gt;H: delegate_to_worker
+        H--&gt;&gt;G: accepted
+        H-&gt;&gt;W: 空闲与资源准入后执行
+        W--&gt;&gt;H: 原生完成与真实结果
+        H-&gt;&gt;G: 下一可用 turn 消费 completion
+        G-&gt;&gt;G: 核完整 done_when
+        G--&gt;&gt;S: 目标分支进展经 Host 返回主入口
+    end
+    G-&gt;&gt;H: update_goal complete + evidence
+    H-&gt;&gt;H: 已完成 Worker、非空证据、无未解决 Worker
+    H-&gt;&gt;H: complete；next_wake=null；停止未来 Goal 派发
+    S--&gt;&gt;U: 完成证据和剩余边界
+    Note over U,S: 主交互 SID 保留，Goal 结束不关闭用户入口
+    Note over H,G: 默认1200秒；实测15秒加速，不冒称真实20分钟两轮</pre></div></figure>
+<p>当前内置 thread/goal/set/get/clear 的 idle continuation 不是周期巡检，因此关闭内置 Goal 自动机制和 multi-agent，避免同时维护两套推进方式。Goal 分支已获授权，不得再次 start_goal。timer 到期不等于必需执行一次模型；存在未解决工作时合并等待。</p>
+<h3>2.3 人工 pause / stop、迟到结果与取消语义</h3>
+<figure class="diagram" id="diagram-17" data-current><figcaption><span><b>图 05</b> · 停止先落盘：取消排队工作，不将 interrupt 当成已取消</span></figcaption><div class="diagram-canvas"><pre class="mermaid">sequenceDiagram
+    actor U as 用户
+    participant S as Supervisor / CLI
+    participant H as Host
+    participant D as SQLite
+    participant A as app-server
+    participant W as 在途 Worker
+    U-&gt;&gt;S: pause 或 stop Goal
+    S-&gt;&gt;H: update_goal(action)
+    H-&gt;&gt;D: paused/stopped；revision+1；next_wake=null
+    D--&gt;&gt;H: 持久控制生效
+    H-&gt;&gt;D: 关联 queued job 标 cancelled
+    opt 存在可定位且非控制调用者自身的在途 turn
+        H-&gt;&gt;D: job=cancelling
+        H-&gt;&gt;A: turn/interrupt(threadId, turnId)
+        A--&gt;&gt;H: interrupt 请求响应
+    end
+    Note over H,W: 请求响应不证明远端推理或工具执行已取消
+    H-&gt;&gt;D: 旧 timer 派发前核当前 Goal 状态
+    D--&gt;&gt;H: 非 active，不再派发
+    W--&gt;&gt;H: 迟到的真实终态
+    H-&gt;&gt;D: 原结果、取消过程保留
+    H-&gt;&gt;S: completion 事实仍可回报
+    S--&gt;&gt;U: 汇报已发生动作 / 未知，不复活 stopped
+    Note over H,D: complete/stopped 不可重新激活；paused/blocked 显式 resume 才推进</pre></div></figure>
+<p>现行实现按当前 Goal 状态阻断旧排队派发，revision 用于持久目标更新和 timer 去重；不是另建拥有 claimed / delivered 状态的 Trigger 表。完整 crash / interrupt / late 组合仍未真实验收。</p>
+
+<h2 id="current-states">3. 状态机与竞争边界</h2>
+<h3>3.1 Goal 状态：业务目标与单次调用分开</h3>
+<figure class="diagram" id="diagram-20" data-current><figcaption><span><b>图 06</b> · Goal 状态机：完成门槛、终态栅栏与显式恢复</span></figcaption><div class="diagram-canvas"><pre class="mermaid">stateDiagram-v2
+    [*] --&gt; active: 显式授权并 fork / 保存
+    active --&gt; active: 周期与 completion 继续监管
+    active --&gt; paused: pause / 关闭 next_wake
+    active --&gt; blocked: 稳定阻塞及证据
+    paused --&gt; active: 显式 resume / revision+1
+    blocked --&gt; active: 显式 resume / revision+1
+    active --&gt; complete: 真实 Worker 完成且证据满足门槛
+    paused --&gt; complete: 同样完成门槛，非自动唤醒
+    blocked --&gt; complete: 同样完成门槛，非自动唤醒
+    active --&gt; stopped: stop
+    paused --&gt; stopped: stop
+    blocked --&gt; stopped: stop
+    complete --&gt; [*]
+    stopped --&gt; [*]
+    note right of complete
+        宿主最低门槛：
+        非空 evidence
+        至少一个 completed Worker
+        无 queued/starting/running/cancelling/unknown Worker
+        Supervisor 仍需核完整 done_when
+    end note
+    note right of stopped
+        终态不可重新激活
+        迟到结果保留
+        主交互 SID 不关闭
+    end note</pre></div></figure>
+<p>上图列出主要合法控制路径，不是穷举 action 的互转；源码对非终态使用 action 映射（例如 paused 可标 blocked）。终态一律拒绝后续控制。宿主的 evidence 门槛不是客观业务验收器。</p>
+<h3>3.2 Job 状态：结果未知不当失败盲重投</h3>
+<figure class="diagram" id="diagram-21" data-current><figcaption><span><b>图 07</b> · 持久 Job 状态机：starting 缺口、429 退避与 outbox</span></figcaption><div class="diagram-canvas"><pre class="mermaid">stateDiagram-v2
+    [*] --&gt; queued: 持久接收并去重
+    queued --&gt; queued: SID忙 / 同目录忙 / 未到退避时间
+    queued --&gt; starting: 原生idle与准入通过
+    starting --&gt; running: turn/start返回turn_id
+    starting --&gt; unknown: turn/start异常或冷恢复无turn收据
+    running --&gt; completed: 原生 completed 终态
+    running --&gt; failed: 已知非completed终态
+    running --&gt; queued: active Goal已知429且非人工取消
+    running --&gt; cancelling: pause/stop并请求interrupt
+    cancelling --&gt; completed: 迟到成功终态，保留事实
+    cancelling --&gt; failed: 已知失败或interrupted终态
+    queued --&gt; cancelled: Goal非active
+    completed --&gt; [*]: outbox投递后保留原结果
+    failed --&gt; [*]: outbox投递后保留原失败
+    cancelled --&gt; [*]
+    note right of unknown
+        原执行可能已发生
+        占用SID/目录资源
+        无自动重投转换
+        需核原turn与实际动作
+    end note
+    note right of completed
+        job终态不等于业务Goal完成
+        delivered标记独立于执行状态
+        completion去重不重跑Worker
+    end note</pre></div></figure>
+<p>原生结果收据未知与底层进程身份未知不是同一件事。本原型保留 unknown 并阻塞相关资源；
+“全部 failed / unknown 都 retry”是另一部署的业务 Outer Monitor 策略，没有移植到 011。</p>
+<h3>3.3 周期唤醒不另建 Trigger 状态平台</h3>
+<figure class="diagram" id="diagram-22" data-current><figcaption><span><b>图 08</b> · 单次 Host tick：收结果、投递、合并 timer、派发</span></figcaption><div class="diagram-canvas"><pre class="mermaid">flowchart TD
+    T["Host tick"] --&gt; C["collect：核原生终态并保存"]
+    C --&gt; O["deliver_results：重放未投递outbox"]
+    O --&gt; G{"Goal active且next_wake到期?"}
+    G -- "否" --&gt; Q["优先非timer排队任务"]
+    G -- "是" --&gt; P{"相关Goal有未解决job?"}
+    P -- "有" --&gt; Q
+    P -- "无" --&gt; E["按Goal/revision/next_wake去重enqueue"]
+    E --&gt; N["next_wake=当前时间+周期"]
+    N --&gt; Q
+    Q --&gt; A{"SID/目录可用、原生idle、admission通过?"}
+    A -- "否" --&gt; WAIT["保持queued，等待后续tick"]
+    A -- "是" --&gt; S["starting后调用turn/start"]
+    S --&gt; R["保存running或unknown"]
+    WAIT --&gt; END["本轮结束"]
+    R --&gt; END
+    END -. "宿主循环；无业务判断" .-&gt; T</pre></div></figure>
+<p>计时只负责让监管分支再有机会决策，默认 1200 秒。使用 Goal 的 next_wake、revision 与 job 状态，
+不增加独立的 Trigger 状态引擎。</p>
+
+<h2 id="current-recovery">4. 故障恢复、原生收据与终端连接</h2>
+<h3>4.1 真实终态优先；恢复不能盲重放</h3>
+<figure class="diagram" id="diagram-18" data-current><figcaption><span><b>图 09</b> · 结果判定与恢复边界：不是全故障自愈</span></figcaption><div class="diagram-canvas"><pre class="mermaid">flowchart TD
+    START["核对job / 原SID / 原turn"] --&gt; RECEIPT{"有匹配turn的原生终态收据?"}
+    RECEIPT -- "有" --&gt; ENDSTATE["优先使用原生终态"]
+    RECEIPT -- "无" --&gt; ACTIVE{"原生thread仍active?"}
+    ACTIVE -- "是" --&gt; WAIT["保持running/cancelling并等待"]
+    ACTIVE -- "否" --&gt; READ["thread/read includeTurns回查"]
+    READ --&gt; MATCH{"找到可确认终态?"}
+    MATCH -- "有" --&gt; ENDSTATE
+    MATCH -- "无" --&gt; HOLD["保留未解决工作，不伪造成功"]
+    ENDSTATE --&gt; OK{"status completed?"}
+    OK -- "是" --&gt; DONE["保存completed与真实结果，投递outbox"]
+    OK -- "否" --&gt; RETRY{"已知429、active Goal、非人工取消?"}
+    RETRY -- "是" --&gt; BACK["原SID 300/600/1200/1800秒退避"]
+    RETRY -- "否" --&gt; FAIL["保留failed与原error，回报监管者"]
+    START -. "turn/start收据不明" .-&gt; UNKNOWN["unknown占资源，人工核原执行"]
+    OUT["Host崩溃 / 认证过期 / 临时恢复Agent"] -. "未完整实现验收" .-&gt; FUTURE["下一阶段，非当前能力"]</pre></div></figure>
+<table><thead><tr><th>情形</th><th>现行事实</th><th>验证</th></tr></thead><tbody>
+<tr><td>历史 interrupted、事件 completed</td><td>原生终态收据优先并持久化；完整原日志保留。thread/turns/list 在安装版未支持，改 thread/read。</td><td>首失败保留；单测及新 Goal 补测 PASS。</td></tr>
+<tr><td>429 / unknown</td><td>仅已授权 active Goal 的 429 退避；unknown 不自动重投，不替人工 stop 恢复。</td><td>单测通过；真实 429、认证过期未验收。</td></tr>
+<tr><td>Host 自动拉起 / 一次性恢复 Agent</td><td>没有自动部署；冷 start 复用 SID，但不能冒称崩溃窗口全恢复。</td><td>未实现或未完整验收。</td></tr>
+</tbody></table>
+<h3>4.2 detach、重连、空闲重启与在途 shutdown</h3>
+<figure class="diagram" id="diagram-19" data-current><figcaption><span><b>图 10</b> · 终端与宿主分离：前端断开不等于业务 Goal 停止</span></figcaption><div class="diagram-canvas"><pre class="mermaid">sequenceDiagram
+    actor U as 用户
+    participant T as Textual / TUI
+    participant H as Host
+    participant A as app-server
+    participant D as SQLite / 原生历史
+    U-&gt;&gt;T: 打开交互
+    T-&gt;&gt;A: remote resume 原Supervisor SID
+    A--&gt;&gt;T: 原历史与交互
+    U-&gt;&gt;T: 关闭终端
+    T--&gt;&gt;A: detach
+    Note over H,A: 后端与持久授权继续存在
+    U-&gt;&gt;T: 重新连接
+    T-&gt;&gt;A: remote resume 同SID
+    A--&gt;&gt;T: 历史 / 已发生结果
+    U-&gt;&gt;H: 空闲shutdown
+    H-&gt;&gt;D: 既有绑定、job、Goal与收据保留
+    U-&gt;&gt;H: start
+    H-&gt;&gt;H: 核旧app-server身份，不替换活跃socket
+    H-&gt;&gt;D: 恢复原绑定
+    H-&gt;&gt;A: thread/resume 原SID
+    Note over U,A: 空闲重启已通过；在途shutdown不证明远端取消
+    Note over T,H: 原生TUI与后台turn/start竞态仍需单独验收</pre></div></figure>
+<p>复用原生 history / readState，不另造专用未读面板。普通用户消息真实异步通过，但同时键盘输入与后台启动没有“绝无竞态”的承诺。
+正常重启沿原 SID；Host shutdown 与 Goal stop 是不同控制动作。</p>
+
+<h2 id="current-learning">5. 整体监管与可追溯自我改进</h2>
+<figure class="diagram" id="diagram-23" data-current><figcaption><span><b>图 11</b> · 改进闭环：假设、委托、独立复查、经验与授权部署分离</span></figcaption><div class="diagram-canvas"><pre class="mermaid">sequenceDiagram
+    participant S as Supervisor
+    participant W1 as 执行Worker
+    participant W2 as 复查Worker或后续原Worker
+    participant D as learning / 原始证据
+    actor U as 用户
+    S-&gt;&gt;W1: 观察实验副本问题，提供基线与范围
+    W1--&gt;&gt;S: 实际失败、命令、基线结果
+    S-&gt;&gt;S: 形成假设、验收口径、风险与未知
+    S-&gt;&gt;W1: 修改实验副本 / 准备prompt候选，跑回归
+    W1--&gt;&gt;S: 候选变化、测试结果、原失败引用
+    S-&gt;&gt;W2: 追加独立只读复查及范围核验
+    W2--&gt;&gt;S: 直接证据与未覆盖条件
+    alt 改进被证据支持
+        S-&gt;&gt;D: record_learning：观察 / 变化 / 证据
+        S--&gt;&gt;U: 已验证候选与剩余未知
+    else 尚不能证明改进
+        S-&gt;&gt;D: 记录失败或未验证候选
+        S--&gt;&gt;U: 不称成功，下一步核查
+    end
+    Note over S,D: 原请求、失败、历史SHA保留；不热改在途自身
+    U--&gt;&gt;S: 如需部署，另行review和授权
+    Note over U,S: 部署需停写/备份/验证/原SID迁移/回滚；本原型未自动实施</pre></div></figure>
+<p>已验证两份合成策略副本各由 2/4 → 4/4，再追加独立复查。Supervisor 披露 Worker 范围越界风险、证据新鲜度和非字符串 evidence 的未决语义。
+record_learning 仅持久保存 observation / change / evidence，deployment 标为 not_automatically_applied；不是模型打分质量器，不自动修改共享 Infra。</p>
+
+<h2 id="current-contracts">6. 工具与最小数据契约</h2>
+<table><thead><tr><th>现行 MCP</th><th>输入</th><th>语义</th></tr></thead><tbody>
+<tr><td><code>delegate_to_worker</code></td><td>instructions；可选 worker</td><td>自然语言完整意图、工作范围、完成口径；持久 accepted 后异步执行。</td></tr>
+<tr><td><code>get_status</code></td><td>无</td><td>自己的持久协调状态，不读业务文件，不证明真实业务资源现状。</td></tr>
+<tr><td><code>start_goal</code></td><td>objective、done_when；可选 interval_seconds</td><td>明确授权、正周期、单未结束 Goal，原生 fork。</td></tr>
+<tr><td><code>update_goal</code></td><td>action；可选 evidence</td><td>pause / stop / resume / blocked / complete，终态栅栏与完成最低门槛。</td></tr>
+<tr><td><code>record_learning</code></td><td>observation、change、evidence</td><td>经验 / 候选 / 验证事实，不执行部署。</td></tr>
+</tbody></table>
+<blockquote class="source-notice"><p><strong>指令遵循 ≠ 安全隔离：</strong>Supervisor 禁用 shell、web、plugins、multi-agent 和内置 Goal，prompt 明确禁 exec/patch/其他 namespace 绕过；真实审计只调用上述 MCP。执行配置仍是 danger-full-access，不能用有限样本证明对抗沙箱。</p></blockquote>
+<table><thead><tr><th>持久层</th><th>关键内容</th><th>事实边界</th></tr></thead><tbody>
+<tr><td>thread 绑定</td><td>name、SID、kind、workspace、model；parent 与 Goal 绑定。</td><td>名字不是执行身份；重启保留绑定，不用新参数悄悄替换。</td></tr>
+<tr><td>job</td><td>target、owner、kind、goal、prompt、request_id、status、turn_id、attempts、result、delivered。</td><td>终态与投递分离；确定性回报 ID；unknown 占用相关资源。</td></tr>
+<tr><td>goal</td><td>objective、done_when、interval、status、revision、next_wake、evidence。</td><td>控制与原生模型历史分离；首版一个未结束目标。</td></tr>
+<tr><td>learning / event</td><td>观察、候选变化、证据、来源事件、not_automatically_applied。</td><td>可追溯不等于质量已证实或自动部署。</td></tr>
+<tr><td>原生历史 / 收据</td><td>完整 RPC 日志、native turn/completed 原子收据，Codex 自管会话历史。</td><td>收据只证明调用终态，业务条件仍需验收；内存队列最多 256，不删完整日志。</td></tr>
+</tbody></table>
+<p>启动、模型和依赖命令见 README <code>../README.md</code>；Supervisor 默认 gpt-6-luna、Worker gpt-6.1-sol，effort=high。真实运行前核活跃 Luna ≤ 4；当前 admission 是本宿主计数加外部进程采样，不是跨 app-server 原子全局租约。只操作实验资源。</p>
+
+<h2 id="current-roadmap">7. 验收状态与部署边界</h2>
+<figure class="diagram" id="diagram-24" data-current><figcaption><span><b>图 12</b> · 验收依赖与状态：已验证不跨越生产部署门槛</span></figcaption><div class="diagram-canvas"><pre class="mermaid">flowchart LR
+    A["A 原生接口 / TUI：基本通过"] --&gt; B["B 持久双Worker / 监管改进：真实通过"]
+    B --&gt; C["C fork / 加速双轮 / 完成即停：通过"]
+    B --&gt; D["D 429 / unknown / stop：单测与局部真实失败"]
+    C --&gt; E["E detach / 空闲原SID重启：通过"]
+    D --&gt; F["F 崩溃 / 输入竞态 / 真实20分钟与429：待验收"]
+    E --&gt; F
+    F --&gt; P["跨实例资源与权限边界：待设计核验"]
+    P --&gt; G["G review / 授权 / 灰度 / 回滚：未部署"]
+    classDef done fill:#e6f3ec,stroke:#36816a,color:#164935
+    classDef partial fill:#fff1d9,stroke:#b98736,color:#77541e
+    classDef pending fill:#edf0f5,stroke:#8999ac,color:#40566d
+    class A,B,C,E done
+    class D partial
+    class F,P,G pending</pre></div></figure>
+<table><thead><tr><th>优先级 / 台账</th><th>缺口</th><th>下一轮验收，不冒称本轮完成</th></tr></thead><tbody>
+<tr><td>P0 / G10–G12</td><td>崩溃窗口、未知 turn、重复写入、人工停止优先。</td><td>新隔离实例分别在接收、start、终态和 outbox 阶段注入故障，核原 SID、实际动作和原证据。</td></tr>
+<tr><td>P0 / G05 G07</td><td>键盘输入与后台派发的 steer / 抢占竞态。</td><td>真实 TUI 与 timer 同边界触发；核同 SID 活动调用和结果路由。</td></tr>
+<tr><td>P1 / G09 G12</td><td>真实 20 分钟双轮、真实 429、认证过期。</td><td>分开跑真实周期与隔离恢复，不用加速测试或错误模拟代替。</td></tr>
+<tr><td>P1 / G16</td><td>全局资源租约、真实权限边界。</td><td>先明确部署资源身份，禁止不同 cwd / 实例绕过同业务资源单 writer。</td></tr>
+<tr><td>P1 / G15</td><td>自身代码 / prompt 候选的授权部署。</td><td>先 review，验证、停写、备份、原 SID 迁移及回滚；不做盲热改。</td></tr>
+<tr><td>P2 / G05 G15</td><td>未读面板与 evidence 类型契约。</td><td>优先复用原生历史 / readState，统一语义并补直接输入覆盖。</td></tr>
+</tbody></table>
+<p><strong>请 Review：</strong>一个监管者 + 一个可选目标分支；默认单 Worker / 显式双 Worker；自我改进先止于已验证候选；下一阶段优先可靠性而非更多工具。未完成需求明确列出，不把设计定稿当成能力全部实现。</p>
+<p>现行设计 <code>DESIGN_CN.md</code> · G01–G16 台账 <code>GOALS_CN.md</code> · 来源与 DSH 边界 <code>SOURCE_MANIFEST.md</code> · 控制源码 <code>../prototype/core.py</code> · 真实工具定义 <code>../prototype/mcp.py</code> · 真实 prompt <code>../prompts/supervisor.md</code></p>
+</article>
+<template id="historical-source">
+<blockquote class="source-notice"><p><strong>原始完整设想（2026-11-11）：</strong>以下原 11 章和图 01–12 内容保留，属于最初设计，不代表全部已实现。通用 Runner / 独立 Trigger / 恢复 Agent / 未读面板等，按“现行完整设计”与“实验结果”核对当前状态。</p></blockquote>
+<h1 id="交互式持久化-supervisor-worker详细实施计划">交互式、持久化 Supervisor / Worker：详细实施计划</h1>
+<blockquote>
+<p>日期：2026-11-11。状态：讨论稿，待确认后实施。本文不代表源码已修改、运行实例已升级、自动模式已启动或实验已通过。</p>
+<p>核心：两个独立上下文的 Agent，复用现有 Runner；Supervisor 理解用户、决策、汇报，Worker 观察和执行；模型进程之外的持久 Trigger 负责唤醒及恢复。Goal 完成即停止该 Goal 的自动工作，但交互入口继续可用。</p>
+</blockquote>
+<h2 id="目录">目录</h2>
+<ol>
+<li><a href="#1-用户设计与边界">用户设计与边界</a></li>
+<li><a href="#2-总体架构与复用">总体架构与复用</a></li>
+<li><a href="#3-交互与自动模式时序">交互与自动模式时序</a></li>
+<li><a href="#4-故障恢复与终端连接">故障恢复与终端连接</a></li>
+<li><a href="#5-状态机与竞争处理">状态机与竞争处理</a></li>
+<li><a href="#6-最小数据和工具契约">最小数据和工具契约</a></li>
+<li><a href="#7-分阶段实施计划">分阶段实施计划</a></li>
+<li><a href="#8-测试和故障矩阵">测试和故障矩阵</a></li>
+<li><a href="#9-观测部署及回退">观测部署及回退</a></li>
+<li><a href="#10-验收与待定事项">验收与待定事项</a></li>
+<li><a href="#11-参考与原始记录">参考与原始记录</a></li>
+</ol>
+<p class="render-note">本页加载同目录的 Mermaid 10.9.3，打开即可离线渲染 12 张图；可放大、查看图定义或打印。Markdown 是内容源，本页为展示副本。</p>
+<h2 id="1-用户设计与边界">1. 用户设计与边界</h2>
+<h3 id="11-已确认的产品需求">1.1 已确认的产品需求</h3>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>需求</th>
+<th>可验收的表现</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R1</td>
+<td>默认 Supervisor + 一个长期 Worker，上下文独立</td>
+<td>各自原 SID 持久化；用户交互不把 Worker 轨迹灌入 Supervisor</td>
+</tr>
+<tr>
+<td>R2</td>
+<td>Supervisor 记录用户原话，结合上下文明确意图</td>
+<td>原始请求可追溯；普通问题不擅自变成长期 Goal</td>
+</tr>
+<tr>
+<td>R3</td>
+<td>Supervisor 通过 Worker 观察和执行</td>
+<td>无业务 shell/文件工具直接挂给 Supervisor；可管理自己的 Goal、Trigger、记录</td>
+</tr>
+<tr>
+<td>R4</td>
+<td>Supervisor 是上级，Worker 无额外权限缩减</td>
+<td>继承实际执行身份能力；不再设置只读、路径白名单或关键词拒绝</td>
+</tr>
+<tr>
+<td>R5</td>
+<td>异步委托，用户仍可继续交谈</td>
+<td>接收请求后快速确认；Worker 工作时 Supervisor 可处理后续问题</td>
+</tr>
+<tr>
+<td>R6</td>
+<td>Worker 结果回到 Supervisor，后者核验并汇报</td>
+<td>事实、证据、未知和失败清楚区分；不把 accepted 当完成</td>
+</tr>
+<tr>
+<td>R7</td>
+<td>显式自动模式，沿 Goal 定时推进</td>
+<td>例如每 20 分钟检查；触发内容短，目标从持久状态读取</td>
+</tr>
+<tr>
+<td>R8</td>
+<td>Goal 完成停止自动工作</td>
+<td>完成证据成立后，关闭对应巡检和恢复 Trigger；Supervisor 不退出</td>
+</tr>
+<tr>
+<td>R9</td>
+<td>Agent 失败也可恢复</td>
+<td>外部 Trigger 在模型不可用时仍能登记、退避和唤醒</td>
+</tr>
+<tr>
+<td>R10</td>
+<td>可 retry，也可启动临时恢复 Agent</td>
+<td>原 SID 优先；未知状态先核对；恢复 Agent 非永久第三层</td>
+</tr>
+<tr>
+<td>R11</td>
+<td>接近普通终端 Agent 的使用体验</td>
+<td>发送自然语言，看到接收、进展、最终报告；重连可获取未读结果</td>
+</tr>
+<tr>
+<td>R12</td>
+<td>持久无人值守，同时尊重人工暂停/停止</td>
+<td>授权自动模式可跨终端关闭及进程重启；停止状态重启后仍有效</td>
+</tr>
+</tbody>
+</table>
+<h3 id="12-权限与工程不变量不是一回事">1.2 权限与工程不变量不是一回事</h3>
+<p>“Supervisor 只经 Worker 操作”是通道分工，不是管理权限限制。Worker 不应被降格为只读观察员。所谓完整权限仍以操作系统账号、凭据和实际资源为边界，不意味着凭空取得其他系统的权限。</p>
+<p>保留的工程不变量：同一 SID 只有一个在途模型调用；同一资源/任务只有一个写入者；在途状态先核对；人工 stop 不被恢复机制覆盖；原失败和原证据不改写。这些防止重复执行和事实失真，不是业务动作审批系统。</p>
+<p>若作用于当前 TaskDeliver：仍遵守已存在的批次资源契约（活跃 Luna 合计不超过 4、正常任务并发 2、Outer 统筹任务资源）。这是该批次的资源约定，不写死为通用 Supervisor 产品的权限框架。临时恢复 Agent 同样计入实际名额。</p>
+<h3 id="13-本轮不做什么">1.3 本轮不做什么</h3>
+<ul>
+<li>不引入新的 LLM 代理、HTTP 过滤包装层、重型 Scheduler、额外永久指挥 Agent。</li>
+<li>不以扩大旧只读白名单的方式实现“无限权限 Worker”。</li>
+<li>不让用户填写 Event ID、request_id、版本号或队列字段。内部可使用既有标识关联和去重。</li>
+<li>不承诺外部副作用 exactly-once；目标是持久接收、可核对、不盲目重复已执行动作。</li>
+<li>不把聊天历史再完整抄进 Markdown；只额外持久化必要控制状态和压缩交接摘要。</li>
+<li>不在设计阶段给当前 Outer 发消息、切换模型、重启 Runner 或启动新 Trigger。</li>
+</ul>
+<h2 id="2-总体架构与复用">2. 总体架构与复用</h2>
+<h3 id="21-系统上下文图">2.1 系统上下文图</h3>
+<figure class="diagram" id="diagram-1"><figcaption><span><b>图 01</b> · 系统上下文：两层 Agent 与外部 Trigger</span><button type="button" class="zoom" aria-label="放大图 1" data-figure="diagram-1">放大图示 ↗</button></figcaption><div class="diagram-canvas"><pre class="mermaid">flowchart LR
+    U[用户] &lt;--&gt;|自然语言和报告| T[终端前端]
+    T &lt;--&gt;|持久消息入口和未读报告| S[Supervisor Runner / Agent]
+    S &lt;--&gt;|异步委托及结果| W[Worker Runner / Agent]
+    W &lt;--&gt;|全部实际执行能力| B[文件 / shell / 外部系统]
+    X[外部 Trigger / 生命周期恢复] --&gt;|唤醒 / retry / reconcile| S
+    X --&gt;|唤醒 / retry / reconcile| W
+    S --&gt;|创建或撤销自己的触发| X
+    S &lt;--&gt; D[(会话 / 控制状态 / 事件回执)]
+    W &lt;--&gt; D
+    X &lt;--&gt; D</pre></div><details><summary>查看 Mermaid 原始图定义</summary><pre><code>flowchart LR
+    U[用户] &lt;--&gt;|自然语言和报告| T[终端前端]
+    T &lt;--&gt;|持久消息入口和未读报告| S[Supervisor Runner / Agent]
+    S &lt;--&gt;|异步委托及结果| W[Worker Runner / Agent]
+    W &lt;--&gt;|全部实际执行能力| B[文件 / shell / 外部系统]
+    X[外部 Trigger / 生命周期恢复] --&gt;|唤醒 / retry / reconcile| S
+    X --&gt;|唤醒 / retry / reconcile| W
+    S --&gt;|创建或撤销自己的触发| X
+    S &lt;--&gt; D[(会话 / 控制状态 / 事件回执)]
+    W &lt;--&gt; D
+    X &lt;--&gt; D</code></pre></details></figure>
+
+<p>这里只有两个长期 Agent。数据库和 Trigger 是确定性设施，不产生业务目标、不替用户作业务判断。共享持久层可按角色保留现有独立 EventStore，不要求改成全局共享数据库。</p>
+<h3 id="22-组件与部署图">2.2 组件与部署图</h3>
+<figure class="diagram" id="diagram-2"><figcaption><span><b>图 02</b> · 组件部署：终端与持久宿主分离</span><button type="button" class="zoom" aria-label="放大图 2" data-figure="diagram-2">放大图示 ↗</button></figcaption><div class="diagram-canvas"><pre class="mermaid">flowchart TB
+    subgraph FRONT[可断开的终端]
+        CLI[交互客户端 / attach 实验入口]
+    end
+    subgraph HOST[持久宿主进程环境]
+        IN[用户收件 / 报告发件]
+        SR[通用 Runner：Supervisor 角色适配]
+        WR[通用 Runner：Worker 角色适配]
+        TR[现有生命周期设施 + 外部 Trigger 驱动]
+        DB[(既有 SQLite EventStore + 最小控制状态)]
+        BE[既有 InfraBackend / AgentSession]
+    end
+    subgraph AGENTS[独立持久会话]
+        SA[Supervisor SID]
+        WA[Worker SID]
+        RA[可选临时恢复 SID]
+    end
+    CLI &lt;--&gt; IN
+    IN &lt;--&gt; SR
+    SR &lt;--&gt;|持久委托 / 回执| WR
+    SR &lt;--&gt; DB
+    WR &lt;--&gt; DB
+    TR &lt;--&gt; DB
+    TR --&gt; SR
+    TR --&gt; WR
+    TR -.-&gt;|异常时一次性启动| RA
+    SR --&gt; BE
+    WR --&gt; BE
+    BE --&gt; SA
+    BE --&gt; WA</pre></div><details><summary>查看 Mermaid 原始图定义</summary><pre><code>flowchart TB
+    subgraph FRONT[可断开的终端]
+        CLI[交互客户端 / attach 实验入口]
+    end
+    subgraph HOST[持久宿主进程环境]
+        IN[用户收件 / 报告发件]
+        SR[通用 Runner：Supervisor 角色适配]
+        WR[通用 Runner：Worker 角色适配]
+        TR[现有生命周期设施 + 外部 Trigger 驱动]
+        DB[(既有 SQLite EventStore + 最小控制状态)]
+        BE[既有 InfraBackend / AgentSession]
+    end
+    subgraph AGENTS[独立持久会话]
+        SA[Supervisor SID]
+        WA[Worker SID]
+        RA[可选临时恢复 SID]
+    end
+    CLI &lt;--&gt; IN
+    IN &lt;--&gt; SR
+    SR &lt;--&gt;|持久委托 / 回执| WR
+    SR &lt;--&gt; DB
+    WR &lt;--&gt; DB
+    TR &lt;--&gt; DB
+    TR --&gt; SR
+    TR --&gt; WR
+    TR -.-&gt;|异常时一次性启动| RA
+    SR --&gt; BE
+    WR --&gt; BE
+    BE --&gt; SA
+    BE --&gt; WA</code></pre></details></figure>
+
+<p>这里的前端适配只提供消息传输和呈现，不是新的模型调用包装层。启动管理先复用现有 Host/Runner；是否需要系统服务、以及怎样部署，须在终端可行性阶段实测后决定。</p>
+<h3 id="23-已有能力与缺口">2.3 已有能力与缺口</h3>
+<p>以下路径均相对 <code>ziyuhuan/HAI_Task_Deliver/</code>，仅作为实施落点，不表示本轮已改动。</p>
+<table>
+<thead>
+<tr>
+<th>现有组件</th>
+<th>复用什么</th>
+<th>需要补齐或验证什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>src/hai_task_deliver/runner/runner_core.py</code></td>
+<td>一角色一队列、单 active call、角色 adapter、tick 和收尾</td>
+<td>两角色异步回报接线；公平消费用户消息；与持久 Goal 的 tick 关联</td>
+</tr>
+<tr>
+<td><code>src/hai_task_deliver/runner/event_store.py</code></td>
+<td>SQLite 事件、batch/attempt、receipt、metadata、timer</td>
+<td>委托结果的跨角色可靠交付；Goal/Trigger 事务一致性；重启重建</td>
+</tr>
+<tr>
+<td><code>src/hai_task_deliver/runner/lifecycle.py</code></td>
+<td>原 SID、实例身份、stop/resume、在途检查</td>
+<td>业务 Goal 停止与实例停止区分；恢复前检查持久停止状态</td>
+</tr>
+<tr>
+<td><code>src/hai_task_deliver/runner/process_registry.py</code></td>
+<td>实例登记、锁、进程证据</td>
+<td>子进程失败、宿主重启、维护冻结的核对路径</td>
+</tr>
+<tr>
+<td><code>src/hai_task_deliver/runner/turn_backend.py</code></td>
+<td>通用 <code>InfraBackend</code></td>
+<td>直接复用，不创建 Supervisor 专属代理或 backend 子类</td>
+</tr>
+<tr>
+<td><code>../infra/src/hai_infra/agent/session.py</code></td>
+<td>独立 AgentSession、原 SID 续接、模型运行</td>
+<td>与终端消息协议兼容性；不同故障返回语义</td>
+</tr>
+<tr>
+<td>当前 readonly 实验脚本</td>
+<td>参考历史回执和错误，不作为新权限规范</td>
+<td>替换为全能力 Worker 角色部署，不渐进增加 allowlist</td>
+</tr>
+<tr>
+<td>终端启动 wrapper</td>
+<td>用户熟悉的启动方式</td>
+<td>验证持久前端 attachment；wrapper 本身不是后台调度器</td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-交互与自动模式时序">3. 交互与自动模式时序</h2>
+<h3 id="31-交互委托worker-忙时继续问问题">3.1 交互委托：Worker 忙时继续问问题</h3>
+<figure class="diagram" id="diagram-3"><figcaption><span><b>图 03</b> · 交互模式：异步委托与用户继续交流</span><button type="button" class="zoom" aria-label="放大图 3" data-figure="diagram-3">放大图示 ↗</button></figcaption><div class="diagram-canvas"><pre class="mermaid">sequenceDiagram
+    actor U as 用户
+    participant T as 终端
+    participant S as Supervisor
+    participant D as 持久事件层
+    participant W as Worker
+    U-&gt;&gt;T: 改造功能 A
+    T-&gt;&gt;D: 持久化用户原话
+    D-&gt;&gt;S: 用户消息
+    S-&gt;&gt;S: 明确需求和验收口径
+    S-&gt;&gt;D: 记录委托及等待回报关系
+    D--&gt;&gt;S: accepted（已持久接收）
+    S--&gt;&gt;T: 已交给 Worker，执行中
+    D-&gt;&gt;W: 在 Worker 空闲时启动原 SID
+    par Worker 执行
+        W-&gt;&gt;W: 观察、修改、测试
+    and 用户继续交流
+        U-&gt;&gt;T: 为什么需要这样改？
+        T-&gt;&gt;D: 新用户消息
+        D-&gt;&gt;S: 下个可用 turn 处理
+        S--&gt;&gt;T: 基于已知事实回答，未知需委托确认
+    end
+    W-&gt;&gt;D: 持久结果、证据、实际完成状态
+    D-&gt;&gt;S: completion
+    S-&gt;&gt;S: 核验需求覆盖及未解决事项
+    S-&gt;&gt;D: 持久化用户报告
+    D--&gt;&gt;T: 展示最终报告</pre></div><details><summary>查看 Mermaid 原始图定义</summary><pre><code>sequenceDiagram
+    actor U as 用户
+    participant T as 终端
+    participant S as Supervisor
+    participant D as 持久事件层
+    participant W as Worker
+    U-&gt;&gt;T: 改造功能 A
+    T-&gt;&gt;D: 持久化用户原话
+    D-&gt;&gt;S: 用户消息
+    S-&gt;&gt;S: 明确需求和验收口径
+    S-&gt;&gt;D: 记录委托及等待回报关系
+    D--&gt;&gt;S: accepted（已持久接收）
+    S--&gt;&gt;T: 已交给 Worker，执行中
+    D-&gt;&gt;W: 在 Worker 空闲时启动原 SID
+    par Worker 执行
+        W-&gt;&gt;W: 观察、修改、测试
+    and 用户继续交流
+        U-&gt;&gt;T: 为什么需要这样改？
+        T-&gt;&gt;D: 新用户消息
+        D-&gt;&gt;S: 下个可用 turn 处理
+        S--&gt;&gt;T: 基于已知事实回答，未知需委托确认
+    end
+    W-&gt;&gt;D: 持久结果、证据、实际完成状态
+    D-&gt;&gt;S: completion
+    S-&gt;&gt;S: 核验需求覆盖及未解决事项
+    S-&gt;&gt;D: 持久化用户报告
+    D--&gt;&gt;T: 展示最终报告</code></pre></details></figure>
+
+<p>异步不是一个 SID 同时运行两个模型调用：两个 Agent 可各自工作，但各自内部串行。Supervisor 当轮尚未结束时，用户消息先入队；不承诺中断模型立即回答。后续问题若需要新的事实，明确“需 Worker 检查”，不能伪装直接观察。</p>
+<p>用户中途改需求：Supervisor 记录新意图并决定追加、调整或取消旧任务；不能因为发出取消请求就声称在途动作已经停止。首版用持久消息排队，不先实现复杂的实时 steering。</p>
+<h3 id="32-自动模式目标驱动而非固定观察">3.2 自动模式：目标驱动，而非固定观察</h3>
+<figure class="diagram" id="diagram-4"><figcaption><span><b>图 04</b> · 自动模式：沿 Goal 检查、决策与完成</span><button type="button" class="zoom" aria-label="放大图 4" data-figure="diagram-4">放大图示 ↗</button></figcaption><div class="diagram-canvas"><pre class="mermaid">sequenceDiagram
+    actor U as 用户
+    participant S as Supervisor
+    participant D as 持久控制状态
+    participant X as 外部 Trigger
+    participant W as Worker
+    U-&gt;&gt;S: 每 20 分钟检查并推进目标，tips 在 XXX.md
+    S-&gt;&gt;W: 读取 tips，确认当前状态及可验收目标
+    W--&gt;&gt;S: 文档事实与状态
+    S-&gt;&gt;D: 保存 Goal、完成条件、授权和版本
+    S-&gt;&gt;X: 建立关联 Goal 的 1200 秒 Trigger
+    X-&gt;&gt;D: 持久保存下一次唤醒
+    loop Goal active 且授权有效
+        X-&gt;&gt;D: 登记到期提醒，合并已待处理提醒
+        D-&gt;&gt;S: 沿当前 Goal 检查
+        S-&gt;&gt;W: 获取事实和进展
+        W--&gt;&gt;S: 已完成 / 未完成 / 阻塞 / 未知及证据
+        S-&gt;&gt;S: 代替用户决定下一步
+        alt 需要执行
+            S-&gt;&gt;W: 修复、推进、验证
+            W--&gt;&gt;S: 执行结果及证据
+        else 真实等待
+            S-&gt;&gt;D: 记录等待原因和下一检查时间
+        else 需要用户新信息
+            S-&gt;&gt;D: Goal blocked，记录解除条件
+        end
+        S-&gt;&gt;D: 保存阶段结论及用户报告
+    end
+    S-&gt;&gt;D: 验收条件全部满足，Goal complete
+    D-&gt;&gt;X: 撤销该 Goal 的巡检及恢复 Trigger
+    S--&gt;&gt;U: 完成报告；交互入口继续存在</pre></div><details><summary>查看 Mermaid 原始图定义</summary><pre><code>sequenceDiagram
+    actor U as 用户
+    participant S as Supervisor
+    participant D as 持久控制状态
+    participant X as 外部 Trigger
+    participant W as Worker
+    U-&gt;&gt;S: 每 20 分钟检查并推进目标，tips 在 XXX.md
+    S-&gt;&gt;W: 读取 tips，确认当前状态及可验收目标
+    W--&gt;&gt;S: 文档事实与状态
+    S-&gt;&gt;D: 保存 Goal、完成条件、授权和版本
+    S-&gt;&gt;X: 建立关联 Goal 的 1200 秒 Trigger
+    X-&gt;&gt;D: 持久保存下一次唤醒
+    loop Goal active 且授权有效
+        X-&gt;&gt;D: 登记到期提醒，合并已待处理提醒
+        D-&gt;&gt;S: 沿当前 Goal 检查
+        S-&gt;&gt;W: 获取事实和进展
+        W--&gt;&gt;S: 已完成 / 未完成 / 阻塞 / 未知及证据
+        S-&gt;&gt;S: 代替用户决定下一步
+        alt 需要执行
+            S-&gt;&gt;W: 修复、推进、验证
+            W--&gt;&gt;S: 执行结果及证据
+        else 真实等待
+            S-&gt;&gt;D: 记录等待原因和下一检查时间
+        else 需要用户新信息
+            S-&gt;&gt;D: Goal blocked，记录解除条件
+        end
+        S-&gt;&gt;D: 保存阶段结论及用户报告
+    end
+    S-&gt;&gt;D: 验收条件全部满足，Goal complete
+    D-&gt;&gt;X: 撤销该 Goal 的巡检及恢复 Trigger
+    S--&gt;&gt;U: 完成报告；交互入口继续存在</code></pre></details></figure>
+
+<p>20 分钟是唤醒间隔，不是 Worker 必须 20 分钟结束的 deadline；也不要求等满 20 分钟才处理 completion。Worker 的结果应立即回到 Supervisor。</p>
+<p>忙时只保留一次“还需检查”的意图；不积累一串相同巡检，不重复委托。重启后错过多个 tick，首版建议合并为一次当前状态检查，而不是补跑所有历史 tick。</p>
+<h2 id="4-故障恢复与终端连接">4. 故障恢复与终端连接</h2>
+<h3 id="41-worker-429外部退避原-sid-续接">4.1 Worker 429：外部退避，原 SID 续接</h3>
+<figure class="diagram" id="diagram-5"><figcaption><span><b>图 05</b> · 429 恢复：退避与原 SID 续接</span><button type="button" class="zoom" aria-label="放大图 5" data-figure="diagram-5">放大图示 ↗</button></figcaption><div class="diagram-canvas"><pre class="mermaid">sequenceDiagram
+    participant W as Worker / 模型调用
+    participant R as Worker Runner
+    participant D as 持久状态
+    participant X as 外部恢复 Trigger
+    participant S as Supervisor
+    W--&gt;&gt;R: 429 或请求失败
+    R-&gt;&gt;D: 保留失败 attempt、回执、已知副作用
+    R-&gt;&gt;X: 持久恢复候选
+    X-&gt;&gt;D: 检查授权、Goal 状态、人工 stop
+    X-&gt;&gt;R: 核对原 SID、实例身份、远端是否仍 active
+    alt 明确无在途且允许重试
+        X-&gt;&gt;D: 保存 Retry-After / backoff 后的到期时间
+        X-&gt;&gt;R: 到期后续接原 SID
+        R-&gt;&gt;W: 从实际当前状态继续，不重放全部工具序列
+        W--&gt;&gt;R: 完成结果
+        R-&gt;&gt;D: 持久 completion
+        D-&gt;&gt;S: 恢复过程及结果
+    else 在途状态未知
+        X-&gt;&gt;D: 标记 unknown，安排核对
+        X--&gt;&gt;S: 不能确认是否仍执行，不新开重复调用
+    else 已停止或 Goal 已完成
+        X-&gt;&gt;D: 禁用该恢复，不发起调用
+    end</pre></div><details><summary>查看 Mermaid 原始图定义</summary><pre><code>sequenceDiagram
+    participant W as Worker / 模型调用
+    participant R as Worker Runner
+    participant D as 持久状态
+    participant X as 外部恢复 Trigger
+    participant S as Supervisor
+    W--&gt;&gt;R: 429 或请求失败
+    R-&gt;&gt;D: 保留失败 attempt、回执、已知副作用
+    R-&gt;&gt;X: 持久恢复候选
+    X-&gt;&gt;D: 检查授权、Goal 状态、人工 stop
+    X-&gt;&gt;R: 核对原 SID、实例身份、远端是否仍 active
+    alt 明确无在途且允许重试
+        X-&gt;&gt;D: 保存 Retry-After / backoff 后的到期时间
+        X-&gt;&gt;R: 到期后续接原 SID
+        R-&gt;&gt;W: 从实际当前状态继续，不重放全部工具序列
+        W--&gt;&gt;R: 完成结果
+        R-&gt;&gt;D: 持久 completion
+        D-&gt;&gt;S: 恢复过程及结果
+    else 在途状态未知
+        X-&gt;&gt;D: 标记 unknown，安排核对
+        X--&gt;&gt;S: 不能确认是否仍执行，不新开重复调用
+    else 已停止或 Goal 已完成
+        X-&gt;&gt;D: 禁用该恢复，不发起调用
+    end</code></pre></details></figure>
+
+<p>默认尊重服务端 <code>Retry-After</code>；缺失时用可配置退避与抖动。当前 TaskDeliver 已授权 Outer 429 策略是 5/10/20/30 分钟、默认无次数硬上限；通用产品可复用策略，但不能未经确认把“所有错误无限 retry”当成规则。权限全并不等于故障分类可以省略。</p>
+<p>连接断开、timeout 和进程退出不自动证明远端工作已取消。429 若发生在带副作用的已部分执行 turn 中，也必须从回执和实际资源状态续接。</p>
+<h3 id="42-supervisor-自己失败临时恢复-agent">4.2 Supervisor 自己失败：临时恢复 Agent</h3>
+<figure class="diagram" id="diagram-6"><figcaption><span><b>图 06</b> · Supervisor 失败：外部恢复与临时 Agent</span><button type="button" class="zoom" aria-label="放大图 6" data-figure="diagram-6">放大图示 ↗</button></figcaption><div class="diagram-canvas"><pre class="mermaid">sequenceDiagram
+    participant S as Supervisor
+    participant R as Supervisor Runner
+    participant X as 外部 Trigger
+    participant D as 持久状态
+    participant H as 临时恢复 Agent
+    S--&gt;&gt;R: 失败 / 退出
+    R-&gt;&gt;D: 故障、原 SID、最后已提交结果
+    X-&gt;&gt;D: 不依赖 Supervisor 模型，读取授权及 stop
+    alt 可分类的瞬时失败
+        X-&gt;&gt;R: 按策略退避并核对原 SID 后续接
+    else 需要诊断修复且恢复路径获授权
+        X-&gt;&gt;H: 启动一次性诊断任务及单写入者约束
+        H-&gt;&gt;H: 检查并修复，不改写原证据
+        H-&gt;&gt;D: 保存诊断结果、修改和验证证据
+        X-&gt;&gt;R: 重新核对，满足条件才恢复原 SID
+    else 缺凭据 / 维护冻结 / 人工 stop
+        X-&gt;&gt;D: 保持阻塞并留下通知
+    end
+    R-&gt;&gt;S: 恢复上下文并处理积压结果
+    S-&gt;&gt;D: 向用户汇报故障、恢复及目标现状</pre></div><details><summary>查看 Mermaid 原始图定义</summary><pre><code>sequenceDiagram
+    participant S as Supervisor
+    participant R as Supervisor Runner
+    participant X as 外部 Trigger
+    participant D as 持久状态
+    participant H as 临时恢复 Agent
+    S--&gt;&gt;R: 失败 / 退出
+    R-&gt;&gt;D: 故障、原 SID、最后已提交结果
+    X-&gt;&gt;D: 不依赖 Supervisor 模型，读取授权及 stop
+    alt 可分类的瞬时失败
+        X-&gt;&gt;R: 按策略退避并核对原 SID 后续接
+    else 需要诊断修复且恢复路径获授权
+        X-&gt;&gt;H: 启动一次性诊断任务及单写入者约束
+        H-&gt;&gt;H: 检查并修复，不改写原证据
+        H-&gt;&gt;D: 保存诊断结果、修改和验证证据
+        X-&gt;&gt;R: 重新核对，满足条件才恢复原 SID
+    else 缺凭据 / 维护冻结 / 人工 stop
+        X-&gt;&gt;D: 保持阻塞并留下通知
+    end
+    R-&gt;&gt;S: 恢复上下文并处理积压结果
+    S-&gt;&gt;D: 向用户汇报故障、恢复及目标现状</code></pre></details></figure>
+
+<p>临时恢复 Agent 具有实际执行身份的完整能力，但职责是解决指定故障，不接管长期产品对话，不与原 Worker 同时修改同一资源。启动前确认原写入者确实退出或资源已交接；拿不到确认就等待。恢复者也失败时采用已授权策略退避和告警，首版不递归生成“恢复恢复者”的 Agent 树。</p>
+<h3 id="43-终端关闭与重连">4.3 终端关闭与重连</h3>
+<figure class="diagram" id="diagram-7"><figcaption><span><b>图 07</b> · 终端断开：后台继续与未读报告重连</span><button type="button" class="zoom" aria-label="放大图 7" data-figure="diagram-7">放大图示 ↗</button></figcaption><div class="diagram-canvas"><pre class="mermaid">sequenceDiagram
+    actor U as 用户
+    participant T as 终端前端
+    participant I as 持久消息入口 / 报告收件箱
+    participant S as Supervisor Runner
+    participant X as 外部 Trigger
+    U-&gt;&gt;T: 显式开启持续自动目标
+    T-&gt;&gt;I: 保存用户请求
+    I-&gt;&gt;S: 处理并登记授权
+    U-&gt;&gt;T: 关闭终端或断网
+    T--xI: 前端 detach
+    X-&gt;&gt;S: 后台仍可按已授权目标唤醒
+    S-&gt;&gt;I: 保存未读进展及完成报告
+    U-&gt;&gt;T: 重新进入同一实例
+    T-&gt;&gt;I: 身份确认、原会话关联、未读游标
+    I--&gt;&gt;T: 当前 Goal、在途状态、未读报告
+    T--&gt;&gt;U: 继续交互，不重复执行旧请求</pre></div><details><summary>查看 Mermaid 原始图定义</summary><pre><code>sequenceDiagram
+    actor U as 用户
+    participant T as 终端前端
+    participant I as 持久消息入口 / 报告收件箱
+    participant S as Supervisor Runner
+    participant X as 外部 Trigger
+    U-&gt;&gt;T: 显式开启持续自动目标
+    T-&gt;&gt;I: 保存用户请求
+    I-&gt;&gt;S: 处理并登记授权
+    U-&gt;&gt;T: 关闭终端或断网
+    T--xI: 前端 detach
+    X-&gt;&gt;S: 后台仍可按已授权目标唤醒
+    S-&gt;&gt;I: 保存未读进展及完成报告
+    U-&gt;&gt;T: 重新进入同一实例
+    T-&gt;&gt;I: 身份确认、原会话关联、未读游标
+    I--&gt;&gt;T: 当前 Goal、在途状态、未读报告
+    T--&gt;&gt;U: 继续交互，不重复执行旧请求</code></pre></details></figure>
+
+<p><code>/local/mnt/workspace2/ziyuhuan/Qgenie/codex.sh</code> 是用户默认入口，会执行认证配置后调用 <code>qgenie.sh codex</code>。它不是持久 Supervisor 服务或定时器；不能把“每个 tick 再跑一次 wrapper”当设计。安装目录修改应经安装器维护，不直接补 wrapper 绕过。</p>
+<p>原生 Codex/QGenie 的 TUI 是否能附着到这个持久 Runner、是否支持所需消息协议，尚待验证。不能因公开仓库有 app-server/headless 或 Goal 源码，就宣布当前安装支持它们。</p>
+<p>候选顺序：先验证原生会话/消息协议是否可直接复用；不行则实现最小终端消息客户端接到 Runner。后者保持终端体验，但不假称它是原生 Codex TUI。transport 的选择在阶段 A 定稿，不提前做新模型封装。</p>
+<h2 id="5-状态机与竞争处理">5. 状态机与竞争处理</h2>
+<h3 id="51-goal业务目标生命周期">5.1 Goal：业务目标生命周期</h3>
+<figure class="diagram" id="diagram-8"><figcaption><span><b>图 08</b> · Goal：业务目标生命周期</span><button type="button" class="zoom" aria-label="放大图 8" data-figure="diagram-8">放大图示 ↗</button></figcaption><div class="diagram-canvas"><pre class="mermaid">stateDiagram-v2
+    [*] --&gt; active: 显式创建并授权
+    active --&gt; blocked: 缺外部条件或需要用户信息
+    blocked --&gt; active: 条件解除且原授权仍有效
+    active --&gt; paused: 用户暂停
+    blocked --&gt; paused: 用户暂停
+    paused --&gt; active: 用户明确恢复
+    active --&gt; complete: 验收证据满足
+    active --&gt; stopped: 用户终止
+    blocked --&gt; stopped: 用户终止
+    paused --&gt; stopped: 用户终止
+    complete --&gt; [*]
+    stopped --&gt; [*]</pre></div><details><summary>查看 Mermaid 原始图定义</summary><pre><code>stateDiagram-v2
+    [*] --&gt; active: 显式创建并授权
+    active --&gt; blocked: 缺外部条件或需要用户信息
+    blocked --&gt; active: 条件解除且原授权仍有效
+    active --&gt; paused: 用户暂停
+    blocked --&gt; paused: 用户暂停
+    paused --&gt; active: 用户明确恢复
+    active --&gt; complete: 验收证据满足
+    active --&gt; stopped: 用户终止
+    blocked --&gt; stopped: 用户终止
+    paused --&gt; stopped: 用户终止
+    complete --&gt; [*]
+    stopped --&gt; [*]</code></pre></details></figure>
+
+<p>Goal 不使用 <code>running/failed</code> 表示模型状态。模型失败不等于业务 Goal 失败；可能只是仍 active、处于恢复等待。<code>blocked</code> 可根据明确等待条件保留低频检查；<code>paused/stopped/complete</code> 不继续执行该 Goal 的自动工作。已完成目标要有新的用户意图才创建新 Goal，不能被迟到事件重新激活。</p>
+<h3 id="52-worker-委托执行生命周期">5.2 Worker 委托：执行生命周期</h3>
+<figure class="diagram" id="diagram-9"><figcaption><span><b>图 09</b> · Worker：执行生命周期与未知状态</span><button type="button" class="zoom" aria-label="放大图 9" data-figure="diagram-9">放大图示 ↗</button></figcaption><div class="diagram-canvas"><pre class="mermaid">stateDiagram-v2
+    [*] --&gt; queued: 委托持久接收
+    queued --&gt; running: Worker 空闲且绑定合法
+    running --&gt; succeeded: 结果与证据落盘
+    running --&gt; failed: 明确失败且无未决在途
+    running --&gt; unknown: 连接或进程证据不足
+    unknown --&gt; running: 查明仍在途
+    unknown --&gt; succeeded: 查明已经完成
+    unknown --&gt; failed: 查明失败或终止
+    failed --&gt; queued: 允许恢复并从实际状态续接
+    queued --&gt; cancelled: 确认取消未开始任务
+    running --&gt; cancelling: 请求取消
+    cancelling --&gt; cancelled: 本地及远端取消已确认
+    cancelling --&gt; unknown: 取消状态未确认
+    cancelling --&gt; succeeded: 取消前已完成
+    succeeded --&gt; [*]
+    cancelled --&gt; [*]</pre></div><details><summary>查看 Mermaid 原始图定义</summary><pre><code>stateDiagram-v2
+    [*] --&gt; queued: 委托持久接收
+    queued --&gt; running: Worker 空闲且绑定合法
+    running --&gt; succeeded: 结果与证据落盘
+    running --&gt; failed: 明确失败且无未决在途
+    running --&gt; unknown: 连接或进程证据不足
+    unknown --&gt; running: 查明仍在途
+    unknown --&gt; succeeded: 查明已经完成
+    unknown --&gt; failed: 查明失败或终止
+    failed --&gt; queued: 允许恢复并从实际状态续接
+    queued --&gt; cancelled: 确认取消未开始任务
+    running --&gt; cancelling: 请求取消
+    cancelling --&gt; cancelled: 本地及远端取消已确认
+    cancelling --&gt; unknown: 取消状态未确认
+    cancelling --&gt; succeeded: 取消前已完成
+    succeeded --&gt; [*]
+    cancelled --&gt; [*]</code></pre></details></figure>
+
+<p>retry 增加 attempt，不抹掉原 failed。结果晚到仍接收其事实，只是不一定继续旧 Goal。业务结果和技术调用完成分别记录。</p>
+<h3 id="53-trigger唤醒生命周期">5.3 Trigger：唤醒生命周期</h3>
+<figure class="diagram" id="diagram-10"><figcaption><span><b>图 10</b> · Trigger：唤醒与授权失效</span><button type="button" class="zoom" aria-label="放大图 10" data-figure="diagram-10">放大图示 ↗</button></figcaption><div class="diagram-canvas"><pre class="mermaid">stateDiagram-v2
+    [*] --&gt; scheduled: 授权并持久登记
+    scheduled --&gt; claimed: 到期且有效版本匹配
+    claimed --&gt; delivered: 持久事件已接收
+    claimed --&gt; deferred: 角色忙或状态待核对
+    deferred --&gt; scheduled: 合并后等待可用时间
+    delivered --&gt; scheduled: 周期巡检仍有效
+    delivered --&gt; finished: 一次性恢复已交付
+    scheduled --&gt; disabled: Goal 完成或用户停止
+    claimed --&gt; disabled: 发起调用前重查失效
+    deferred --&gt; disabled: 授权撤销
+    disabled --&gt; [*]
+    finished --&gt; [*]</pre></div><details><summary>查看 Mermaid 原始图定义</summary><pre><code>stateDiagram-v2
+    [*] --&gt; scheduled: 授权并持久登记
+    scheduled --&gt; claimed: 到期且有效版本匹配
+    claimed --&gt; delivered: 持久事件已接收
+    claimed --&gt; deferred: 角色忙或状态待核对
+    deferred --&gt; scheduled: 合并后等待可用时间
+    delivered --&gt; scheduled: 周期巡检仍有效
+    delivered --&gt; finished: 一次性恢复已交付
+    scheduled --&gt; disabled: Goal 完成或用户停止
+    claimed --&gt; disabled: 发起调用前重查失效
+    deferred --&gt; disabled: 授权撤销
+    disabled --&gt; [*]
+    finished --&gt; [*]</code></pre></details></figure>
+
+<p><code>delivered</code> 只表示提醒已进队列，不表示 Agent 已执行、更不表示目标已完成。claimed 的进程崩溃后，可依据持久回执恢复 claim；不能单凭“没有看到 completion”重派副作用任务。</p>
+<h3 id="54-goal-完成停止与迟到事件竞争">5.4 Goal 完成、停止与迟到事件竞争</h3>
+<figure class="diagram" id="diagram-11"><figcaption><span><b>图 11</b> · 停止竞争：旧提醒失效与迟到结果</span><button type="button" class="zoom" aria-label="放大图 11" data-figure="diagram-11">放大图示 ↗</button></figcaption><div class="diagram-canvas"><pre class="mermaid">sequenceDiagram
+    actor U as 用户
+    participant S as Supervisor
+    participant D as 持久状态
+    participant X as Trigger
+    participant W as 在途 Worker
+    X-&gt;&gt;D: 旧版本的到期提醒
+    U-&gt;&gt;S: 停止这个自动目标
+    S-&gt;&gt;D: 提交 stopped + 新版本 + 关闭关联 Trigger
+    D--&gt;&gt;S: 控制状态已持久生效
+    X-&gt;&gt;D: 消费或派发前核对当前版本
+    D--&gt;&gt;X: 旧提醒失效，不启动新调用
+    W-&gt;&gt;D: 旧任务迟到 completion
+    D-&gt;&gt;S: 事实仍归档，标记原目标已停止
+    S--&gt;&gt;U: 汇报已发生结果和实际取消状态，不自动续推</pre></div><details><summary>查看 Mermaid 原始图定义</summary><pre><code>sequenceDiagram
+    actor U as 用户
+    participant S as Supervisor
+    participant D as 持久状态
+    participant X as Trigger
+    participant W as 在途 Worker
+    X-&gt;&gt;D: 旧版本的到期提醒
+    U-&gt;&gt;S: 停止这个自动目标
+    S-&gt;&gt;D: 提交 stopped + 新版本 + 关闭关联 Trigger
+    D--&gt;&gt;S: 控制状态已持久生效
+    X-&gt;&gt;D: 消费或派发前核对当前版本
+    D--&gt;&gt;X: 旧提醒失效，不启动新调用
+    W-&gt;&gt;D: 旧任务迟到 completion
+    D-&gt;&gt;S: 事实仍归档，标记原目标已停止
+    S--&gt;&gt;U: 汇报已发生结果和实际取消状态，不自动续推</code></pre></details></figure>
+
+<p>停止有三个不同范围：停止某个 Goal 的后续自动推进；取消已经派发的 Worker 工作；停止/冻结整批资源。入口应自然语言可表达、结果明确作用范围。若用户只说“停”，上下文不明确时先阻止新增相关自动工作，再确认资源取消范围；不声称整个 batch 已停。</p>
+<p>控制状态提交与下一次派发检查要有清晰线性化点：停止提交前已持久派发的任务算在途，停止提交后不得开始新的关联自动派发；已在途需走取消及核对。这不能仅靠 prompt 提醒。</p>
+<h2 id="6-最小数据和工具契约">6. 最小数据和工具契约</h2>
+<h3 id="61-持久化分工">6.1 持久化分工</h3>
+<table>
+<thead>
+<tr>
+<th>数据</th>
+<th>内容</th>
+<th>权威来源 / 原则</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>用户消息</td>
+<td>原话、时间、会话绑定、接收回执</td>
+<td>先持久化后宣告接收；UI 发送失败可重试去重</td>
+</tr>
+<tr>
+<td>两个会话</td>
+<td>独立 SID、压缩后交接、运行实例身份</td>
+<td>实际 backend / Runner 状态；不凭旧文档推断在途</td>
+</tr>
+<tr>
+<td>Goal</td>
+<td>objective、完成条件、状态、版本、用户授权</td>
+<td>既有 metadata 或最小附属表；模型上下文不是唯一控制真相</td>
+</tr>
+<tr>
+<td>Trigger</td>
+<td>类型、作用 Goal、下次到期、interval/backoff、状态、版本</td>
+<td>模型外驱动；重启恢复；停止与完成必须持久</td>
+</tr>
+<tr>
+<td>委托及结果</td>
+<td>Worker 绑定、原请求、接收状态、attempt、结果及证据</td>
+<td>复用 EventStore 和 receipt；保存失败历史</td>
+</tr>
+<tr>
+<td>用户报告</td>
+<td>内容、时间、对应委托/Goal、未读游标</td>
+<td>持久报告箱；前端断线不丢最终结果</td>
+</tr>
+<tr>
+<td>外部资源</td>
+<td>写入者、任务绑定、取消/完成证据</td>
+<td>实际进程和远端系统核对，不以队列状态代替</td>
+</tr>
+</tbody>
+</table>
+<p>先使用已有 SQLite 和角色存储，只有经过接口核对发现缺口才新增最少表。不引入新数据库服务或横跨整个系统的统一调度平台。</p>
+<p>既有 Event 七字段保持：<code>id, kind, source, target, at, message, data</code>。用户消息、委托、结果优先映射现有 <code>free/completion/control/recovery/timer</code> 语义；具体 data 由角色适配定义。不为每种产品动作创造新 Event 顶层结构。</p>
+<p><strong>内部关联不是用户设计的复杂化：</strong> Runner 自动补充关联、版本及去重标识；用户和 Supervisor 的自然语言交互不需要管理它们。历史“漏传 request_id 导致未 accepted”的问题，应通过工具边界自动生成内部标识和稳定契约解决，不只强化提示词。</p>
+<h3 id="62-supervisor-工具建议而非现有-api-声明">6.2 Supervisor 工具：建议而非现有 API 声明</h3>
+<table>
+<thead>
+<tr>
+<th>工具</th>
+<th>面向模型的输入</th>
+<th>输出 / 关键约束</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>delegate_to_worker</code></td>
+<td>task、必要上下文、完成口径</td>
+<td>持久 accepted / queued 或明确 rejected；内部关联自动产生，不要强制 <code>mode=observe</code></td>
+</tr>
+<tr>
+<td><code>get_goal</code></td>
+<td>默认当前 Goal，必要时选择已有目标</td>
+<td>权威状态、完成口径、近期结论、授权</td>
+</tr>
+<tr>
+<td><code>set_goal</code></td>
+<td>明确目标、完成条件、用户意图来源</td>
+<td>新建或明确修订；普通问答不能隐式替换 Goal</td>
+</tr>
+<tr>
+<td><code>set_trigger</code></td>
+<td>类型、周期或延迟、简短提醒、已有作用目标</td>
+<td>持久 schedule 回执；不是只在 Agent 进程里起线程</td>
+</tr>
+<tr>
+<td><code>pause_goal</code> / <code>stop_goal</code></td>
+<td>用户要求及作用范围</td>
+<td>先持久控制状态，再关闭未来触发；报告在途状态</td>
+</tr>
+<tr>
+<td><code>resume_goal</code></td>
+<td>明确恢复意图</td>
+<td>重查原 SID 和任务状态后恢复，不直接重放</td>
+</tr>
+<tr>
+<td><code>report_to_user</code></td>
+<td>结论、证据、未决事项</td>
+<td>持久报告回执；UI 下线仍可收取</td>
+</tr>
+</tbody>
+</table>
+<p>工具最终 schema 必须遵从实际模型后端支持的格式；若支持 strict，验证必填字段、嵌套对象、附加属性及调用适配的真实行为。不能仅凭公开 OpenAI strict 文档认定 QGenie/Luna 自动调用已可靠。缺参测试、原生 namespace 测试和真实自动轮次都要覆盖。</p>
+<h3 id="63-worker-回报的最低信息">6.3 Worker 回报的最低信息</h3>
+<ul>
+<li>做了什么、哪些子项成功、哪些失败或未执行。</li>
+<li>观察时间、证据路径或回执、验证命令及结果；长日志用引用，不灌满上下文。</li>
+<li>事实与推断分开；未知状态明确写未知。</li>
+<li>已发生副作用及可恢复接点；不能只报告“工具正常返回”。</li>
+<li>是否仍在途、占用的资源及是否需要下一轮沿原 SID 继续。</li>
+</ul>
+<p>Supervisor 收到结果后已具备结果上下文，不强制重复写 notes；但 durability、压缩交接、用户未读报告仍需独立保证。必要摘要含目标、最新结论、待确认事项、Worker 绑定、证据引用及停止状态，避免将原始大日志重复保存。</p>
+<h3 id="64-跨角色投递的可靠性">6.4 跨角色投递的可靠性</h3>
+<p>现有两个角色若各用独立 SQLite，不能假设一个本地事务同时提交两库。首选：发送方持久 outbox 意图，目标按已有 Event ID 去重接收，发送方保存 delivery 回执；结果反方向同理。优先复用已有可靠投递代码，只有缺失时补最小 outbox/reconcile。</p>
+<p>accepted 的意义必须明确到“委托已持久接收”，目标离线可 queued；未持久化不得返回 accepted。崩溃后可重投同一消息，由接收侧去重，不能据此声称外部 shell/API 副作用 exactly-once。远端成功但本地回执丢失时，先核对远端产物、SID 和资源，不重新执行完整任务。</p>
+<h2 id="7-分阶段实施计划">7. 分阶段实施计划</h2>
+<h3 id="71-阶段依赖图">7.1 阶段依赖图</h3>
+<figure class="diagram" id="diagram-12"><figcaption><span><b>图 12</b> · 实施阶段依赖：交互闭环到授权部署</span><button type="button" class="zoom" aria-label="放大图 12" data-figure="diagram-12">放大图示 ↗</button></figcaption><div class="diagram-canvas"><pre class="mermaid">flowchart LR
+    A[A：接口与终端可行性] --&gt; B[B：交互双 Agent 闭环]
+    B --&gt; C[C：Goal 与周期 Trigger]
+    B --&gt; D[D：外部失败恢复]
+    C --&gt; E[E：重启 / 重连 / 压缩交接]
+    D --&gt; E
+    E --&gt; F[F：确定性与隔离实测]
+    F --&gt; G[G：授权灰度部署]</pre></div><details><summary>查看 Mermaid 原始图定义</summary><pre><code>flowchart LR
+    A[A：接口与终端可行性] --&gt; B[B：交互双 Agent 闭环]
+    B --&gt; C[C：Goal 与周期 Trigger]
+    B --&gt; D[D：外部失败恢复]
+    C --&gt; E[E：重启 / 重连 / 压缩交接]
+    D --&gt; E
+    E --&gt; F[F：确定性与隔离实测]
+    F --&gt; G[G：授权灰度部署]</code></pre></details></figure>
+
+<p>B 开始就持久化委托和结果；C 开始就持久化授权与停止；不能把可靠持久化拖到 E 才补。E 是对跨进程、终端与压缩边界的综合验证。每阶段给出代码差异、部署身份和实际测试记录，不用“写完文档”替代完成。</p>
+<h3 id="a复用接口核对与终端可行性">A：复用接口核对与终端可行性</h3>
+<p><strong>任务</strong></p>
+<ol>
+<li>逐项核对 Runner 的 role adapter、timer、completion、pause/resume、backend 原 SID 续接及锁语义。</li>
+<li>核对当前实例、源码、安装版本和用户的 terminal wrapper；仅读取不含凭据的版本及能力信息。</li>
+<li>在隔离实例验证原生终端/headless/app-server 是否支持持久消息、报告推送、重连和会话绑定。</li>
+<li>确定 transport；无法原生 attach 时选最小终端消息客户端，不改写 LLM backend。</li>
+<li>列出缺口与现有函数映射，确定最少控制字段和跨角色投递办法。</li>
+</ol>
+<p><strong>产出</strong>：接口复用表、前端试验命令及结果、协议选择记录、源码落点和测试清单。</p>
+<p><strong>退出门槛</strong>：清楚证明终端断开不会绑死服务生命周期；不能证明时明确所需客户端工作，不进入真实无人值守部署。</p>
+<h3 id="b全能力-worker-与交互闭环">B：全能力 Worker 与交互闭环</h3>
+<p><strong>任务</strong></p>
+<ol>
+<li>基于通用 Runner 和 InfraBackend 部署两个独立 SID；默认一个长期 Worker。</li>
+<li>Supervisor 仅挂委托和自身控制/报告工具；Worker 直接获得现有通用执行能力，不挂 readonly 过滤链。</li>
+<li>实现先持久 accepted、后异步执行；Worker 忙时新委托排队。</li>
+<li>实现 Worker 结果可靠返送和 Supervisor 核验汇报；断线报告入持久收件箱。</li>
+<li>增加新用户消息和 completion 公平处理，避免自动事件饿死用户交互。</li>
+<li>封装内部关联字段，修正缺参类故障；不靠模型手填 request_id。</li>
+</ol>
+<p><strong>产出</strong>：两角色适配、委托/回报契约、前端接收与报告、交互集成测试。</p>
+<p><strong>退出门槛</strong>：Worker 修改隔离文件并验证成功；运行时用户第二次提问得到正确回应；接收、执行、报告时间可追溯；全链路没有新专用模型代理。</p>
+<h3 id="cgoal-与-20-分钟自动推进">C：Goal 与 20 分钟自动推进</h3>
+<p><strong>任务</strong></p>
+<ol>
+<li>实现显式 Goal 创建/修订/读取/暂停/停止/完成；保存完成条件和用户授权。</li>
+<li>通过 Worker 读取用户指定 tips，Supervisor 不自行读业务文件。</li>
+<li>复用 timer 和持久事件；将 Goal 版本、状态检查放到派发边界。</li>
+<li>支持定时唤醒、completion 立即唤醒、忙时合并、重启后补一次当前检查。</li>
+<li>Supervisor 不只询问状态，还依目标决定执行、真实等待、阻塞或完成。</li>
+<li>完成提交同时撤销关联巡检/恢复；迟到结果可报告但不自动重启目标。</li>
+</ol>
+<p><strong>产出</strong>：Goal 控制、Trigger 关联、自动推进角色提示和 race 测试。</p>
+<p><strong>退出门槛</strong>：可控时钟下覆盖创建→两次唤醒→推进→验收→停止；普通问答不覆盖 Goal；完成后再推进时钟也不发生新调用。</p>
+<h3 id="d模型外部恢复与临时恢复-agent">D：模型外部恢复与临时恢复 Agent</h3>
+<p><strong>任务</strong></p>
+<ol>
+<li>将明确瞬时错误、认证/配置错误、未知在途、业务失败分开。</li>
+<li>将 retry_due、失败 attempt、停止授权和原 SID 保存到外部恢复设施可读状态。</li>
+<li>实现 Retry-After/退避/抖动；重试前核对实例、锁、在途与 Goal 状态。</li>
+<li>明确外部 Trigger 驱动的宿主方式，确保 Agent 进程退出后驱动仍运行。</li>
+<li>实现按授权启动临时恢复 Agent、资源交接、报告和退出；不无限生成恢复者树。</li>
+<li>集成现有 Monitor 的适用恢复能力，不把只读 Watcher 改成恢复指挥层。</li>
+</ol>
+<p><strong>产出</strong>：错误分类表、恢复决策代码、原 SID 续接证据、临时 Agent 集成测试。</p>
+<p><strong>退出门槛</strong>：注入 429 后原 SID 恢复成功；unknown 不重复派发；Supervisor 死亡后外部驱动仍可恢复；人工 stop 后所有关联自动恢复被抑制。</p>
+<h3 id="e持久运行重连与上下文压缩">E：持久运行、重连与上下文压缩</h3>
+<p><strong>任务</strong></p>
+<ol>
+<li>验证终端 detach、Runner restart、宿主重启三类边界，不混作一次“重连”。</li>
+<li>启动时核对原 SID、PID/boot/start、锁、维护冻结和 remote active；先 reconcile 后继续。</li>
+<li>保证 Goal/授权/停止/Trigger/委托/结果/未读报告恢复；按实际状态重建视图。</li>
+<li>测试压缩后的最小交接：目标、最新证据、未决动作、绑定及停止状态。</li>
+<li>outbox 回补、lost wake 扫描、claimed 崩溃恢复不产生重复调用。</li>
+<li>设计凭据过期时的正确阻塞/更新入口，不在每个 tick 重新运行认证 wrapper。</li>
+</ol>
+<p><strong>产出</strong>：重启重建路径、最小压缩摘要、消息重连协议、运维手册。</p>
+<p><strong>退出门槛</strong>：任一边界重启后不丢结果、不忘 stop、不换新 SID 掩盖失败、不重复已经发生的副作用。</p>
+<h3 id="f确定性测试故障注入与隔离真实轮次">F：确定性测试、故障注入与隔离真实轮次</h3>
+<p><strong>任务</strong></p>
+<ol>
+<li>用 fake backend、可控时钟、独立临时资源测试所有状态转换。</li>
+<li>在提交/接收/执行/结果返回之间注入进程退出和消息重复。</li>
+<li>按第 8 节逐条验证故障矩阵及停止竞态。</li>
+<li>经真实模型调用授权后，做完整工具参数的原生实际测试，包含真正 timer 唤醒。</li>
+<li>至少观察连续两个真实 20 分钟巡检周期和一次 completion 即时处理，再完成目标并观察没有后续自动调用。</li>
+<li>真实模型错误以安全注入优先，不故意制造生产 429；记录模拟与实际证据的区别。</li>
+</ol>
+<p><strong>产出</strong>：命令、版本、实例身份、输入、结果、失败及结论归档；需求覆盖矩阵。</p>
+<p><strong>退出门槛</strong>：仅手工补齐参数的一次成功不算自动模式通过；无重复副作用、无停止后自动重启、全能力 Worker 能实际执行。</p>
+<h3 id="g规范更新灰度与回退">G：规范更新、灰度与回退</h3>
+<p><strong>任务</strong></p>
+<ol>
+<li>实施获确认后同步当前规范中 Supervisor、通用 Runner、事件/恢复与入口相关章节；不要新增相互冲突的“最新补充”。</li>
+<li>记录源码版本、安装部署版本、session 绑定、权限实况、模型与 Trigger 配置。</li>
+<li>首先 isolated canary，再授权接入真实批次；接入前核对 Outer 和所有原写入者，不起并行替代 Runner。</li>
+<li>灰度先验证交互，后显式启动一个可验收 Goal；完成后停对应自动工作。</li>
+<li>准备回退：先撤销新 Goal 的未来 Trigger，核对在途及资源，再停止新实例，恢复旧入口或人工操作；保留证据。</li>
+</ol>
+<p><strong>产出</strong>：规范更新、部署回执、灰度报告、回退演练记录。</p>
+<p><strong>退出门槛</strong>：用户通过 Supervisor 即可了解并推进真实系统，不再需要本会话代理查看；业务完成证据可靠，且用户 stop 可操作可验证。</p>
+<h3 id="72-投入预估与控制复杂度">7.2 投入预估与控制复杂度</h3>
+<p>粗略工作量供排期参考，不是交付承诺：A 0.5–1 天；B 1–2 天；C 1–2 天；D 1–2 天；E 1–2 天；F 1–2 天加真实等待窗口；G 0.5–1 天。前提是现有 Session/Runner 协议可复用；如果终端原生 attachment 不可用，另估最小客户端，不隐瞒此风险。</p>
+<p>首个可用里程碑是 A+B 的交互闭环；“可靠无人值守”必须完成 C–F 后再启用。首版只支持一个 active Goal、一个长期 Worker、一个交互实例；多个终端可重连，多个终端同时改 Goal 的产品语义暂不扩展。阶段间优先去掉重复机制，不为预想规模新增框架。</p>
+<h2 id="8-测试和故障矩阵">8. 测试和故障矩阵</h2>
+<p>测试落点应沿用仓库现有测试组织，先 role/工具单测，再 EventStore/Runner 集成，最后隔离真实模型轮次。真实 TaskDeliver 不作为故障注入场地。所有试验保留输入、错误和结论，禁止只保留最终成功。</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>预期处理</th>
+<th>必须检查的证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>用户发送后客户端断线</td>
+<td>已接收消息可恢复，未接收可同消息重投</td>
+<td>接收回执和去重；只产生一项委托</td>
+</tr>
+<tr>
+<td>委托接收后 Runner 崩溃</td>
+<td>恢复 queued，按原绑定执行</td>
+<td>accepted 不丢，原 SID 不换</td>
+</tr>
+<tr>
+<td>Worker 忙时连续 timer</td>
+<td>合并或 defer，不新增重复观察</td>
+<td>同 SID 一个在途，待检查意图有界</td>
+</tr>
+<tr>
+<td>Supervisor 忙时用户提问</td>
+<td>入队，下一可用 turn 公平处理</td>
+<td>不等 Worker 完成才处理，不承诺即时抢占</td>
+</tr>
+<tr>
+<td>Worker 回报与用户修订同时到达</td>
+<td>事实保留，按最新意图决定下一步</td>
+<td>原结果归属正确，Goal 修订可追溯</td>
+</tr>
+<tr>
+<td>429 + Retry-After</td>
+<td>外部持久退避，原 SID 续接</td>
+<td>等待未短于 Retry-After；失败 attempt 保留</td>
+</tr>
+<tr>
+<td>401/403、凭据失效</td>
+<td>分类阻塞并通知，不能循环当 429</td>
+<td>不泄露 secret，不启动认证风暴</td>
+</tr>
+<tr>
+<td>TLS、网络配置错误</td>
+<td>分类诊断；不关闭 TLS 验证</td>
+<td>配置诊断和验证结果</td>
+</tr>
+<tr>
+<td>timeout / 远端状态未知</td>
+<td>reconcile，不热改在途、不盲目新开</td>
+<td>远端 active 状态及核对回执</td>
+</tr>
+<tr>
+<td>shell 已成功但 completion 丢失</td>
+<td>核对产物，补报告，不重放已执行序列</td>
+<td>副作用实际次数、产物身份</td>
+</tr>
+<tr>
+<td>completion 重复</td>
+<td>接收去重，用户报告不无限重复</td>
+<td>相同结果只推进一次业务决定</td>
+</tr>
+<tr>
+<td>Trigger claimed 后进程死</td>
+<td>按回执重建 claim/delivery</td>
+<td>不漏唤醒、不发重复在途</td>
+</tr>
+<tr>
+<td>唤醒 socket 丢通知</td>
+<td>从持久 pending 和到期状态补扫</td>
+<td>无永远 stranded 的已 accepted 消息</td>
+</tr>
+<tr>
+<td>SQLite 锁或磁盘满</td>
+<td>不宣告未持久的 accepted；显式错误</td>
+<td>事务回滚、可见告警、不伪报成功</td>
+</tr>
+<tr>
+<td>重启、主机时间跳变</td>
+<td>恢复授权及下一检查，错过 tick 合并</td>
+<td>UTC 到期记录；同进程等待用单调时间策略</td>
+</tr>
+<tr>
+<td>上下文压缩</td>
+<td>从摘要和权威控制状态恢复</td>
+<td>不忘目标、stop、证据及原 Worker</td>
+</tr>
+<tr>
+<td>用户暂停与 retry 同时到期</td>
+<td>持久暂停提交后的新派发必须抑制</td>
+<td>race 重复测试和派发边界回执</td>
+</tr>
+<tr>
+<td>Goal complete 与旧 tick 竞争</td>
+<td>旧版本失效，迟到结果只归档/汇报</td>
+<td>完成后无新的关联自动调用</td>
+</tr>
+<tr>
+<td>取消远端失败</td>
+<td>报 cancelling/unknown，不称已停止</td>
+<td>本地与远端分开的取消证据</td>
+</tr>
+<tr>
+<td>恢复 Agent 失败</td>
+<td>按授权退避/告警，不递归生成 Agent 树</td>
+<td>资源计数、单写入者和原证据保留</td>
+</tr>
+<tr>
+<td>批次资源不足</td>
+<td>排队/退避，恢复 Agent 计入名额</td>
+<td>实际活跃 Luna，不把空闲 SID 当调用</td>
+</tr>
+<tr>
+<td>维护冻结或人工整批停止</td>
+<td>不起替代 Runner 绕过冻结</td>
+<td>原实例身份与整批资源核对</td>
+</tr>
+</tbody>
+</table>
+<p>不新增与项目无关的测试框架或格式化依赖。文档静态检查可检查 Markdown fences、图类型、路径和需求覆盖；没有真实 Mermaid 渲染时明确说明，不把语法粗检说成已渲染成功。</p>
+<h2 id="9-观测部署及回退">9. 观测部署及回退</h2>
+<h3 id="91-用户实际看到什么">9.1 用户实际看到什么</h3>
+<p>Supervisor 默认报告：目标和当前结论、Worker 是否在途、最近事实时间、已经做的动作、未决事项、下一次检查及恢复状态。信息来自 Worker 结果和确定性 Runner 回执；历史事实不能假装实时观察。</p>
+<p>报告示例：</p>
+<blockquote>
+<p>目标尚未完成。Worker 刚确认 2 项待验收，已开始修复其中 1 项；另一项等待外部依赖。最近事实时间为 16:20，下一次自动检查为 16:40。此前一次 429 已保留并沿原会话恢复。当前未发现需要你补充的信息。</p>
+</blockquote>
+<p>这是格式示例，不是本批次当前进度。</p>
+<h3 id="92-验证效果的指标">9.2 验证效果的指标</h3>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>需求到 accepted 的延迟、用户消息待处理时间</td>
+<td>交互是否真的可用，而不是 Worker 完成后才回复</td>
+</tr>
+<tr>
+<td>accepted 委托未完成年龄、未投递结果数量</td>
+<td>找持久投递或执行卡住</td>
+</tr>
+<tr>
+<td>同 SID 重叠调用、同资源重复副作用</td>
+<td>核心正确性；目标应为零</td>
+</tr>
+<tr>
+<td>Trigger 延迟、合并次数、过期事件拒绝</td>
+<td>自动唤醒是否工作、是否堆积</td>
+</tr>
+<tr>
+<td>retry 次数/等待、unknown 持续时间、恢复结果</td>
+<td>失败可解释，避免“模型空转但看似 alive”</td>
+</tr>
+<tr>
+<td>目标已验证子项、阻塞原因、无进展周期</td>
+<td>衡量是否推进，不把 turn completed 当 Goal complete</td>
+</tr>
+<tr>
+<td>完成/停止后新增自动派发次数</td>
+<td>目标应为零；已在途迟到回报另记</td>
+</tr>
+<tr>
+<td>重连未读报告一致性、压缩后状态一致性</td>
+<td>持久运行的用户体验</td>
+</tr>
+<tr>
+<td>实际 tokens/成本与活跃资源</td>
+<td>防止无意义轮询和恢复消耗；不因预算策略偷偷限业务权限</td>
+</tr>
+</tbody>
+</table>
+<p>真实 TaskDeliver 的 release/交接证据由业务 Worker 核对；不以文件存在、Agent final 回复或 Supervisor 自称完成代替验收。</p>
+<h3 id="93-分清四种证据">9.3 分清四种证据</h3>
+<ol>
+<li>设计文档：应当怎样。</li>
+<li>源码及测试：实现了什么、隔离测试通过什么。</li>
+<li>部署回执：哪版代码、工具、模型、SID 和 Trigger 真的启动。</li>
+<li>运行效果：真实自动轮次、业务产物、失败恢复和停止证据。</li>
+</ol>
+<p>回退不是删除失败痕迹。先关闭未来 Trigger，核对在途，必要时取消并确认资源，再退出新实例；保留原 SID、attempt、报告和修改证据，防止旧恢复服务之后自动拉起已回退实例。</p>
+<h2 id="10-验收与待定事项">10. 验收与待定事项</h2>
+<h3 id="101-发布前验收清单">10.1 发布前验收清单</h3>
+<ul>
+<li class="check-item"><span class="check-box" aria-hidden="true">□</span> R1–R4：两个独立持久 SID，Worker 具备完整实际能力，无新增过滤/只读包装层。</li>
+<li class="check-item"><span class="check-box" aria-hidden="true">□</span> R2/R5：用户原话持久化；Worker 在途时 Supervisor 仍能处理新消息。</li>
+<li class="check-item"><span class="check-box" aria-hidden="true">□</span> R3/R6：业务事实由 Worker 提供；结果经 Supervisor 核验并形成持久用户报告。</li>
+<li class="check-item"><span class="check-box" aria-hidden="true">□</span> R7：真实 20 分钟 Trigger 至少连续两轮有效；不是手工参数补齐的替代测试。</li>
+<li class="check-item"><span class="check-box" aria-hidden="true">□</span> R8：Goal 完成后后续巡检/恢复被关闭；迟到事件不重新激活 Goal。</li>
+<li class="check-item"><span class="check-box" aria-hidden="true">□</span> R9/R10：Supervisor 和 Worker 各有失败注入；外部恢复可工作，unknown 不盲目重试。</li>
+<li class="check-item"><span class="check-box" aria-hidden="true">□</span> R10：临时恢复 Agent 可退出，原资源不出现并发写入者或失控恢复树。</li>
+<li class="check-item"><span class="check-box" aria-hidden="true">□</span> R11：终端 detach/reconnect 后原会话、未读结果与当前状态一致。</li>
+<li class="check-item"><span class="check-box" aria-hidden="true">□</span> R12：重启后显式自动授权保留；人工 stop、pause 和维护冻结也保留。</li>
+<li class="check-item"><span class="check-box" aria-hidden="true">□</span> 全部需求映射到测试记录；失败、未知和模拟证据如实标注。</li>
+<li class="check-item"><span class="check-box" aria-hidden="true">□</span> 规范、源码、安装部署和运行报告分别有对应记录；未部署不得写已生效。</li>
+</ul>
+<h3 id="102-建议默认值与仍需决定的事">10.2 建议默认值与仍需决定的事</h3>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>建议</th>
+<th>何时定稿</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>首版 topology</td>
+<td>一个 Supervisor、一个长期 Worker、一个 active Goal</td>
+<td>B 前确认；不先扩多 Worker</td>
+</tr>
+<tr>
+<td>模型</td>
+<td>Supervisor 沿用户偏好使用 Luna high；Worker 单独配置</td>
+<td>实测前核对实际模型与名额，非本文启用</td>
+</tr>
+<tr>
+<td>自动间隔</td>
+<td>显式用户配置；示例 1200 秒</td>
+<td>C；不把旧 600/1800 秒默认当最新需求</td>
+</tr>
+<tr>
+<td>blocked 目标</td>
+<td>已知等待可低频检查；缺用户信息通知并暂停推进</td>
+<td>C；按阻塞类型定义，不一律无限巡检</td>
+</tr>
+<tr>
+<td>瞬时错误退避</td>
+<td>服务端 Retry-After 优先，fallback 可配置</td>
+<td>D；现有批次授权与通用策略分开</td>
+</tr>
+<tr>
+<td>临时恢复 Agent 的自动启动范围</td>
+<td>对已授权 Goal 的明确技术恢复；不自动产生新业务目标</td>
+<td>D；持久记录，用户随时可 stop</td>
+</tr>
+<tr>
+<td>token/成本与无进展策略</td>
+<td>监测并报告；是否暂停须明示，非隐性权限收缩</td>
+<td>灰度前；不搬用外部项目固定轮数</td>
+</tr>
+<tr>
+<td>重启后的自动模式</td>
+<td>用户显式授权持久，stop/complete 优先</td>
+<td>C/E；与 DSH process-local arming 有意不同</td>
+</tr>
+<tr>
+<td>原生终端 attachment</td>
+<td>先做可行性试验，再选 transport</td>
+<td>A 阶段硬门槛</td>
+</tr>
+<tr>
+<td>多客户端同时改目标</td>
+<td>首版不扩，重连到同一实例即可</td>
+<td>后续真实需要时另议</td>
+</tr>
+</tbody>
+</table>
+<h2 id="11-参考与原始记录">11. 参考与原始记录</h2>
+<h3 id="111-已核实机制而非照搬产品">11.1 已核实机制，而非照搬产品</h3>
+<ul>
+<li><a href="https://github.com/openai/codex/blob/main/codex-rs/ext/goal/src/spec.rs">OpenAI Codex Goal 工具规范</a>：显式 create/get/update Goal、生命周期和预算概念。公开源码存在不证明用户当前安装启用这些工具。</li>
+<li><a href="https://github.com/openai/codex/blob/main/codex-rs/ext/goal/templates/goals/continuation.md">OpenAI Codex Goal continuation</a>：沿完整目标和权威当前状态继续；区分进展、真实等待、无进展；完成必须逐项验收。其 idle continuation 不是 20 分钟 cron，固定阻塞轮数不直接成为本设计政策。</li>
+<li><a href="https://github.com/deepseek-ai/deepseek-harness/blob/main/docs/subsystems/subagent.md">DSH subagent</a>：独立可续接子 Session、异步 acceptance、父子消息；其 steering 与当前 Runner queued-only 语义不同，应单独验证。</li>
+<li><a href="https://github.com/deepseek-ai/deepseek-harness/blob/main/packages/goal/goal/README.md">DSH Goal</a>：持久 Goal 与调度分开；文档中的 auto arming 为进程局部、恢复需重新显式开启。本设计为满足用户无人值守需求，选择持久授权 + 启动核对 + 持久 stop，不照搬 arming。</li>
+<li><a href="https://github.com/deepseek-ai/deepseek-harness/tree/main/packages/goal/goal-round-driver">DSH goal round driver</a>：idle rounds、用户工作优先与 revision 检查可借鉴；本地核对副本版本为 <code>0d1f500</code>，不声称这是最新 release。</li>
+</ul>
+<p>用户所指的“DSH 最近 Super Agent 论文/项目”尚未精确识别。这里引用的是已核实的 DSH subagent/goal 工程机制，不把其他 Super Agent 同名论文冒充目标来源。DSH 子 Agent 的能力可配置，不等于 DSH 默认所有子 Agent 无限权限；本系统全能力 Worker 来自用户明确设计。</p>
+<h3 id="112-本次讨论的原始记录">11.2 本次讨论的原始记录</h3>
+<ul>
+<li>用户原始设计描述 <code>user_request.json</code></li>
+<li>双层交互与自动模式讨论 <code>design_discussion.json</code></li>
+<li>Goal 完成停止、失败 Trigger 与终端补充 <code>recovery_terminal_addendum.json</code></li>
+</ul>
+<p>当前规范入口是 <code>../../../../docs/current_pipeline_v3/INDEX.md</code>。本文件放在实验对应 <code>outputs/.../docs/</code>，作为讨论和后续实施输入，不覆盖当前规范。实施确认后应协调更新当前规范的对应章节（包含 011 Supervisor 计划、004/008 的对应 Runner/事件契约及入口说明；实际标题和内容须先核对），再分别记录部署和效果。</p>
+<p><strong>最终判断：</strong> 这个设计工程上可实现，而且核心不需要复杂化。主要难点不是再发明 Agent，而是让双会话的异步投递、目标停止、模型外部恢复、终端重连在失败边界上仍正确。先做交互闭环，再验证持久自动模式，最后接入真实系统；不要靠更多提示词、手工补参或一直有本会话代为检查来掩盖系统缺口。</p></template>
+<article id="results" role="tabpanel" aria-labelledby="tab-results" tabindex="0">
+<h1>011 实验结果：真实证据、失败与未完成边界</h1>
+<p class="review-label">实测 2026-11-11 · 文档整理 2026-11-12 · 下列均为既有回执，本次未启动模型或业务服务。</p>
+<blockquote><p><strong>结论：</strong>持久监管者、独立持久 Worker、原生 fork Goal、加速周期推进与候选自我改进已成为可运行原型；
+不是生产监管 / 全异常自愈系统。测试结束时 live_001 与 protocol_probe_002 的 Host、app-server 均已核身份后停止，原 SID、SQLite、失败与日志保留。</p></blockquote>
+<h2 id="result-matrix">1. 目标、实测与原始证据</h2>
+<table><thead><tr><th>目标</th><th>实际结果</th><th>证据</th><th>限制</th></tr></thead><tbody>
+<tr><td>指令遵循 / G06</td><td><span class="evidence-status">真实通过</span><br>Supervisor 审计仅 supervisor_ops MCP，实际工作委托 Worker。</td><td>重启前审计 <code>../runs/live_001/audit_before_restart.json</code><br>Goal 完成审计 <code>../runs/live_001/audit_goal_complete.json</code></td><td>有限样本，非对抗沙箱证明；Goal 首轮误试 start_goal 被拒绝，原记录保留。</td></tr>
+<tr><td>多 Worker / G07 G16</td><td><span class="evidence-status">真实通过</span><br>两个独立 Sol SID 重叠执行；在途期间主 Supervisor 回答普通问题。</td><td>并行 / 修复 <code>../runs/live_001/parallel_and_repair.json</code><br>首轮 PASS <code>../runs/live_001/acceptance.json</code></td><td>目录串行单测通过；无跨实例原子全局租约，TUI竞态未完整验收。</td></tr>
+<tr><td>监管 / 改进 / G14 G15</td><td><span class="evidence-status">候选闭环通过</span><br>两份合成策略副本各 2/4 → 4/4，追加独立只读复查和范围风险审查，经验落盘。</td><td>基线1 <code>../runs/live_001/worker1_baseline.txt</code> / 基线2 <code>../runs/live_001/worker2_baseline.txt</code><br>复查1 <code>../runs/live_001/worker1_independent_verify.txt</code> / 复查2 <code>../runs/live_001/worker2_independent_verify.txt</code><br>监管历史 <code>../runs/live_001/supervisor_history.json</code></td><td>不是自身代码 / prompt 热部署；evidence 类型契约和未覆盖输入仍保留。</td></tr>
+<tr><td>fork历史 / G08</td><td><span class="evidence-status">真实通过</span><br>Goal 分支 SID 独立，在委托中使用父历史 fork-history-nonce-011。</td><td>首Goal绑定 <code>../runs/live_001/created_goal.json</code><br>收据补测 PASS <code>../runs/live_001/receipt_probe_acceptance.json</code></td><td>原生 fork，不是整段prompt复制；首轮历史状态投影差异保留。</td></tr>
+<tr><td>周期 / 完成即停 / G09</td><td><span class="evidence-status">加速实测通过</span><br>2 次 timer、同 Worker 的 2 次委托；阶段间隔 70.146 秒，完成后 32 秒无新 job。</td><td>双轮 PASS <code>../runs/live_001/timer_probe_acceptance.json</code><br>timer 审计 <code>../runs/live_001/audit_timer_probe.json</code></td><td>周期 15 秒；不是两个独立Worker，也不是两轮真实20分钟。</td></tr>
+<tr><td>终态 / outbox / G10 G13</td><td><span class="evidence-status">补测通过</span><br>原生收据优先、原子落盘；确定性completion和未投递结果形成outbox。</td><td>收据补测 <code>../runs/live_001/receipt_probe_acceptance.json</code><br>15 passed <code>../runs/pytest_002_result.txt</code><br>状态测试 <code>../tests/test_core.py</code></td><td>原 failed job 不改写；未证明所有崩溃窗口正确。</td></tr>
+<tr><td>TUI / 重启 / G05 G11</td><td><span class="evidence-status">基本通过</span><br>真实键盘nonce → get_status → Goal数0；detach、重连和空闲原SID重启。</td><td>键盘证据 <code>../runs/tui_keyboard_001/</code><br>前端补测 <code>../runs/tui_probe_002/</code><br>原SID恢复 <code>../runs/live_001/acceptance.json</code></td><td>非人工视觉验收；无专用未读面板，在途崩溃和派发竞态未完整验收。</td></tr>
+<tr><td>外部恢复 / G12</td><td><span class="evidence-status partial">部分验证</span><br>429原SID退避、unknown阻塞、pause/stop/late有单测；真实接线失败如实报告。</td><td>回归结果 <code>../runs/pytest_002_result.txt</code><br>原错误 <code>../runs/protocol_probe_002/host.log</code><br>完整边界 <code>RESULTS_CN.md</code></td><td>真实429、认证过期、Host自动拉起、临时恢复Agent未完成。</td></tr>
+</tbody></table>
+<h2 id="result-errors">2. 错误保留与修正补测</h2>
+<table><thead><tr><th>原错误 / 风险</th><th>处理</th><th>原始记录 / 边界</th></tr></thead><tbody>
+<tr><td>proxy initialize 超时</td><td>改用已实测 Unix WebSocket 直接握手，不另造代理。</td><td>原失败日志 <code>../runs/protocol_probe/host.log</code>保留。</td></tr>
+<tr><td>thread/turns/list 不支持</td><td>使用 thread/read(includeTurns=true)，正常终态优先原生事件。</td><td>schema 不等于当前安装实现；不反复轮询整段历史。</td></tr>
+<tr><td>Worker MCP invalid transport</td><td>保留合法transport再禁用，修复后重新委托。</td><td>原历史 <code>../runs/protocol_probe_002/thread_read.json</code>保留，Supervisor原先报告未完成。</td></tr>
+<tr><td>Textual缺 overlay.tcss</td><td>补齐原样样式，新前端三次验证通过。</td><td>原PTY失败不覆盖。</td></tr>
+<tr><td>Worker无路径git status读取上层</td><td>Worker披露，Supervisor追加范围审查。</td><td>完整权限和cwd不是目录沙箱。</td></tr>
+<tr><td>历史 interrupted / 原生 completed</td><td>持久化原生终态收据优先，单测和新Goal补测PASS。</td><td>首Goal failed job保留；后续completion推进，不回写原失败。</td></tr>
+<tr><td>Goal再次 start_goal</td><td>单目标规则拒绝；developer prompt明确已创建/授权、不得再创建。</td><td>拒绝和原轨迹保留，不假称从未误调用。</td></tr>
+</tbody></table>
+<h2 id="result-status">3. 验收回执与未完成目标</h2>
+<p>三份 PASS 分别是首轮真实验收、原生收据补测、双轮timer补测。首轮 timer_count=1，不能以首轮 PASS 冒充双轮周期通过；双轮补测单独证明 2 次 timer / 2 次工作。单测 15 passed 不等同于真实故障恢复验收。</p>
+<ul>
+<li><strong>未做：</strong>真实20分钟双轮、真实429、认证过期、断电 / 全崩溃窗口恢复。</li>
+<li><strong>未实现：</strong>外部自动重拉Host、一次性恢复Agent、跨实例全局资源租约、自身候选自动部署、专用未读面板。</li>
+<li><strong>已知限制：</strong>原生TUI与后台turn/start抢占竞态、cwd非权限边界、completion最低证据门槛不是客观业务证明、evidence类型语义未统一。</li>
+<li><strong>下一步：</strong>按图12和 G01–G16 <code>GOALS_CN.md</code> 补验收，先可靠性和授权边界，不增加复杂框架来掩盖缺口。</li>
+</ul>
+<blockquote class="source-notice"><p>不要覆盖 live_001 / protocol_probe_002 / 既有 pytest 目录；新实验使用新实例，核活跃 Luna 总量 ≤ 4。011 与实际 TaskDeliver / Watcher / Monitor 独立，本页更新没有部署业务。</p></blockquote>
+<p>完整历史命令与结果 <code>RESULTS_CN.md</code> · 真实验收脚本 <code>../tests/live_acceptance.py</code> · 双轮补测脚本 <code>../tests/timer_probe.py</code> · 完整图文页面验证记录 <code>html_full_review_20261112/README.md</code></p>
+</article>
+<footer class="footer">最终设计：12 张架构、时序、状态与验收图；实验结果单独页签。<br>依据：DESIGN_CN.md、GOALS_CN.md、RESULTS_CN.md、prototype 源码与 runs 实测回执。Mermaid 10.9.3 本地渲染，无 CDN 依赖；外部参考需联网。</footer></main>
+<dialog id="diagram-modal" aria-labelledby="modal-title"><header><strong id="modal-title">图示</strong><button type="button" id="close-modal">关闭 ×</button></header><div class="modal-canvas" id="modal-canvas"></div></dialog>
+<script src="mermaid.bundle.js"></script><script>
+function namespaceDiagramSvg(svg, prefix) {
+  const identifiers = new Map();
+  const occurrences = new Map();
+  [svg, ...svg.querySelectorAll('[id]')].forEach(element => {
+    if (!element.id) return;
+    const originalId = element.id;
+    const count = (occurrences.get(originalId) || 0) + 1;
+    occurrences.set(originalId, count);
+    const scopedId = prefix + originalId + (count > 1 ? '-' + count : '');
+    if (!identifiers.has(originalId)) identifiers.set(originalId, scopedId);
+    element.id = scopedId;
+  });
+  function rewriteReferences(value) {
+    return value.replace(/url\(\s*(['"]?)#([^)'"\s]+)\1\s*\)/g, (match, quote, identifier) => {
+      return identifiers.has(identifier) ? 'url(#' + identifiers.get(identifier) + ')' : match;
+    });
+  }
+  [svg, ...svg.querySelectorAll('*')].forEach(element => {
+    Array.from(element.attributes).forEach(attribute => {
+      if (attribute.name === 'id') return;
+      let value = rewriteReferences(attribute.value);
+      if ((attribute.name === 'href' || attribute.name === 'xlink:href') && value.startsWith('#')) {
+        value = '#' + (identifiers.get(value.slice(1)) || value.slice(1));
+      }
+      if (attribute.name === 'aria-labelledby' || attribute.name === 'aria-describedby') {
+        value = value.split(/\s+/).map(identifier => identifiers.get(identifier) || identifier).join(' ');
+      }
+      element.setAttribute(attribute.name, value);
+    });
+  });
+  svg.querySelectorAll('style').forEach(style => {
+    let text = rewriteReferences(style.textContent);
+    identifiers.forEach((scopedId, originalId) => {
+      const escapedId = originalId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      text = text.replace(new RegExp('#' + escapedId + '(?=[^A-Za-z0-9_-]|$)', 'g'), '#' + scopedId);
+    });
+    style.textContent = text;
+  });
+}
+document.querySelectorAll('figure[data-current]').forEach(figure => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'zoom';
+  button.dataset.figure = figure.id;
+  button.textContent = '放大图示 ↗';
+  figure.querySelector('figcaption').append(button);
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = '查看 Mermaid 原始图定义';
+  const source = document.createElement('pre');
+  const code = document.createElement('code');
+  code.textContent = figure.querySelector('pre.mermaid').textContent;
+  source.append(code);
+  details.append(summary, source);
+  figure.append(details);
+});
+(async function () {
+  const status = document.getElementById('render-status');
+  const targets = [...document.querySelectorAll('pre.mermaid')];
+  let count = 0;
+  mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:'base',fontFamily:'"Microsoft YaHei", "Noto Sans SC", sans-serif',themeVariables:{primaryColor:'#e9f5f5',primaryTextColor:'#183d4d',primaryBorderColor:'#218391',lineColor:'#547987',secondaryColor:'#f0f4fa',tertiaryColor:'#fff5e9',background:'#fbfdfd'},flowchart:{htmlLabels:false,useMaxWidth:true},sequence:{useMaxWidth:true,wrap:true,actorMargin:35,messageMargin:35},state:{useMaxWidth:true}});
+  for (const [index, target] of targets.entries()) {
+    try {
+      const result = await mermaid.render('plan-svg-' + index, target.textContent);
+      const canvas = target.parentElement;
+      canvas.innerHTML = result.svg;
+      namespaceDiagramSvg(canvas.querySelector('svg'), 'diagram-svg-' + index + '-');
+      count += 1;
+    } catch (error) {
+      const warning = document.createElement('p');
+      warning.className = 'error-note';
+      warning.textContent = '图示渲染失败，原始定义仍可查看：' + error.message;
+      target.before(warning);
+    }
+    status.textContent = '图示 ' + count + ' / ' + targets.length;
+  }
+  document.documentElement.dataset.rendered = String(count);
+  document.documentElement.dataset.renderErrors = String(targets.length - count);
+  status.textContent = count === targets.length ? targets.length + ' 张图已离线渲染' : '部分图示未渲染，请查看原始定义';
+  if (count !== targets.length) status.classList.add('error');
+})();
+const modal = document.getElementById('diagram-modal');
+document.querySelectorAll('.zoom').forEach(button => button.addEventListener('click', () => {
+  const figure = document.getElementById(button.dataset.figure);
+  document.getElementById('modal-title').textContent = figure.querySelector('figcaption span').textContent;
+  const canvas = document.getElementById('modal-canvas');
+  canvas.replaceChildren();
+  const content = figure.querySelector('.diagram-canvas');
+  const clone = content.cloneNode(true);
+  namespaceDiagramSvg(clone.querySelector('svg'), 'modal-');
+  canvas.append(clone);
+  modal.showModal();
+}));
+document.getElementById('close-modal').addEventListener('click', () => modal.close());
+modal.addEventListener('click', event => {if (event.target === modal) modal.close();});
+document.getElementById('print-page').addEventListener('click', () => window.print());
+const reviewTabs = Array.from(document.querySelectorAll('[role="tab"]'));
+const reviewPanels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
+function selectReviewTab(panelId, moveFocus = false) {
+  reviewTabs.forEach(tab => {
+    const selected = tab.getAttribute('aria-controls') === panelId;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    if (selected && moveFocus) tab.focus();
+  });
+  reviewPanels.forEach(panel => { panel.hidden = panel.id !== panelId; });
+}
+function restoreReviewTab() {
+  const anchor = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  const panel = anchor && anchor.closest('[role="tabpanel"]');
+  selectReviewTab(panel ? panel.id : 'design');
+}
+function activateReviewTab(panelId, moveFocus = false) {
+  selectReviewTab(panelId, moveFocus);
+  if (location.hash !== '#' + panelId) history.pushState(null, '', '#' + panelId);
+}
+reviewTabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => activateReviewTab(tab.getAttribute('aria-controls')));
+  tab.addEventListener('keydown', event => {
+    let nextIndex = index;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % reviewTabs.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + reviewTabs.length) % reviewTabs.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = reviewTabs.length - 1;
+    else return;
+    event.preventDefault();
+    activateReviewTab(reviewTabs[nextIndex].getAttribute('aria-controls'), true);
+  });
+});
+document.querySelectorAll('a[href^="#"]').forEach(link => link.addEventListener('click', event => {
+  const anchor = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+  const panel = anchor && anchor.closest('[role="tabpanel"]');
+  if (!panel) return;
+  event.preventDefault();
+  selectReviewTab(panel.id);
+  history.pushState(null, '', link.hash);
+  anchor.scrollIntoView({behavior:'smooth', block:'start'});
+}));
+window.addEventListener('hashchange', restoreReviewTab);
+window.addEventListener('popstate', restoreReviewTab);
+restoreReviewTab();
+const observer = new IntersectionObserver(entries => {
+  const visible = entries.find(entry => entry.isIntersecting);
+  if (!visible) return;
+  document.querySelectorAll('nav a').forEach(link => {
+    const active = link.hash === '#' + visible.target.id;
+    link.classList.toggle('active', active);
+    if (active) link.setAttribute('aria-current','location'); else link.removeAttribute('aria-current');
+  });
+}, {rootMargin:'-5% 0px -75% 0px'});
+document.querySelectorAll('article h2[id]').forEach(heading => observer.observe(heading));
+</script></body></html>

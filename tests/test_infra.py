@@ -22,6 +22,7 @@ from kokoro.infra.trajectory.capture_proxy import (
     CaptureProxyState,
     comparable_units_from_body,
     is_prefix_units,
+    read_chunked,
     redact_headers,
     relay_response_body,
     request_linkage,
@@ -49,6 +50,7 @@ class FakeUpstreamHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Set-Cookie", "session=upstream-secret")
         self.end_headers()
         self.wfile.write(payload)
 
@@ -104,8 +106,13 @@ class InfrastructureTests(unittest.TestCase):
         first_units, _, _ = comparable_units_from_body(first)
         second_units, _, _ = comparable_units_from_body(second)
         self.assertTrue(is_prefix_units(first_units, second_units))
+        different_model = json.dumps({"model": "other", "input": [{"type": "message", "role": "user", "content": "a"}]}).encode()
+        different_model_units, _, _ = comparable_units_from_body(different_model)
+        self.assertFalse(is_prefix_units(first_units, different_model_units))
         self.assertEqual(request_linkage(second)["call_ids"], ["c1"])
         self.assertEqual(request_linkage(second)["thread_id"], "t1")
+        linked = json.dumps({"input": [], "client_metadata": {"x-codex-turn-metadata": json.dumps({"kokoro_session_id": "s1"})}}).encode()
+        self.assertEqual(request_linkage(linked)["kokoro_session_id"], "s1")
         self.assertEqual(redact_headers({"Authorization": "secret", "Content-Type": "x"})["Authorization"], "<REDACTED>")
         source = io.BytesIO(b'data: {"type":"response.completed"}\n\ndata: {"type":"must.not.be.read"}\n\n')
         captured, relayed = io.BytesIO(), io.BytesIO()
@@ -138,7 +145,30 @@ class InfrastructureTests(unittest.TestCase):
             self.assertEqual(len(capture_dirs), 1)
             self.assertEqual(json.loads((capture_dirs[0] / "response_body.json").read_text())["usage"]["output_tokens"], 1)
             self.assertEqual(json.loads((capture_dirs[0] / "request_headers.json").read_text())["Authorization"], "<REDACTED>")
+            self.assertEqual(json.loads((capture_dirs[0] / "response_headers.json").read_text())["Set-Cookie"], "<REDACTED>")
             self.assertEqual(state.budget["requests_forwarded"], 1)
+
+    def test_capture_state_persists_and_only_compares_adjacent_posts(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "captures"
+            config = CaptureProxyConfig("127.0.0.1", 0, "http://127.0.0.1:9", output)
+            state = CaptureProxyState(config)
+            first = json.dumps({"messages": [{"role": "user", "content": "a"}]}).encode()
+            second = json.dumps({"messages": [{"role": "user", "content": "b"}]}).encode()
+            extended = json.dumps({"messages": [{"role": "user", "content": "a"}, {"role": "user", "content": "c"}]}).encode()
+            self.assertEqual(state.plan(output / "one", first)["event"], "new_chain")
+            self.assertEqual(state.plan(output / "two", second)["event"], "new_chain")
+            self.assertEqual(state.plan(output / "three", extended)["event"], "new_chain")
+            restored = CaptureProxyState(config)
+            self.assertEqual(restored.chains, state.chains)
+            restored.next_id()
+            self.assertGreater(restored.counter, state.counter)
+
+    def test_chunked_request_reader_validates_framing(self) -> None:
+        source = io.BytesIO(b"4;foo=bar\r\ntest\r\n3\r\n123\r\n0\r\nX-Test: ok\r\n\r\n")
+        self.assertEqual(read_chunked(source), b"test123")
+        with self.assertRaises(OSError):
+            read_chunked(io.BytesIO(b"4\r\ntest\n0\r\n\r\n"))
 
     def test_codex_additional_tools_remains_untouched(self) -> None:
         tool = {"type": "additional_tools", "role": "developer", "tools": [{"type": "custom", "name": "exec"}]}

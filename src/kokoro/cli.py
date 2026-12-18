@@ -4,13 +4,14 @@ import argparse
 from dataclasses import asdict
 import json
 from pathlib import Path
+import shlex
 import sys
 
 from .replay import replay
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Kokoro proactive-agent harness")
+    parser = argparse.ArgumentParser(description="KoKoRo · web, tui and the proactive-agent harness", epilog="Workspace: kokoro web --help, kokoro tui --help")
     commands = parser.add_subparsers(dest="command", required=True)
 
     replay_parser = commands.add_parser("replay", help="score a labeled intervention JSONL stream")
@@ -59,6 +60,82 @@ def build_parser() -> argparse.ArgumentParser:
     monitor.add_argument("runs_root", type=Path, nargs="?", default=Path("runs/agents"))
     monitor.add_argument("--host", default="127.0.0.1")
     monitor.add_argument("--port", type=int, default=8767)
+
+    session = commands.add_parser("session", help="durable Codex app-server sessions")
+    session.add_argument("--store", type=Path, default=Path("runs/kokoro/session.sqlite"))
+    session.add_argument("--app-server-command", default="codex app-server --stdio")
+    session_commands = session.add_subparsers(dest="session_command", required=True)
+    create = session_commands.add_parser("create")
+    create.add_argument("--workspace", type=Path, default=Path.cwd())
+    create.add_argument("--model")
+    create.add_argument("--session-id")
+    create.add_argument("--request-id")
+    create.add_argument("--capture-id")
+    create.add_argument("--ephemeral", action="store_true")
+    send = session_commands.add_parser("send")
+    send.add_argument("session_id")
+    send.add_argument("--prompt")
+    send.add_argument("--prompt-file", type=Path)
+    send.add_argument("--request-id")
+    send.add_argument("--wait", action="store_true")
+    send.add_argument("--timeout-sec", type=float)
+    send.add_argument("--model")
+    send.add_argument("--effort")
+    read = session_commands.add_parser("read")
+    read.add_argument("session_id")
+    read.add_argument("--include-turns", action="store_true")
+    read.add_argument("--resume", action="store_true")
+    resume = session_commands.add_parser("resume")
+    resume.add_argument("session_id")
+    resume.add_argument("--request-id")
+    pause = session_commands.add_parser("pause")
+    pause.add_argument("session_id")
+    pause.add_argument("--request-id")
+    stop = session_commands.add_parser("stop")
+    stop.add_argument("session_id")
+    stop.add_argument("--request-id")
+    status = session_commands.add_parser("status")
+    status.add_argument("session_id")
+    list_sessions = session_commands.add_parser("list")
+    list_sessions.add_argument("--status")
+    bind_capture = session_commands.add_parser("bind-capture")
+    bind_capture.add_argument("session_id")
+    bind_capture.add_argument("capture_id")
+    bind_capture.add_argument("--request-id")
+    web = session_commands.add_parser("web", help="serve the HTML control UI")
+    web.add_argument("--host", default="127.0.0.1")
+    web.add_argument("--port", type=int, default=8770)
+
+    goal = commands.add_parser("goal", help="persistent Supervisor Goal and Worker jobs")
+    goal.add_argument("--store", type=Path, default=Path("runs/kokoro/session.sqlite"))
+    goal.add_argument("--app-server-command", default="codex app-server --stdio")
+    goal_commands = goal.add_subparsers(dest="goal_command", required=True)
+    goal_create = goal_commands.add_parser("create")
+    goal_create.add_argument("supervisor_session_id")
+    goal_create.add_argument("objective")
+    goal_create.add_argument("--done-when", required=True)
+    goal_create.add_argument("--request-id")
+    goal_create.add_argument("--interval-seconds", type=int, default=1200)
+    goal_dispatch = goal_commands.add_parser("dispatch")
+    goal_dispatch.add_argument("goal_id")
+    goal_dispatch.add_argument("worker_session_id")
+    goal_dispatch.add_argument("--objective")
+    goal_dispatch.add_argument("--request-id")
+    goal_status = goal_commands.add_parser("status")
+    goal_status.add_argument("goal_id")
+    goal_complete = goal_commands.add_parser("complete")
+    goal_complete.add_argument("goal_id")
+    goal_complete.add_argument("--request-id")
+    goal_pause = goal_commands.add_parser("pause")
+    goal_pause.add_argument("goal_id")
+    goal_pause.add_argument("--request-id")
+    goal_stop = goal_commands.add_parser("stop")
+    goal_stop.add_argument("goal_id")
+    goal_stop.add_argument("--request-id")
+    goal_deliver = goal_commands.add_parser("deliver")
+    goal_deliver.add_argument("job_id")
+    goal_deliver.add_argument("--request-id")
+    goal_deliver.add_argument("--wait", action="store_true")
     return parser
 
 
@@ -84,7 +161,106 @@ def _replay(args: argparse.Namespace) -> int:
     return 0
 
 
+def _session_prompt(args: argparse.Namespace) -> str:
+    if args.prompt_file:
+        return args.prompt_file.read_text(encoding="utf-8")
+    if args.prompt is not None:
+        return args.prompt
+    if not sys.stdin.isatty():
+        return sys.stdin.read()
+    raise SystemExit("provide --prompt, --prompt-file, or stdin")
+
+
+def _session_controller(args: argparse.Namespace):
+    from .infra.app_server import AppServerClient, AppServerConfig
+    from .infra.session_store import SessionStore
+    from .infra.sessions import SessionController
+
+    store = SessionStore(args.store)
+    command = tuple(shlex.split(args.app_server_command))
+    client = AppServerClient(AppServerConfig(command=command), store=store)
+    return store, client, SessionController(store, client)
+
+
+def _session(args: argparse.Namespace) -> int:
+    store, client, controller = _session_controller(args)
+    try:
+        if args.session_command == "web":
+            from .infra.control_ui import serve_control
+            serve_control(store, controller, host=args.host, port=args.port)
+            return 0
+        if args.session_command == "create":
+            result = controller.create(workspace=args.workspace, model=args.model, session_id=args.session_id, request_id=args.request_id, capture_id=args.capture_id, ephemeral=args.ephemeral)
+        elif args.session_command == "send":
+            options = {key: value for key, value in {"model": args.model, "effort": args.effort}.items() if value is not None}
+            result = controller.send(args.session_id, _session_prompt(args), request_id=args.request_id, wait=args.wait, timeout_sec=args.timeout_sec, **options)
+        elif args.session_command == "read":
+            result = controller.read(args.session_id, include_turns=args.include_turns, resume=args.resume)
+        elif args.session_command == "resume":
+            result = controller.resume(args.session_id, request_id=args.request_id)
+        elif args.session_command == "pause":
+            result = controller.pause(args.session_id, request_id=args.request_id)
+        elif args.session_command == "stop":
+            result = controller.stop(args.session_id, request_id=args.request_id)
+        elif args.session_command == "status":
+            result = controller.status(args.session_id)
+        elif args.session_command == "list":
+            result = controller.list(status=args.status)
+        elif args.session_command == "bind-capture":
+            result = controller.bind_capture(args.session_id, args.capture_id, request_id=args.request_id)
+        else:
+            return 2
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+        return 0
+    finally:
+        if client.connected:
+            client.disconnect(mark_disconnected=False)
+        store.close()
+
+
+def _goal(args: argparse.Namespace) -> int:
+    from .infra.supervisor import SupervisorHost
+
+    store, client, controller = _session_controller(args)
+    host = SupervisorHost(store, controller)
+    try:
+        if args.goal_command == "create":
+            result = host.create_goal(args.supervisor_session_id, args.objective, args.done_when, request_id=args.request_id, interval_seconds=args.interval_seconds)
+        elif args.goal_command == "dispatch":
+            result = host.dispatch_job(args.goal_id, args.worker_session_id, args.objective, request_id=args.request_id)
+        elif args.goal_command == "status":
+            result = host.status(args.goal_id)
+        elif args.goal_command == "complete":
+            result = host.complete_goal(args.goal_id, request_id=args.request_id)
+        elif args.goal_command == "pause":
+            result = host.pause_goal(args.goal_id, request_id=args.request_id)
+        elif args.goal_command == "stop":
+            result = host.stop_goal(args.goal_id, request_id=args.request_id)
+        elif args.goal_command == "deliver":
+            result = host.deliver_job(args.job_id, wait=args.wait, request_id=args.request_id)
+        else:
+            return 2
+        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+        return 0
+    finally:
+        if client.connected:
+            client.disconnect(mark_disconnected=False)
+        store.close()
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv:
+        argv = ["web", "open"]
+    if argv in (["-V"], ["--version"]):
+        from .runtime import WEB_VERSION
+        print(f"KoKoRo {WEB_VERSION}")
+        return 0
+    if argv[0] in ("web", "tui", "--tui"):
+        from .web.launcher import main as web
+
+        web(argv[1:] if argv[0] == "web" else ["tui", *argv[1:]])
+        return 0
     args = build_parser().parse_args(argv)
     if args.command == "replay":
         return _replay(args)
@@ -113,6 +289,10 @@ def main(argv: list[str] | None = None) -> int:
         from .infra.monitor import serve
         serve(args.runs_root, host=args.host, port=args.port)
         return 0
+    if args.command == "session":
+        return _session(args)
+    if args.command == "goal":
+        return _goal(args)
     return 2
 
 

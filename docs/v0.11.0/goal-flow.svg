@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="654" viewBox="0 0 960 654" role="img" aria-labelledby="title desc" font-family="Inter, -apple-system, BlinkMacSystemFont, Helvetica, Arial, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+  <title id="title">一次 Goal 派工与回信</title>
+  <desc id="desc">发布助手向测试核对派工。队列调度任务，Worker 返回结果，Runner 将回信送给发布助手。发布助手检查证据并登记成果。</desc>
+  <rect x="0" y="0" width="960" height="654" rx="20" fill="#f5f6fd" stroke="none" stroke-width="1.5"/>
+  <text x="30" y="44" font-size="25" font-weight="700" text-anchor="start" fill="#17233b">03   /   从委托到验收</text>
+  <text x="930" y="43" font-size="18" font-weight="500" text-anchor="end" fill="#455575">示例 · 发布前检查的第二项成果</text>
+  <rect x="30" y="70" width="258" height="54" rx="10" fill="#a73467" stroke="none" stroke-width="1.5"/>
+  <text x="159" y="105" font-size="23" font-weight="700" text-anchor="middle" fill="#ffffff">发布助手</text>
+  <path d="M159 126V589" fill="none" stroke="#adb6d0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+  <rect x="351" y="70" width="258" height="54" rx="10" fill="#6043b7" stroke="none" stroke-width="1.5"/>
+  <text x="480" y="105" font-size="23" font-weight="700" text-anchor="middle" fill="#ffffff">Space · Runner</text>
+  <path d="M480 126V589" fill="none" stroke="#adb6d0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+  <rect x="672" y="70" width="258" height="54" rx="10" fill="#106c60" stroke="none" stroke-width="1.5"/>
+  <text x="801" y="105" font-size="23" font-weight="700" text-anchor="middle" fill="#ffffff">测试核对</text>
+  <path d="M801 126V589" fill="none" stroke="#adb6d0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 7"/>
+  <path d="M159 182H480" fill="none" stroke="#a73467" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M471 177l9 5 -9 5" fill="none" stroke="#a73467" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="319.5" y="170" font-size="19" font-weight="600" text-anchor="middle" fill="#a73467">派工 · 要求回传结果</text>
+  <path d="M480 231H159" fill="none" stroke="#6043b7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 5"/>
+  <path d="M168 226l-9 5 --9 5" fill="none" stroke="#6043b7" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="319.5" y="219" font-size="19" font-weight="600" text-anchor="middle" fill="#6043b7">已入队 · 返回委托 ID</text>
+  <path d="M480 283H801" fill="none" stroke="#6043b7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M792 278l9 5 -9 5" fill="none" stroke="#6043b7" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="640.5" y="271" font-size="19" font-weight="600" text-anchor="middle" fill="#6043b7">有空位，启动 Worker 轮次</text>
+  <rect x="55" y="256" width="208" height="50" rx="12" fill="#fee9f1" stroke="none" stroke-width="1.5"/>
+  <text x="159" y="288" font-size="18" font-weight="600" text-anchor="middle" fill="#a73467">本轮结束，等回信</text>
+  <path d="M801 344H480" fill="none" stroke="#106c60" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 5"/>
+  <path d="M489 339l-9 5 --9 5" fill="none" stroke="#106c60" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="640.5" y="332" font-size="19" font-weight="600" text-anchor="middle" fill="#106c60">完成 · 返回最终答复</text>
+  <rect x="341" y="361" width="278" height="45" rx="12" fill="#e9e5ff" stroke="none" stroke-width="1.5"/>
+  <text x="480" y="390" font-size="18" font-weight="600" text-anchor="middle" fill="#6043b7">回信入队，关联原委托</text>
+  <path d="M480 455H159" fill="none" stroke="#6043b7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M168 450l-9 5 --9 5" fill="none" stroke="#6043b7" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="319.5" y="443" font-size="19" font-weight="600" text-anchor="middle" fill="#6043b7">投递回信，开启新一轮</text>
+  <path d="M159 511H480" fill="none" stroke="#a73467" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M471 506l9 5 -9 5" fill="none" stroke="#a73467" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="319.5" y="499" font-size="19" font-weight="600" text-anchor="middle" fill="#a73467">采纳 · 成果名与证据</text>
+  <rect x="616" y="437" width="296" height="86" rx="12" fill="#fff1d9" stroke="#e7c27b" stroke-width="1.5"/>
+  <text x="764" y="470" font-size="19" font-weight="700" text-anchor="middle" fill="#85541d">如果缺少文件位置</text>
+  <text x="764" y="500" font-size="18" font-weight="500" text-anchor="middle" fill="#85541d">要求补证据，进度保持 1/2</text>
+  <path d="M480 565H159" fill="none" stroke="#6043b7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 5"/>
+  <path d="M168 560l-9 5 --9 5" fill="none" stroke="#6043b7" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="319.5" y="553" font-size="19" font-weight="600" text-anchor="middle" fill="#6043b7">校验归属、去重并保存</text>
+  <rect x="30" y="588" width="900" height="48" rx="12" fill="#d8f3e9" stroke="none" stroke-width="1.5"/>
+  <text x="480" y="619" font-size="20" font-weight="700" text-anchor="middle" fill="#106c60">Goal 已达成  2/2   ·   停止新派工，已派出的任务仍可继续</text>
+</svg>

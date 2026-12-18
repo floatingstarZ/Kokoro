@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>KoKoRo · Web 0.3.0 架构与时序</title>
+<style>
+:root{--ink:#172836;--muted:#506679;--line:#d8e1e7;--teal:#007768;--blue:#3857ab;--amber:#985513;--paper:#f7f9fa;font:16px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--paper)}
+*{box-sizing:border-box}body{margin:0}a{color:var(--blue);text-underline-offset:4px}a:hover{color:var(--teal)}header{position:sticky;top:0;background:#fffefef5;border-bottom:1px solid var(--line);z-index:2}nav,main{width:min(1060px,93vw);margin:auto}nav{display:flex;align-items:center;height:58px;gap:24px;overflow:auto;white-space:nowrap;font-size:14px}nav strong{margin-right:auto;color:var(--teal);font-size:19px}nav a{text-decoration:none;color:var(--muted)}nav a:hover{text-decoration:underline}
+section,article{scroll-margin-top:72px}section{margin:50px 0}h1,h2,h3{margin:0 0 10px;line-height:1.4;letter-spacing:-.03em}h1{font-size:clamp(30px,4vw,47px)}h2{font-size:27px}h3{font-size:19px}p{margin:8px 0 18px;max-width:88ch}b{font-weight:650}small,figcaption{font-size:14px;color:var(--muted)}code,pre,.index{font: .91em/1.6 ui-monospace,"SFMono-Regular",monospace}code{background:#e8edf2;color:#203b58;border-radius:5px;padding:2px 5px;overflow-wrap:anywhere}pre{background:#152838;color:#e5f5f4;padding:18px;border-radius:12px;overflow:auto}
+.index{font-weight:700;color:var(--teal);letter-spacing:.1em;font-size:13px;margin-bottom:10px}.lead{font-size:18px;color:var(--muted);max-width:800px}
+figure,.panel{margin:17px 0;border:1px solid var(--line);border-radius:18px;background:white;padding:18px;box-shadow:0 4px 12px #17344803}
+.canvas{overflow:auto;overscroll-behavior-x:contain}svg{display:block;width:100%;min-width:800px}svg text{font-size:14px;fill:var(--ink);text-anchor:middle}svg .sub{font-size:13px;fill:var(--muted)}svg .title{font-size:16px;font-weight:650}figcaption{padding:13px 4px 0;border-top:1px solid #e8eef2;margin-top:12px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.grid p{margin:6px 0 0;color:var(--muted);font-size:15px}.grid>div{border-left:3px solid #b9d9d4;padding-left:16px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:20px 0}button{font:inherit;border:1px solid var(--line);border-radius:9px;background:white;color:var(--muted);font-size:15px;cursor:pointer;padding:7px 14px}button:hover{border-color:var(--teal)}button[aria-pressed=true]{color:white;background:var(--teal);border-color:var(--teal)}:focus-visible{outline:3px solid #4993d4;outline-offset:2px}
+article{padding:6px 0}article p{font-size:15px;color:var(--muted)}.note{border-left:3px solid #c07d37;background:#fff6e8;color:#754a14;padding:12px 16px;margin:15px 0;font-size:15px}table{border-collapse:collapse;width:100%;font-size:15px}td,th{padding:11px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}th{background:#edf3f5}th:first-child,td:first-child{white-space:nowrap}.scroll{overflow:auto}footer{padding:20px 0 50px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}ul{padding-left:1.4em}li{margin:7px 0}
+@media(max-width:760px){nav{gap:17px}.grid{grid-template-columns:1fr}section{margin:32px 0}figure,.panel{padding:10px}h2{font-size:23px}.lead{font-size:16px}td,th{padding:9px 6px}button{padding:6px 10px}figcaption:before{content:"左右滑动查看全图 · "}}
+@media print{header,.tabs{display:none}body{background:white;font-size:12px}main{width:100%}section{margin:25px 0}article[hidden]{display:block!important}figure,article,.grid,tr,pre{break-inside:avoid}svg{min-width:0}pre{white-space:pre-wrap}h2,h3{break-after:avoid}.canvas{overflow:visible}*{print-color-adjust:exact}}
+.steps,.smallStates{display:none}
+@media screen and (max-width:760px){
+#diagrams svg,#progress svg{display:none}
+#diagrams figcaption:before{content:""}
+.steps{display:block;list-style:none;margin:0;padding:0}
+.steps li{padding:8px 6px;border-bottom:1px solid var(--line);font-size:14px}
+.steps b{display:block;color:var(--teal);font-size:13px}
+.steps li.context{background:#fff6e8;color:#754a14}
+.smallStates{display:grid;gap:4px;text-align:center;margin:3px 0 14px;color:var(--teal);font-size:14px}
+.smallStates b{display:block;background:#ebf6f5;border-radius:6px;padding:5px}
+.smallStates b+ b:before{content:"↓ ";font-weight:400}
+}
+</style>
+</head>
+<body>
+<header><nav aria-label="图解目录"><strong>KoKoRo</strong><a href="#system">框架</a><a href="#flows">时序</a><a href="#delivery">消息状态</a><a href="#storage">文件与恢复</a><a href="#tests">验证</a><a href="README.md">使用手册 ↗</a></nav></header>
+<main>
+<section id="system">
+<div class="index">01 / WEB · 0.3.0 实验版</div>
+<h1>从一条消息看懂 KoKoRo</h1>
+<p class="lead">一个工作目录对应一个 Space。浏览器显示原生 CLI，后台服务保管队列和规则。每个 Agent 有自己的 thread，通过共享脚本异步协作。</p>
+<figure><div class="canvas">
+<svg viewBox="0 0 960 438" role="img" aria-label="架构图。浏览器终端经伪终端连接 Codex CLI，侧栏和共享脚本访问 Space 服务，两个客户端共用 App Server。">
+<defs>
+<marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8Z" fill="#648195"/></marker>
+<g id="box"><rect x="-111" y="-34" width="222" height="68" rx="12" stroke="currentColor" stroke-opacity=".48"/></g>
+</defs>
+<g font-weight="650"><text x="135" y="28">交互入口</text><text x="480" y="28">本机进程</text><text x="825" y="28">执行与存储</text></g>
+<g stroke="#648195" fill="none" stroke-width="1.6" marker-end="url(#arr)">
+<path d="M246 90H368" marker-start="url(#arr)"/><path d="M592 90H713" marker-start="url(#arr)"/>
+<path d="M246 220H368" marker-start="url(#arr)"/><path d="M246 350H302V244H368" marker-start="url(#arr)"/>
+<path d="M592 197H648V112H713" marker-start="url(#arr)"/>
+<path d="M480 255V315" marker-start="url(#arr)"/>
+<path d="M592 241H648V350H712"/><path d="M825 125V185"/>
+</g>
+<g fill="#eff3ff" style="color:#647ccd">
+<use href="#box" x="135" y="90"/><use href="#box" x="135" y="220"/><use href="#box" x="135" y="350"/>
+</g>
+<g fill="#e6f6f1" style="color:#319887"><use href="#box" x="480" y="90"/><use href="#box" x="480" y="220"/><use href="#box" x="480" y="350"/></g>
+<g fill="#f4f6f9" style="color:#7994a7"><use href="#box" x="825" y="90"/><use href="#box" x="825" y="220"/><use href="#box" x="825" y="350"/></g>
+<g class="boxes">
+<text class="title" x="135" y="87">浏览器终端</text><text class="sub" x="135" y="109">xterm.js · 原始字节</text>
+<text class="title" x="135" y="217">侧栏与记录</text><text class="sub" x="135" y="239">会话 · 状态 · 规则</text>
+<text class="title" x="135" y="347">Agent 的共享 Skill</text><text class="sub" x="135" y="369">peers.py · 当前 thread</text>
+<text class="title" x="480" y="87">PTY 与原生 Codex CLI</text><text class="sub" x="480" y="109">按需启动 · 重连复用</text>
+<text class="title" x="480" y="217">Space 后台服务</text><text class="sub" x="480" y="239">投递 · 事件 · Trigger</text>
+<text class="title" x="480" y="347">共享目录</text><text class="sub" x="480" y="369">agents / events / triggers</text>
+<text class="title" x="825" y="87">Codex App Server</text><text class="sub" x="825" y="109">每个 Space 按需共用一个</text>
+<text class="title" x="825" y="217">原生 thread 与模型</text><text class="sub" x="825" y="239">直连或可选 Capture</text>
+<text class="title" x="825" y="347">本机 SQLite</text><text class="sub" x="825" y="369">身份 · 队列 · 进度 · 重试键</text>
+</g>
+<g><text x="307" y="79">WebSocket</text><text x="654" y="79">Unix socket</text><text x="308" y="210">/api</text><text x="273" y="336">/peer</text><text x="647" y="157" style="paint-order:stroke;stroke:white;stroke-width:6px">RPC · 事件</text><text x="532" y="291">读写文件</text><text x="670" y="289">事务</text></g>
+<text class="sub" x="480" y="419">箭头表示调用或数据流向。浏览器断开后，Space 仍可向 App Server 投递消息。</text>
+</svg>
+</div><figcaption>图 1　Web 终端与队列共用原生 thread。原生按键直接进入 CLI，KoKoRo 根据 App Server 事件更新状态，不解析终端画面。</figcaption></figure>
+<div class="grid"><div><b>名字给人用</b><p>按当前名称发现同伴。名称可以修改，也能被新的 Agent 使用。</p></div><div><b>SID 绑定身份</b><p>工作区内的持久标识。改名保持 SID，重试时用它区分同名的新旧 Agent。</p></div><div><b>Thread 保存对话</b><p>首次接入或投递时创建。每条实际执行的消息再对应一个独立的 turn ID。</p></div></div>
+</section>
+<section id="flows">
+<div class="index">02 / SEQUENCE</div><h2>五条关键时序</h2>
+<p>选择一个场景查看调用顺序。实线表示动作，虚线表示返回或事件，横条表示该阶段的约束。打印时会展开全部时序。</p>
+<div class="tabs" id="switch" aria-label="时序图选择"></div>
+<div id="diagrams"></div>
+</section>
+<section id="delivery">
+<div class="index">03 / DELIVERY</div><h2>如何判断一条消息走到了哪一步</h2>
+<p>下面以 dev 请 qa 做审查为例。M1 和 M2 是两条消息的示意 ID。选择不同处理结果，查看同一条消息的状态和下一步。</p>
+<div class="panel">
+<div class="tabs" id="outcomes" aria-label="消息结果"></div>
+<div id="progress" class="canvas"></div><div id="advice" aria-live="polite"></div>
+</div>
+<div class="scroll"><table>
+<thead><tr><th>操作</th><th>实际效果</th><th>容易误解的边界</th></tr></thead>
+<tbody>
+<tr><td><code>send</code></td><td>按当前名称排队，返回消息 ID 和状态。</td><td>目标忙碌时等待。关闭的会话拒绝新投递。</td></tr>
+<tr><td><code>send --return-result</code></td><td>runner 将成功任务的最终答复回传一次。</td><td>已手动回信、失败、中断或没有最终正文时跳过。要预留一次转发额度。</td></tr>
+<tr><td><code>reply</code></td><td>沿本轮直接来信回给发件人，保存 <code>reply_to</code>。</td><td>适用于收到直接消息的当前轮。用户输入、定时和规则触发的轮次均不可用。</td></tr>
+<tr><td><code>status ID</code></td><td>返回目标、状态、结果和直接回复 ID 列表。</td><td>原任务和回信分别执行。完成时可能没有回信，回信也可能先入队。</td></tr>
+<tr><td><code>--key</code></td><td>同一发送方 SID 在本 Space 重试同一操作，返回原 ID。</td><td>目标 SID、正文、操作、原消息或定时参数变化会报冲突。省略键时两次发送各自入队。</td></tr>
+</tbody></table></div>
+<pre aria-label="共享 Skill 用法"># 在 dev 的当前轮中，使用 Skill 目录里的脚本
+python3 scripts/peers.py send qa '检查测试结果并用 reply 回信' --key review-731
+
+# 在 qa 收到任务的那一轮
+python3 scripts/peers.py reply '检查完成，见 workspace/review.md' --key result-731
+
+# 在 dev 后续轮次，替换为 send 实际返回的 id
+python3 scripts/peers.py status MESSAGE_ID</pre>
+<div class="note">如果发送方一直等待，回信可能排在它自己尚未结束的轮次后面。发出请求后结束当前轮，让回信正常进入队列。普通直接消息最多连续转发三次，含 reply。对方的消息不能代替用户授权。</div>
+</section>
+<h3>从投递到结果</h3>
+<p>在共享空间的「协作」查看最近 20 条消息。选择「触发器」可建立定时消息、监听共享 workspace 下一个文件的下一次变化，或在用户任务完成、失败和会话异常退出时通知同伴。异常退出还可选择恢复原终端。规则卡片分别显示投递进度和最近一次执行状态。</p>
+<section id="storage">
+<div class="index">04 / FILES</div><h2>带走一个 Agent 时，复制什么</h2>
+<div class="scroll"><table><thead><tr><th>位置</th><th>用途</th><th>复制 Agent 时</th></tr></thead><tbody>
+<tr><td><code>manifest.json</code></td><td>名称、SID、thread ID、原文件名、来源。</td><td>保留</td></tr>
+<tr><td><code>rollout-*.jsonl</code></td><td>原生对话。与本机 Codex 索引用硬链接指向同一文件。</td><td>保留原名，按普通文件复制</td></tr>
+<tr><td><code>conversation.jsonl</code></td><td>按 turn 提取的输入和最终回复，默认先读最近 5 条。</td><td>可从原生记录再生成</td></tr>
+<tr><td><code>state.json</code></td><td>最近活动、运行状态、用量、队列和定时器计数。</td><td>在目标机重新计算</td></tr>
+<tr><td><code>capture/</code></td><td>显式开启采集后，按请求 ID 关联差分请求、响应和索引。</td><td>随目录复制，注意敏感正文</td></tr>
+<tr><td>Space 公共目录</td><td>事件流水、规则 YAML、公共成果。</td><td>独立于单个 Agent</td></tr>
+<tr><td>本机私有目录</td><td>SQLite 队列、重试键、回信关联、定时进度、Codex Home。</td><td>留在原机，目标机单独登录</td></tr>
+</tbody></table></div>
+<p>等待当前轮完成并停止写入。用 <code>kokoro web path</code> 分别定位源和目标 Space，将整个 <code>agents/&lt;名称&gt;/</code> 复制到已停止的目标服务目录，再启动 <code>kokoro web</code>。检查 SID、thread 和最近对话后再工作。</p>
+<div class="note">Web Agent 默认 Full Access。工作目录划分了路由范围，目录内的会话互相透明。只在可信环境中使用。采集正文、命令输出和历史都可能包含敏感内容。</div>
+</section>
+<section id="tests">
+<div class="index">05 / VERIFICATION</div><h2>验证与代码入口</h2>
+<p>2026-12-17 · macOS · Codex 0.178.0 · Python 3.13。实测使用真实模型完成文件交接、库存回传与 5 次定时报告。下面的自动回归连接本地模拟模型。双向回信用例由模拟模型指示两个 Codex thread 运行脚本。并发用例在真实轮次中并行启动脚本。测试覆盖协议路径和执行结果，不能据此判断真实模型是否会主动选择正确命令。</p>
+<div class="grid">
+<div><b>14 项 Agent 间协作</b><p>直接回信、改名、相同请求重试、并发收件、故障和取消。<a href="../../exps/002_agent_network/peer_checks.log">运行记录</a></p></div>
+<div><b>5 轮并发复测</b><p>每轮 12 次同键请求只新增 1 条消息。两个 Agent 的 10 条独立消息按入队顺序开始。<a href="../../exps/002_agent_network/peer_stress.log">复测记录</a></p></div>
+<div><b>22 项 Web 回归</b><p>包括原生 CLI、迁移、采集、触发器和 10 秒间隔的 5 次投递。<a href="../../exps/002_agent_network/web_checks.log">运行记录</a></p></div>
+</div>
+<h3 style="margin-top:28px">顺着执行路径阅读源码</h3>
+<ul>
+<li><a href="../../exps/002_agent_network/web.py">web.py</a> 启动与本机 HTTP 接口，<a href="../../src/kokoro/codex/native_pty.py">native_pty.py</a> 连接原生终端。</li>
+<li><a href="../../shared/skills/kokoro-space/SKILL.md">Skill</a> 与 <a href="../../shared/skills/kokoro-space/scripts/peers.py">peers.py</a> 定义命令，<a href="../../src/kokoro/core/space.py">space.py</a> 处理身份、排队、重试和 App Server 事件。</li>
+<li><a href="../../src/kokoro/core/triggers.py">triggers.py</a> 处理规则，<a href="../../src/kokoro/core/archive.py">archive.py</a> 建立共享视图，<a href="../../src/kokoro/codex/capture.py">capture.py</a> 按需记录模型请求。</li>
+</ul>
+<h3>为什么选择回信、查询和重试键</h3>
+<p><a href="https://a2a-protocol.org/latest/specification/#331-idempotency">A2A 协议</a>给出了按消息标识检测重试、关联任务和查询进度的做法。KoKoRo 用现有消息记录承载关联与查询。<a href="https://spec.matrix.org/latest/client-server-api/#transaction-identifiers">Matrix</a> 将重试标识限制在具体发送端的范围。KoKoRo 将范围设为本 Space 的发送方 SID，并借鉴 <a href="https://docs.stripe.com/api/idempotent_requests">Stripe</a> 的参数校验，避免不同请求共用一个键。这里是本机协作接口，没有实现跨服务 A2A 协议。</p>
+</section>
+<footer>KoKoRo · Web 0.3.0 实验版　/　<a href="README.md">使用说明</a>　/　<a href="../../exps/002_agent_network/README.md">测试方法</a>　/　<a href="#system">回到顶部 ↑</a></footer>
+</main>
+<script>
+const flows=[
+["双向协作","从 dev 发任务，到 qa 回信",["dev · Skill","Space /peer","SQLite","qa · Codex"],[
+[0,1,"send qa · 带重试键"],[1,2,"校验调用者和目标 SID"],[2,1,"保存 M1 · queued",1],[1,0,"返回 M1",1],
+"qa 忙碌时留在队列。空闲时 Space 经 App Server 启动 qa 的轮次。",
+[1,3,"turn/start · 附带 dev 来源"],[3,1,"reply · 使用当前来信"],[1,2,"M2 关联 M1"],[1,3,"返回 M2",1],[3,1,"turn/completed",1],
+"dev 的原轮次结束后才能从它的队列投递 M2。qa 的完成事件与回信投递可交错。",
+[1,0,"回信成为新一轮输入"],[0,1,"status M1"],[1,0,"返回状态及 M2 的 ID",1]
+],"按名字明确指定目标时用 send。回复当前任务时用 reply，发件人改名后仍能沿原消息回到原会话。"],
+["启动与接入","从启动后台服务，到看见原生 CLI",["浏览器 / 用户","Web 与 Space","原生 CLI","App Server"],[
+[0,1,"kokoro web"],"服务按工作目录加锁，扫描 agents/，加载规则并恢复本地队列。已有服务则复用。",
+[1,0,"返回本机地址",1],[0,1,"选择 Agent · 携带 SID"],[1,3,"按需连接并注册共享 Skill"],[1,3,"thread/start 或 thread/resume"],[3,1,"返回 thread ID",1],[1,2,"创建或复用 PTY"],[2,3,"连接同一个 thread"],[2,1,"原始终端字节",1],[1,0,"WebSocket 显示",1],
+"关闭网页只断开查看。关闭会话会退出对应 CLI，停止服务则结束该 Space 的后台进程。"
+],"原生输入不经过消息队列。Space 收到原生轮次开始事件时，将该轮登记为运行中。多个浏览器连接同一终端时，最后接入的页面取得输入权。"],
+["定时与事件","一次定时消息如何到达目标",["用户 / Skill","Triggers","队列","目标 Agent"],[
+[0,1,"每 10 秒 · 共 5 次"],[1,2,"保存规则和剩余次数"],[1,0,"返回 timer_id",1],
+"规则定义同步到 YAML。SQLite 保管剩余次数，status.json 展示进度。",
+[1,2,"到期后检查待发项"],[2,1,"该规则没有待发消息",1],[1,2,"入队并扣减次数"],[2,3,"目标空闲后投递"],[3,2,"记录本轮完成",1],
+"取消时清零剩余次数并撤回该定时器的排队项。已经开始的任务需要单独中断。"
+],"同一规则最多保留一条待发消息，错过的周期合并。事件规则只对用户直接发起的完成或失败轮次继续派单，防止两条规则反复回调。"],
+["异常恢复","进程断连后为什么要核对",["用户","Space","SQLite","App Server"],[
+[1,2,"记录 sending"],[1,3,"turn/start"],[3,1,"返回 turn ID",1],[1,2,"记录 running"],
+"App Server 断连。目标可能已经写过文件，服务无法从断连本身判断结果。",
+[1,2,"在途消息转 unknown"],[1,0,"提示待核对",1],[0,1,"核对实际结果后放行"],[1,2,"标为 unconfirmed"],[1,3,"按原 thread ID 恢复"],[1,3,"启动下一条排队消息"]
+],"配置 agent.crashed 规则后，可以重启原生终端并恢复 thread。每条重启规则每分钟最多尝试一次。原任务保持待核对，重启不自动重发。"],
+["归档与迁移","从原生记录恢复同一个 thread",["原工作目录","Agent 文件夹","目标 Space","新 Codex Home"],[
+[0,1,"保留原名 rollout"],[0,1,"更新清单和精简视图"],
+"源端停止写入。将完整 Agent 文件夹复制到目标 Space 的 agents/ 下，目标服务启动时扫描。",
+[1,2,"读取 manifest.json"],[2,1,"检查 SID 与原生元数据"],[2,3,"为 rollout 建立硬链接"],[2,3,"接入时恢复原 thread"],[3,2,"返回已恢复的身份",1],[3,1,"继续写入目标机上的原生文件"]
+],"单个 Agent 的文件夹保留对话，私有队列和定时器属于原 Space。验证覆盖同机新目录、新数据库和独立 Codex Home，跨机器与版本兼容性仍需实机验证。"]
+];
+
+const byId=id=>document.getElementById(id);
+const arrow=(a,b,y,returning=false)=>`<path stroke="${returning?'#007768':'#648195'}" stroke-width="1.7" stroke-dasharray="${returning?'6 4':'none'}" d="M${a} ${y}H${b}" marker-end="url(#arr)"/>`;
+const box=(x,y,w,h,fill,stroke)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="9" fill="${fill}" stroke="${stroke}"/>`;
+const text=(x,y,t,cls="")=>`<text x="${x}" y="${y}" class="${cls}">${t}</text>`;
+function sequence(title,actors,steps){
+ const xs=[107,355,605,853],height=86+steps.length*52;
+ let body=actors.map((a,i)=>box(xs[i]-92,8,184,43,i%2?"#e6f6f1":"#eff3ff",i%2?"#8dc5b9":"#b8c6e9")+text(xs[i],35,a,"title")+`<path d="M${xs[i]} 51V${height-8}" stroke="#a1b5c7" stroke-dasharray="4 4"/>`).join("");
+ let n=0;
+ steps.forEach((step,i)=>{
+   const y=96+52*i;
+   if(typeof step==="string"){body+=box(13,y-29,934,40,"#fff6e8","#ecd7bb")+text(480,y-4,step);return;}
+   const [from,to,label,dashed]=step, mid=(xs[from]+xs[to])/2;
+   body+=arrow(xs[from],xs[to],y,dashed)+`<circle cx="${xs[from]}" cy="${y}" r="3.2" fill="#648195"/>`;
+   body+=`<text x="${mid}" y="${y-10}" style="paint-order:stroke;stroke:white;stroke-width:6px;fill:${dashed?'#007768':'#263c56'}">${++n} · ${label}</text>`;
+ });
+ const list=steps.map(step=>typeof step==="string" ? `<li class="context">${step}</li>`:`<li><b>${actors[step[0]]} → ${actors[step[1]]}</b>${step[2]}</li>`).join("");
+ return `<ol class="steps">${list}</ol><svg viewBox="0 0 960 ${height}" role="img" aria-label="${title}">${body}</svg>`;
+}
+function tabs(id,labels,select){
+ const container=byId(id);
+ labels.forEach((label,i)=>{
+   const btn=document.createElement("button");
+   btn.textContent=label;
+   btn.onclick=()=>{for(const b of container.children)b.setAttribute("aria-pressed",String(b===btn));select(i)};
+   container.append(btn);
+ });
+ container.firstChild.click();
+}
+byId("diagrams").innerHTML=flows.map(([label,title,actors,steps,note],i)=>
+ `<article hidden><h3>${title}</h3><figure><div class="canvas">${sequence(title,actors,steps)}</div><figcaption>图 ${i+2}　${note}</figcaption></figure></article>`).join("");
+tabs("switch",flows.map(f=>f[0]),i=>Array.from(byId("diagrams").children).forEach((el,j)=>el.hidden=i!==j));
+const scenarios=[
+ ["正常完成",["queued","sending","running","completed"],"投递完成。用 status M1 查看结果，用 replies 中的 ID 查看回信。"],
+ ["发送超时",["请求已入队","未收到回执","同键重试","取回原 ID"],"示例假设第一条请求已提交。重试时沿用相同 --key 和参数。若第一次没有落库，则这次正常入队。"],
+ ["排队后撤回",["queued","cancelled"],"尚未开始的消息被撤回。复用原键仍返回 cancelled，发起新任务需换键。"],
+ ["运行中断",["queued","sending","running","interrupted"],"用户中断了这一轮。后续队列可以继续，已发生的文件修改不会回滚。"],
+ ["执行失败",["queued","sending","failed"],"启动轮次被明确拒绝时可以进入 failed。已开始的轮次也可能以 failed 结束。检查原因后再决定是否新建任务。"],
+ ["服务断连",["running","unknown","人工核对","unconfirmed"],"sending 或 running 期间丢失结果时，后续消息暂停。核对并放行后旧消息标记为 unconfirmed，下一条才可执行。"]
+];
+tabs("outcomes",scenarios.map(r=>r[0]),i=>{
+ const [name,states,help]=scenarios[i],width=940/states.length;
+ const body=states.map((state,j)=>{
+   const x=10+width*j,w=width-52;
+   return box(x+26,18,w,52,state==="unknown"?"#fff1da":"#ebf6f5","#97c9c0")+text(x+width/2,50,state,"title")+(j===states.length-1?"":arrow(x+26+w,x+width+24,44));
+ }).join("");
+ byId("progress").innerHTML=`<div class="smallStates">${states.map(t=>`<b>${t}</b>`).join("")}</div><svg viewBox="0 0 960 90" role="img" aria-label="${name}">${body}</svg>`;
+ byId("advice").textContent=help;
+});
+</script>
+</body>
+</html>

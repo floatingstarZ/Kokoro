@@ -57,6 +57,7 @@ class CaptureProxyConfig:
     delete_superseded: bool = False
     upstream_timeout_sec: float = 600
     budget: CaptureBudgetConfig = field(default_factory=CaptureBudgetConfig)
+    ready_file: Path | None = None
 
     @property
     def listen_url(self) -> str:
@@ -65,12 +66,47 @@ class CaptureProxyConfig:
     def to_dict(self) -> dict[str, Any]:
         value = asdict(self)
         value["output_dir"] = str(self.output_dir)
+        if self.ready_file is not None:
+            value["ready_file"] = str(self.ready_file)
         value["listen_url"] = self.listen_url
         return value
 
 
 def redact_headers(headers: dict[str, str], *, enabled: bool = True) -> dict[str, str]:
     return {key: ("<REDACTED>" if enabled and SENSITIVE_HEADER_RE.search(key) else value) for key, value in headers.items()}
+
+
+def safe_name(path: str) -> str:
+    value = path.strip("/") or "root"
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", value)[:120]
+
+
+def read_chunked(rfile: Any) -> bytes:
+    """Read an HTTP/1.1 chunked request while validating framing."""
+    chunks: list[bytes] = []
+    while True:
+        line = rfile.readline()
+        if not line:
+            raise OSError("unexpected EOF while reading chunk size")
+        try:
+            size = int(line.split(b";", 1)[0].strip(), 16)
+        except ValueError as exc:
+            raise OSError(f"invalid chunk size: {line!r}") from exc
+        if size == 0:
+            # Consume trailers, including the final empty line.
+            while True:
+                trailer = rfile.readline()
+                if trailer in (b"\r\n", b"\n", b""):
+                    break
+            break
+        chunk = rfile.read(size)
+        if len(chunk) != size:
+            raise OSError(f"truncated chunk: received {len(chunk)} bytes, expected {size}")
+        terminator = rfile.read(2)
+        if terminator != b"\r\n":
+            raise OSError(f"invalid chunk terminator: {terminator!r}")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def request_linkage(body: bytes) -> dict[str, Any]:
@@ -81,11 +117,21 @@ def request_linkage(body: bytes) -> dict[str, Any]:
     if not isinstance(payload, dict):
         payload = {}
     client = payload.get("client_metadata") if isinstance(payload.get("client_metadata"), dict) else {}
+    turn_metadata: dict[str, Any] = {}
+    raw_turn_metadata = client.get("x-codex-turn-metadata")
+    if isinstance(raw_turn_metadata, str):
+        try:
+            parsed_turn_metadata = json.loads(raw_turn_metadata)
+            if isinstance(parsed_turn_metadata, dict):
+                turn_metadata = parsed_turn_metadata
+        except json.JSONDecodeError:
+            pass
     items = payload.get("input") if isinstance(payload.get("input"), list) else payload.get("messages") if isinstance(payload.get("messages"), list) else []
     return {
         "model": payload.get("model"), "stream": payload.get("stream"),
         "prompt_cache_key": payload.get("prompt_cache_key"), "previous_response_id": payload.get("previous_response_id"),
         "thread_id": client.get("thread_id") or client.get("session_id"), "turn_id": client.get("turn_id"), "root_turn_id": client.get("root_turn_id"),
+        "kokoro_session_id": turn_metadata.get("kokoro_session_id") or client.get("kokoro_session_id"),
         "input_item_types": [item.get("type") or item.get("role") for item in items if isinstance(item, dict)],
         "call_ids": sorted({str(item["call_id"]) for item in items if isinstance(item, dict) and item.get("call_id")}),
     }
@@ -122,8 +168,17 @@ def comparable_units_from_body(body: bytes) -> tuple[list[str], str, str]:
         return [hashlib.sha256(text.encode()).hexdigest()], text, raw_hash
     values: list[Any]
     if isinstance(payload, dict):
-        sequence = next((payload[key] for key in ("messages", "input") if isinstance(payload.get(key), list)), None)
-        values = sequence if sequence is not None else [payload]
+        sequence_key = next((key for key in ("messages", "input") if isinstance(payload.get(key), list)), None)
+        if sequence_key is None:
+            values = [payload]
+        else:
+            # Prefix matching must not merge requests that only happen to
+            # share message items while changing model or generation options.
+            # client_metadata is deliberately excluded because Codex updates
+            # its turn/session bookkeeping on every request.
+            envelope = {key: value for key, value in payload.items() if key not in {sequence_key, "client_metadata", "id", "request_id"}}
+            values = [{"__kokoro_request_envelope__": _strip_for_prefix(envelope)}]
+            values.extend(payload[sequence_key])
     else:
         values = [payload]
     stripped = [item for value in values if (item := _strip_for_prefix(value)) is not None]
@@ -201,6 +256,20 @@ def relay_response_body(response: Any, capture_stream: Any, client_stream: Any, 
         client_stream.flush()
 
 
+def response_chunks(response: Any):
+    """Yield response bytes and retain partial data from framing failures."""
+    while True:
+        try:
+            chunk = response.read(65_536)
+        except http.client.IncompleteRead as exc:
+            if exc.partial:
+                yield exc.partial
+            raise
+        if not chunk:
+            return
+        yield chunk
+
+
 def _response_views(capture_dir: Path, path: Path, headers: dict[str, str], write_text: bool) -> None:
     content_type = headers.get("content-type", headers.get("Content-Type", "")).lower()
     if not any(kind in content_type for kind in ("text", "json", "event-stream")):
@@ -231,27 +300,65 @@ def _response_views(capture_dir: Path, path: Path, headers: dict[str, str], writ
                 handle.write(json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n")
 
 
+def send_captured_json(handler: BaseHTTPRequestHandler, capture_dir: Path, status: int, payload: Any) -> None:
+    """Return a proxy-generated JSON error and persist it as evidence."""
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    headers = {"Content-Type": "application/json", "Content-Length": str(len(body)), "Connection": "close"}
+    atomic_write_json(capture_dir / "response_headers.json", headers)
+    (capture_dir / "response_body.bin").write_bytes(body)
+    atomic_write_json(capture_dir / "response_body.json", payload)
+    handler.send_response(status)
+    for key, value in headers.items():
+        handler.send_header(key, value)
+    handler.end_headers()
+    handler.close_connection = True
+    handler.wfile.write(body)
+
+
 @dataclass(slots=True)
 class CaptureProxyState:
     config: CaptureProxyConfig
     counter: int = 0
     chains: list[dict[str, Any]] = field(default_factory=list)
+    previous_post_dir: Path | None = None
+    previous_post_units: list[str] = field(default_factory=list)
+    post_lock: threading.Lock = field(default_factory=threading.Lock)
     lock: threading.RLock = field(default_factory=threading.RLock)
     budget: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.config.output_dir.mkdir(parents=True, exist_ok=True)
+        manifest_path = self.config.output_dir / "capture_manifest.json"
+        budget_path = self.config.output_dir / "budget_state.json"
+        if manifest_path.exists():
+            value = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if not isinstance(value, dict):
+                raise ValueError(f"capture manifest must be an object: {manifest_path}")
+            self.chains = list(value.get("chains") or [])
+            self.counter = int(value.get("counter") or 0)
+            if self.chains:
+                latest = self.chains[-1]
+                self.previous_post_dir = Path(latest["last_dir"]) if latest.get("last_dir") else None
+                self.previous_post_units = list(latest.get("unit_hashes") or [])
+        if budget_path.exists():
+            value = json.loads(budget_path.read_text(encoding="utf-8"))
+            if not isinstance(value, dict):
+                raise ValueError(f"budget state must be an object: {budget_path}")
+            self.budget = value
         if not self.budget:
             self.budget = {"schema_version": "kokoro-capture-budget-v1", "requests_seen": 0, "requests_forwarded": 0, "requests_blocked": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "last_block_reason": None, "limits": asdict(self.config.budget)}
 
     def next_id(self) -> str:
         with self.lock:
             self.counter += 1
+            # Persist the sequence before any upstream work so a restart
+            # cannot reuse a request identifier after a crash window.
+            self.save()
             return f"{self.counter:08d}-{uuid.uuid4().hex}"
 
     def save(self) -> None:
         atomic_write_json(self.config.output_dir / "budget_state.json", {**self.budget, "updated_at": utc_now()})
-        atomic_write_json(self.config.output_dir / "capture_manifest.json", {"schema_version": "kokoro-prefix-capture-manifest-v1", "updated_at": utc_now(), "config": self.config.to_dict(), "chains": self.chains, "budget": self.budget})
+        atomic_write_json(self.config.output_dir / "capture_manifest.json", {"schema_version": "kokoro-prefix-capture-manifest-v1", "updated_at": utc_now(), "counter": self.counter, "config": self.config.to_dict(), "chains": self.chains, "budget": self.budget})
 
     def preflight(self, estimated: int) -> str | None:
         with self.lock:
@@ -280,24 +387,27 @@ class CaptureProxyState:
             self.budget["total_tokens"] = self.budget["input_tokens"] + self.budget["output_tokens"]
             self.save()
 
-    def plan(self, capture_dir: Path, body: bytes) -> dict[str, Any]:
+    def plan(self, capture_dir: Path, body: bytes, method: str = "POST") -> dict[str, Any]:
+        if method.upper() != "POST":
+            return {"schema_version": "kokoro-prefix-capture-v1", "event": "non_post", "method": method.upper(), "chain_id": None, "unit_count": 0, "comparable_hash": None, "raw_request_hash": hashlib.sha256(body).hexdigest(), "superseded_dir": None, "delete_superseded": False}
         hashes, comparable, raw_hash = comparable_units_from_body(body)
         with self.lock:
-            candidates = [(index, len(chain.get("unit_hashes") or [])) for index, chain in enumerate(self.chains) if hashes and chain.get("unit_hashes") and is_prefix_units(list(chain.get("unit_hashes") or []), hashes)]
-            match = max(candidates, key=lambda item: item[1])[0] if candidates else None
+            match = bool(self.previous_post_units and is_prefix_units(self.previous_post_units, hashes))
             now = utc_now()
             superseded = None
-            if match is None:
+            if not match:
                 chain_id, event = f"chain_{len(self.chains) + 1:04d}", "new_chain"
                 self.chains.append({"chain_id": chain_id, "capture_count": 1, "superseded_count": 0, "unit_hashes": hashes, "last_dir": str(capture_dir), "started_at": now, "updated_at": now})
             else:
-                chain = self.chains[match]
+                chain = self.chains[-1]
                 chain_id = chain["chain_id"]
                 event = "prefix_extend" if len(hashes) > len(chain["unit_hashes"]) else "prefix_duplicate"
-                superseded = chain["last_dir"]
+                superseded = self.previous_post_dir or chain.get("last_dir")
                 chain.update({"capture_count": chain["capture_count"] + 1, "superseded_count": chain["superseded_count"] + 1, "unit_hashes": hashes, "last_dir": str(capture_dir), "updated_at": now})
+            self.previous_post_dir = capture_dir
+            self.previous_post_units = hashes
             self.save()
-        return {"schema_version": "kokoro-prefix-capture-v1", "event": event, "chain_id": chain_id, "unit_count": len(hashes), "comparable_hash": hashlib.sha256(comparable.encode()).hexdigest(), "raw_request_hash": raw_hash, "superseded_dir": superseded, "delete_superseded": self.config.delete_superseded}
+        return {"schema_version": "kokoro-prefix-capture-v1", "event": event, "method": "POST", "chain_id": chain_id, "unit_count": len(hashes), "comparable_hash": hashlib.sha256(comparable.encode()).hexdigest(), "raw_request_hash": raw_hash, "superseded_dir": str(superseded) if superseded else None, "delete_superseded": self.config.delete_superseded}
 
     def finalize(self, plan: dict[str, Any], capture_dir: Path, status: int | None) -> None:
         record = {**plan, "status": status, "capture_dir": str(capture_dir)}
@@ -311,6 +421,10 @@ class CaptureProxyState:
 
 
 class CaptureHTTPServer(ThreadingHTTPServer):
+    # Capture finalization writes evidence after the downstream response. Do
+    # not abandon those workers when the server is shut down.
+    daemon_threads = False
+
     def __init__(self, address: tuple[str, int], state: CaptureProxyState) -> None:
         super().__init__(address, PrefixDedupCaptureProxy)
         self.state = state
@@ -325,7 +439,11 @@ class PrefixDedupCaptureProxy(BaseHTTPRequestHandler):
         sys.stderr.write("[%s] %s\n" % (self.log_date_time_string(), fmt % args))
     def do_HEAD(self) -> None: self._handle()
     def do_GET(self) -> None: self._handle()
-    def do_POST(self) -> None: self._handle()
+    def do_POST(self) -> None:
+        # Prefix comparison is defined over adjacent POSTs. Serialize POST
+        # writers so concurrent turns cannot corrupt that ordering.
+        with self.state.post_lock:
+            self._handle()
     def do_PUT(self) -> None: self._handle()
     def do_PATCH(self) -> None: self._handle()
     def do_DELETE(self) -> None: self._handle()
@@ -333,22 +451,14 @@ class PrefixDedupCaptureProxy(BaseHTTPRequestHandler):
 
     def _request_body(self) -> bytes:
         if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
-            chunks: list[bytes] = []
-            while size_line := self.rfile.readline():
-                size = int(size_line.split(b";", 1)[0].strip(), 16)
-                if size == 0:
-                    self.rfile.readline()
-                    break
-                chunks.append(self.rfile.read(size))
-                self.rfile.read(2)
-            return b"".join(chunks)
+            return read_chunked(self.rfile)
         length = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(length) if length else b""
 
     def _handle(self) -> None:
         config, request_id, body = self.state.config, self.state.next_id(), self._request_body()
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
-        safe_path = re.sub(r"[^A-Za-z0-9_.-]+", "_", self.path.strip("/") or "root")[:120]
+        safe_path = safe_name(self.path)
         capture_dir = config.output_dir / f"{stamp}_{request_id}_{self.command}_{safe_path}"
         capture_dir.mkdir(parents=True)
         headers = {key: value for key, value in self.headers.items()}
@@ -362,21 +472,22 @@ class PrefixDedupCaptureProxy(BaseHTTPRequestHandler):
         estimated = estimate_tokens(body, config.budget.chars_per_token)
         if reason := self.state.preflight(estimated):
             payload = {"error": {"type": "kokoro_agent_budget_exceeded", "message": reason}}
-            response_body = json.dumps(payload).encode()
-            self.send_response(429)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(response_body)))
-            self.end_headers()
-            self.wfile.write(response_body)
+            send_captured_json(self, capture_dir, 429, payload)
             self.state.finalize({"event": "budget_blocked", "budget_reason": reason, "raw_request_hash": hashlib.sha256(body).hexdigest()}, capture_dir, 429)
             return
-        plan = self.state.plan(capture_dir, body)
+        plan = self.state.plan(capture_dir, body, self.command)
         upstream = urlsplit(config.upstream_base_url.rstrip("/"))
+        if not upstream.hostname or upstream.scheme not in {"http", "https"}:
+            payload = {"error": {"type": "invalid_upstream", "message": "upstream must be an http(s) URL"}}
+            send_captured_json(self, capture_dir, 502, payload)
+            self.state.finalize({**plan, "request_id": request_id, "proxy_error": "invalid_upstream"}, capture_dir, 502)
+            return
         target_path = (upstream.path.rstrip("/") + self.path) if upstream.path and upstream.path != "/" else self.path
         forward = {key: value for key, value in headers.items() if key.lower() not in HOP_HEADERS | {"host"}}
         forward.update({"Host": upstream.netloc, "Content-Length": str(len(body)), "X-Kokoro-Capture-Request-Id": request_id, "X-Kokoro-Capture-Request-SHA256": hashlib.sha256(body).hexdigest()})
         connection: http.client.HTTPConnection | None = None
         status: int | None = None
+        response_started = False
         try:
             if upstream.scheme == "https":
                 context = ssl.create_default_context() if config.tls_verify else ssl._create_unverified_context()  # noqa: SLF001
@@ -387,26 +498,50 @@ class PrefixDedupCaptureProxy(BaseHTTPRequestHandler):
             response = connection.getresponse()
             status = int(response.status)
             response_headers = {key: value for key, value in response.getheaders()}
-            atomic_write_json(capture_dir / "response_headers.json", response_headers)
+            atomic_write_json(capture_dir / "response_headers.json", redact_headers(response_headers, enabled=config.redact_headers))
             self.send_response(response.status, response.reason)
             for key, value in response.getheaders():
                 if key.lower() not in HOP_HEADERS | {"connection"}:
                     self.send_header(key, value)
             self.send_header("Connection", "close")
             self.end_headers()
+            response_started = True
             self.close_connection = True
             response_path = capture_dir / "response_body.bin"
-            with response_path.open("wb") as capture_handle:
-                relay_response_body(response, capture_handle, self.wfile, response_headers.get("Content-Type", ""))
+            content_type = response_headers.get("Content-Type", response_headers.get("content-type", ""))
+            if "event-stream" in content_type.lower():
+                with response_path.open("wb") as capture_handle:
+                    relay_response_body(response, capture_handle, self.wfile, content_type)
+            else:
+                response_bytes = 0
+                with response_path.open("wb") as capture_handle:
+                    for chunk in response_chunks(response):
+                        capture_handle.write(chunk)
+                        response_bytes += len(chunk)
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+                expected = response.getheader("Content-Length")
+                if expected is not None and self.command != "HEAD" and status not in {204, 304}:
+                    try:
+                        expected_bytes = int(expected)
+                    except ValueError as exc:
+                        raise OSError(f"invalid upstream Content-Length: {expected!r}") from exc
+                    if response_bytes != expected_bytes:
+                        raise OSError(f"upstream body truncated: received {response_bytes} bytes, expected {expected_bytes}")
             _response_views(capture_dir, response_path, response_headers, config.write_text_views)
             usage = usage_from_body(response_path, config.budget.chars_per_token)
             atomic_write_json(capture_dir / "budget_usage.json", {"input_tokens_estimate": estimated, "response_usage": usage})
             self.state.record_usage(estimated, usage)
             self.state.finalize({**plan, "request_id": request_id, "linkage": request_linkage(body), "usage": usage}, capture_dir, status)
-        except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
+        except (OSError, http.client.HTTPException, ssl.SSLError, ValueError) as exc:
             atomic_write_json(capture_dir / "proxy_error.json", {"type": type(exc).__name__, "message": str(exc)})
             self.state.finalize({**plan, "proxy_error": repr(exc)}, capture_dir, status)
-            self.send_error(502, f"proxy error: {exc!r}")
+            if not response_started:
+                send_captured_json(self, capture_dir, 502, {"error": {"type": type(exc).__name__, "message": str(exc)}})
+            else:
+                # A second status line would corrupt an already-started
+                # response. Closing exposes the truncation to the client.
+                self.close_connection = True
         finally:
             if connection:
                 connection.close()
@@ -427,9 +562,12 @@ def summarize_capture_dir(path: str | Path) -> dict[str, Any]:
 def serve(config: CaptureProxyConfig) -> None:
     state = CaptureProxyState(config)
     state.save()
-    append_jsonl(config.output_dir / "capture_events.jsonl", {"timestamp": utc_now(), "event": "proxy_started", "listen_url": config.listen_url})
     server = CaptureHTTPServer((config.listen_host, config.listen_port), state)
-    print(f"Kokoro capture proxy: {config.listen_url} -> {config.upstream_base_url}", flush=True)
+    listen_url = f"http://{server.server_address[0]}:{server.server_address[1]}"
+    append_jsonl(config.output_dir / "capture_events.jsonl", {"timestamp": utc_now(), "event": "proxy_started", "listen_url": listen_url})
+    if config.ready_file is not None:
+        atomic_write_json(config.ready_file, {"listen_url": listen_url, "upstream_base_url": config.upstream_base_url, "output_dir": str(config.output_dir), "started_at": utc_now()})
+    print(f"Kokoro capture proxy: {listen_url} -> {config.upstream_base_url}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -445,6 +583,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--listen", default=os.environ.get("KOKORO_CAPTURE_LISTEN", "127.0.0.1:18280"))
     parser.add_argument("--upstream", default=os.environ.get("KOKORO_LLM_UPSTREAM_BASE_URL"))
     parser.add_argument("--output-dir", type=Path, default=Path(os.environ.get("KOKORO_CAPTURE_OUTPUT_DIR", "runs/captures")))
+    parser.add_argument("--ready-file", type=Path, default=None)
     parser.add_argument("--no-tls-verify", action="store_true")
     parser.add_argument("--delete-superseded", action="store_true")
     parser.add_argument("--max-requests", type=int, default=2000)
@@ -463,7 +602,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.upstream:
         raise SystemExit("--upstream or KOKORO_LLM_UPSTREAM_BASE_URL is required")
     host, port = args.listen.rsplit(":", 1) if ":" in args.listen else ("127.0.0.1", args.listen)
-    serve(CaptureProxyConfig(host or "127.0.0.1", int(port), args.upstream, args.output_dir.resolve(), tls_verify=not args.no_tls_verify, delete_superseded=args.delete_superseded, budget=CaptureBudgetConfig(max_requests=args.max_requests, max_input_tokens=args.max_input_tokens, max_output_tokens=args.max_output_tokens, max_total_tokens=args.max_total_tokens)))
+    serve(CaptureProxyConfig(host or "127.0.0.1", int(port), args.upstream, args.output_dir.resolve(), tls_verify=not args.no_tls_verify, delete_superseded=args.delete_superseded, ready_file=args.ready_file, budget=CaptureBudgetConfig(max_requests=args.max_requests, max_input_tokens=args.max_input_tokens, max_output_tokens=args.max_output_tokens, max_total_tokens=args.max_total_tokens)))
     return 0
 
 

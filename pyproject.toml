@@ -1,13 +1,14 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "kokoro-proactive"
-version = "0.1.0"
-description = "Offline-first intervention policy experiments for proactive agents"
+dynamic = ["version", "dependencies"]
+description = "Local Codex workspaces with Web and terminal interfaces for collaborating agents"
+readme = "README.md"
+license-files = ["THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.11"
-dependencies = []
 
 [project.scripts]
 kokoro = "kokoro.cli:main"
@@ -16,9 +17,27 @@ kokoro-capture-proxy = "kokoro.infra.trajectory.capture_proxy:main"
 kokoro-codex-oauth-proxy = "kokoro.infra.trajectory.codex_oauth_proxy:main"
 kokoro-codex-capture = "kokoro.infra.trajectory.stack:main"
 kokoro-monitor = "kokoro.infra.monitor:main"
+kokoro-control-ui = "kokoro.infra.control_ui:main"
 
 [tool.setuptools]
-package-dir = {"" = "src"}
+package-dir = {"" = "src", "kokoro._defaults" = "shared"}
+py-modules = ["kokoro_web"]
+packages = [
+    "kokoro", "kokoro.codex", "kokoro.core", "kokoro.tui", "kokoro.web",
+    "kokoro.infra", "kokoro.infra.agent", "kokoro.infra.llm", "kokoro.infra.trajectory",
+    "kokoro._defaults",
+]
+include-package-data = false
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.setuptools.dynamic]
+version = {attr = "kokoro.runtime.WEB_VERSION"}
+dependencies = {file = ["nightly/requirements.txt"]}
+
+[tool.setuptools.package-data]
+"kokoro.web" = ["static/*.html", "static/*.css", "static/*.js", "static/vendor/*.js", "static/vendor/*.css"]
+"kokoro.tui" = ["*.tcss"]
+"kokoro.infra" = ["*.html"]
+# Do not include local preferences, Space databases or conversation history.
+"kokoro._defaults" = ["AGENTS.md", "skills/kokoro/SKILL.md", "skills/kokoro-space/SKILL.md",
+    "skills/kokoro-space/scripts/peers.py", "skills/kokoro-space/scripts/read_capture.py",
+    "skills/kokoro-preferences/SKILL.md", "skills/kokoro-preferences/scripts/preferences.py"]

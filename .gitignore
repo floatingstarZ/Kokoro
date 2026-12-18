@@ -14,3 +14,28 @@ dist/
 # Third-party research snapshots are large independent Git repositories.
 # Keep the reproducible upstream/commit manifest in repos/README.md instead.
 repos/*/
+
+# KoKoRo native session state and private experiment artifacts
+/shared/*
+!/shared/skills/
+!/shared/AGENTS.md
+/history/
+/output/
+.ruff_cache/
+
+# Local credentials, session databases and native recordings
+.env.*
+!.env.example
+auth.json
+*.pem
+*.key
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+rollout-*.jsonl
+
+# Local browser tooling and reports
+node_modules/
+playwright-report/
+test-results/

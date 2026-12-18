@@ -1,4 +1,4 @@
-"""Offline-first building blocks for proactive intervention experiments."""
+"""Local Codex workspaces, collaboration and agent experiments."""
 
 from .gate import GateConfig, ProactiveGate
 from .models import Decision, Event, InterventionContext, NeedHypothesis

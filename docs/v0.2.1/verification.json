@@ -1,0 +1,60 @@
+{
+  "version": "0.2.1-nightly",
+  "verified_at": "2026-12-15T11:26:44+00:00",
+  "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "python": "3.13.11",
+  "codex": "0.177.4",
+  "checks": [
+    {
+      "command": "./nightly/check.sh",
+      "passed": 56,
+      "log": "offline.log"
+    },
+    {
+      "command": "PYTHONPATH=src python3 -B -m unittest discover -s tests -v",
+      "passed": 20,
+      "log": "legacy.log"
+    },
+    {
+      "command": "cd nightly && KOKORO_SOAK=1 KOKORO_TEST_MODE=cli .venv/bin/python -Bu tests/native_smoke.py",
+      "passed": 1,
+      "log": "native-cli.log",
+      "first_five_model_requests_local": [
+        "19:23:12",
+        "19:23:21",
+        "19:23:31",
+        "19:23:41",
+        "19:23:51"
+      ]
+    },
+    {
+      "command": "cd nightly && KOKORO_SOAK=1 KOKORO_TEST_MODE=app-server .venv/bin/python -Bu tests/native_smoke.py",
+      "passed": 1,
+      "log": "native-app-server.log",
+      "first_five_model_requests_local": [
+        "19:23:11",
+        "19:23:21",
+        "19:23:31",
+        "19:23:41",
+        "19:23:51"
+      ]
+    },
+    {
+      "command": "cd nightly && .venv/bin/ruff check --isolated --select E4,E7,E9,F scripts tests",
+      "result": "passed"
+    },
+    {
+      "command": "kokoro [--cli|--app-server] runner",
+      "checks": "在两个独立的临时根目录经已注册入口执行 timer、cancel、recovery 和 rules list",
+      "result": "passed"
+    }
+  ],
+  "fixture": "临时会话与独立 Codex 配置。通过真实原生终端进入 Upper，回环地址的 Responses 模拟端按测试脚本返回固定的工具调用和带时间的回复。未使用用户的真实模型，未验证外部模型的自然语言理解、实际审批和服务延迟。",
+  "scenario": "Upper 通过 exec_command 创建 10 秒 × 5 次规则。Ctrl+C 返回原前台。核对原文、可见回复、5 个原生轮次和 completed 回执，再等一个周期。杀掉隔离的原生进程后恢复原线程。App Server 另测独立服务故障。随后另建 3 秒规则，断开后投递一次、取消、重连，再重启 Runner 核对历史。日志中的 clock-6 属于第二条规则。",
+  "limitations": [
+    "纯 CLI 早期 3 秒测试中，第二次原生接收与首轮相隔约 10 秒。App Server 的 3 秒测试通过。",
+    "断开前端后 Runner 继续工作。未安装开机常驻服务。",
+    "两版长测后又补充了取消菜单对最后一个排队事件的处理、CLI 帮助文字和离线覆盖。最终离线套件已重跑。"
+  ],
+  "logs": "history/experiments/nightly/runner-v0.2.1-20261215T112644Z-d99b6f"
+}

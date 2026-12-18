@@ -1,0 +1,13 @@
+test_space (__main__.SharedSpace.test_space) ... codex-cli 0.178.0
+two active threads in one server
+both completed, separate histories
+cold restart, named target resumed without opening a CLI
+native CLI displayed the targeted message sent through a second connection
+switched to another thread during execution, saw the ongoing turn finish in the native CLI
+per-thread instructions kept separate across restart and native CLI input
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 11.633s
+
+OK

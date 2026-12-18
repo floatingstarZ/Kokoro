@@ -1,0 +1,20 @@
+test_round_trip (__main__.PeerLab.test_round_trip)
+The simulated model asks two different real Codex threads to invoke the Skill. ... ok
+test_return_result (__main__.PeerLab.test_return_result) ... ok
+test_manual_reply_wins (__main__.PeerLab.test_manual_reply_wins) ... ok
+test_concurrent_retry (__main__.PeerLab.test_concurrent_retry) ... ok
+test_fan_in (__main__.PeerLab.test_fan_in) ... ok
+test_reply_after_rename (__main__.PeerLab.test_reply_after_rename) ... ok
+test_retry_after_restart (__main__.PeerLab.test_retry_after_restart) ... ok
+test_deliberate_repeat (__main__.PeerLab.test_deliberate_repeat) ... ok
+test_crash_in_flight (__main__.PeerLab.test_crash_in_flight) ... ok
+test_cancelled_receipt (__main__.PeerLab.test_cancelled_receipt) ... ok
+test_three_hops (__main__.PeerLab.test_three_hops) ... ok
+test_timer_retry (__main__.PeerLab.test_timer_retry) ... ok
+test_reject_non_peer_reply (__main__.PeerLab.test_reject_non_peer_reply) ... ok
+test_closed_and_reopened (__main__.PeerLab.test_closed_and_reopened) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 26.836s
+
+OK

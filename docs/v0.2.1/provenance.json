@@ -1,0 +1,285 @@
+{
+  "version": "0.2.1-nightly",
+  "created_at": "2026-12-15T11:26:44+00:00",
+  "repository_base_commit": "ad6f993caf3b9282f098fee374e6792bec2db6d0",
+  "source_state": "Uncommitted working tree identified by SHA-256 hashes.",
+  "upstream": {
+    "file": "BaseAgent-0.6.4-source.zip",
+    "sha256": "984d09b7d3ac2830aadd318c55b94928f80b4703e336b2d12200cc261510d1bc",
+    "version": "0.6.4-nightly",
+    "verified_extracted_scripts": 32,
+    "reuse": "沿用用户提供的原生终端、会话、Runner、规则与部分测试源码。改造 macOS 进程和 PTY、关键词菜单、Upper Agent、定时消息、回执、启动和回归验证。"
+  },
+  "previous_backup": "history/experiments/nightly/keyword-v0.2.0-20261215T105509Z-436c16/KoKoRo-0.2.0-nightly.tar.gz",
+  "experiment": "history/experiments/nightly/runner-v0.2.1-20261215T112644Z-d99b6f",
+  "snapshot": "history/experiments/nightly/runner-v0.2.1-20261215T112644Z-d99b6f/KoKoRo-0.2.1-nightly.tar.gz",
+  "checksums": "history/experiments/nightly/runner-v0.2.1-20261215T112644Z-d99b6f/SHA256SUMS",
+  "scope": "包含独立 nightly 源码、配置、测试与本版文档。历史链接指向完整仓库。未打包会话、登录信息或虚拟环境。清单自身由快照校验覆盖。",
+  "files": [
+    {
+      "path": ".gitignore",
+      "bytes": 378,
+      "sha256": "53ec1e6c5c2e0b5a34cce01007ba1f6f0ae6492de0efb2fdc3618bd15f0c2b6e"
+    },
+    {
+      "path": "HANDOFF.md",
+      "bytes": 9935,
+      "sha256": "862ae651a0653aefbf2648a52ac69d5f49e01837b039736ab9fd8bd47ccfcb20"
+    },
+    {
+      "path": "README.md",
+      "bytes": 3906,
+      "sha256": "2d6c8b6c9626c64d97b0f33155114942259eaefd686d309a5ec6cc63af6f86f7"
+    },
+    {
+      "path": "docs/README.md",
+      "bytes": 1168,
+      "sha256": "7fc9c4aa12431711afe9b9e446851f2d5236d1efcd266fd34d9c3eadace58a31"
+    },
+    {
+      "path": "docs/v0.2.1/README.md",
+      "bytes": 5201,
+      "sha256": "56c050dea7f59930531bb3b36a619e9e87fdaa6adc20b0f048f8cab8213c3994"
+    },
+    {
+      "path": "docs/v0.2.1/verification.json",
+      "bytes": 2622,
+      "sha256": "19e828f0fcdb8de268c1f5f3ceee3dc89c339cb54d1652e24de30f045c95fdc8"
+    },
+    {
+      "path": "nightly/HANDOFF.md",
+      "bytes": 2061,
+      "sha256": "de22c6957543b77de1f20eb7ef433900924f08ee5281fbe9be40a8117c5b831d"
+    },
+    {
+      "path": "nightly/README.md",
+      "bytes": 6700,
+      "sha256": "dbf3358faec2db4040e3ef6c2f6486ac9e852d6cbc91f5947cd5b68fae09ae99"
+    },
+    {
+      "path": "nightly/VERSION",
+      "bytes": 14,
+      "sha256": "3ac73a2b9d449e17811950acf2572b5ecba3758ff2e7de256b534eabde0f7d9a"
+    },
+    {
+      "path": "nightly/check.sh",
+      "bytes": 510,
+      "sha256": "55e41aaad40735935ee8bb4f7c9360d4a0134215c9e773a73b059ee9950c5c0c"
+    },
+    {
+      "path": "nightly/cli_start.sh",
+      "bytes": 112,
+      "sha256": "ca1561bffa78c554ce7b449347e4b25eba79e7ba0291ce5be41e5a6b84087ccb"
+    },
+    {
+      "path": "nightly/config/kokoro.toml",
+      "bytes": 156,
+      "sha256": "3ebbbf2acdb78e8f214eb7b35d4c0456829d14712a357cde7efa1d1e14bbb6b5"
+    },
+    {
+      "path": "nightly/config/runner.toml",
+      "bytes": 258,
+      "sha256": "7abce2e476edeaeb27e8c753a05c1348d9a99325dba10330f2e882a8c428473f"
+    },
+    {
+      "path": "nightly/requirements.txt",
+      "bytes": 32,
+      "sha256": "7a18b6e1685556d459e77aa774353972a2e4b2bd631e5c2c34caa4a07172ce4f"
+    },
+    {
+      "path": "nightly/run.sh",
+      "bytes": 275,
+      "sha256": "b91adb5170f3fbb5535be1fdd6c616b8d51f4e4f72ebe4cafa4a87731dc3f467"
+    },
+    {
+      "path": "nightly/runner.sh",
+      "bytes": 109,
+      "sha256": "f0790bd42e79ee0a877ca4f0ff5a5734e815ffea1c80e3f24af1870ea33a4903"
+    },
+    {
+      "path": "nightly/scripts/app_transport.py",
+      "bytes": 2899,
+      "sha256": "cc851631326d3cce36c115f1258d6e030da5803c83aff21fb9d4b8b83652b606"
+    },
+    {
+      "path": "nightly/scripts/codex_adapter.py",
+      "bytes": 9027,
+      "sha256": "e2d8a760a92b263e54a0f52537c548bbbcf7994c31a5a558d0d3f006c3f65096"
+    },
+    {
+      "path": "nightly/scripts/input_protocol.py",
+      "bytes": 2712,
+      "sha256": "b6f1df5fa2302b153f5663801f190a0648a225ab2696767d8d959065f1e8cc28"
+    },
+    {
+      "path": "nightly/scripts/kokoro_config.py",
+      "bytes": 2227,
+      "sha256": "d7082d1fc05b67ed710d9214f71541f28998bc0f1574d3973baff602fe228d78"
+    },
+    {
+      "path": "nightly/scripts/launch.py",
+      "bytes": 2447,
+      "sha256": "e95a32f90f5265c76d275783aff97996ac20194baace98c8b75f2089fd466eb6"
+    },
+    {
+      "path": "nightly/scripts/native_controls.py",
+      "bytes": 6176,
+      "sha256": "ece6e60fa8fe3064af4a8898621d53e222dac6dcef21c2defb224af3cf6bfe62"
+    },
+    {
+      "path": "nightly/scripts/native_frontend.py",
+      "bytes": 1527,
+      "sha256": "69eb3cd2a17812a3e229186fd6b89e1baa5ca6d7057245c670af3c479e8db120"
+    },
+    {
+      "path": "nightly/scripts/native_launch.py",
+      "bytes": 10139,
+      "sha256": "12120382d84c682b8770741489a9df6698876637f6700308d232f8b5579bccd2"
+    },
+    {
+      "path": "nightly/scripts/native_runner_relay.py",
+      "bytes": 3591,
+      "sha256": "3ac19401c27b851d5807c10cc008ce2c1272657384b1d0e356e5726e449752de"
+    },
+    {
+      "path": "nightly/scripts/native_sessions.py",
+      "bytes": 26204,
+      "sha256": "61a85f845f7876b8c1cf1140bb575f52d56e252e82158c1f88d77a6208599c1d"
+    },
+    {
+      "path": "nightly/scripts/native_terminal.py",
+      "bytes": 11733,
+      "sha256": "fe0237e7c63df676e92f275dfbbb8685cbcbf0d461a319c9239ed437e9392ba2"
+    },
+    {
+      "path": "nightly/scripts/platform_support.py",
+      "bytes": 2468,
+      "sha256": "5fa36a48d7b9e1cb7ef74d6e03ef2d39a844e5cfa1de2b61688914576e45a782"
+    },
+    {
+      "path": "nightly/scripts/runner_cli.py",
+      "bytes": 10952,
+      "sha256": "b32742be112e39ecb7f3b9d244e7a99cd83e7cfb4a28b36b7c42b0165bef1542"
+    },
+    {
+      "path": "nightly/scripts/runner_delivery.py",
+      "bytes": 10267,
+      "sha256": "0c8685dcb028a0867f871a01869dc021eae7adfdf91ed726180520e7fb94455b"
+    },
+    {
+      "path": "nightly/scripts/runner_health.py",
+      "bytes": 1635,
+      "sha256": "e385691e606b569203de4381df4cda9f91b63af0ace95dac5ea19e597c96ac4d"
+    },
+    {
+      "path": "nightly/scripts/runner_protocol.py",
+      "bytes": 11572,
+      "sha256": "6b9ca8ff9d2729081a1aa4feebdd45d38c1e0f9147900b326fbe0ac7b5fd7b8c"
+    },
+    {
+      "path": "nightly/scripts/runner_rules.py",
+      "bytes": 22371,
+      "sha256": "ccb69a9f5877770afd13fd4c2f1366f378a33176712b105eccc1c726e4b4e18c"
+    },
+    {
+      "path": "nightly/scripts/runner_service.py",
+      "bytes": 33328,
+      "sha256": "b6ba120e54aeb648b030196099468ae75b7a51acfcb7394d21b5b354e84a37e0"
+    },
+    {
+      "path": "nightly/scripts/runner_store.py",
+      "bytes": 10228,
+      "sha256": "d1e4ec845d7e73e87e55d6c1715311828ea0a997cb46524303e661a3492623a8"
+    },
+    {
+      "path": "nightly/scripts/session.py",
+      "bytes": 6966,
+      "sha256": "ebf1b81bb234a00650a349fabfe7e852cbe43720ff58ef5db0316f719f7df3ca"
+    },
+    {
+      "path": "nightly/scripts/session_arguments.py",
+      "bytes": 6946,
+      "sha256": "f0e9d916903bc9762423356778c95b8a46b230a87e3794efb51b783fc8437d6c"
+    },
+    {
+      "path": "nightly/scripts/session_export.py",
+      "bytes": 11182,
+      "sha256": "ec473fdb959e7f1e7ca4f2391329311361a459523d2e5296a95ea7442f3ba35b"
+    },
+    {
+      "path": "nightly/scripts/session_picker.py",
+      "bytes": 2569,
+      "sha256": "6f4f0b04c9203f73ad5503b5d447c1adea296f6c5fc1945168a35f4884b4c303"
+    },
+    {
+      "path": "nightly/scripts/session_presentation.py",
+      "bytes": 3663,
+      "sha256": "136eaa657dedf794697fd0b855df43980b5714f31e2ba5ff94fd1ca075f0f3a3"
+    },
+    {
+      "path": "nightly/scripts/session_store.py",
+      "bytes": 18159,
+      "sha256": "0defa7057c8dc5a969f5503c6153aacc9a8d1736567ab835c05d5d28b18d3a6e"
+    },
+    {
+      "path": "nightly/scripts/timer_menu.py",
+      "bytes": 4307,
+      "sha256": "8049e088f00eafdea034f744dc3e293b6390349f15d5463a394dda4b0d312987"
+    },
+    {
+      "path": "nightly/scripts/upper_context.py",
+      "bytes": 10873,
+      "sha256": "5c353cbf0e04a1ac9bf2bb95539587aa4003ee416e49b46b45c252f3571575b7"
+    },
+    {
+      "path": "nightly/scripts/upper_requests.py",
+      "bytes": 15549,
+      "sha256": "fb987eddfa965d3c78ad663858cb326912e1116e441717e5b47f7264db126033"
+    },
+    {
+      "path": "nightly/setup.sh",
+      "bytes": 113,
+      "sha256": "2eb24f39af970330fa1dba632b559244e8742cde13ba97b833c22f69b4265a31"
+    },
+    {
+      "path": "nightly/tests/fixtures.py",
+      "bytes": 1560,
+      "sha256": "8fcdee7978e5bba69ecc4719371a4178747e5ccf2b97163c9ad27531d685ef09"
+    },
+    {
+      "path": "nightly/tests/mock_codex.py",
+      "bytes": 6067,
+      "sha256": "1dbda0b991a7f3a6ff240487f0fb69a7a6af858aec2a4a15749ee0cf2d900329"
+    },
+    {
+      "path": "nightly/tests/native_smoke.py",
+      "bytes": 11392,
+      "sha256": "2784ff44ad6b2bcd709fd21d75473ebe025a4c32125d8a66221272df4de099b0"
+    },
+    {
+      "path": "nightly/tests/test_input.py",
+      "bytes": 4483,
+      "sha256": "e2336bbb8fa7cfcaed79a81eb58ede1a5ddd2f808162f884bbfb42ad27d42159"
+    },
+    {
+      "path": "nightly/tests/test_resilience.py",
+      "bytes": 8460,
+      "sha256": "df175f2a7244f1a87ce124309993288174b84074deb0c64357df5b5a4e1d52e8"
+    },
+    {
+      "path": "nightly/tests/test_rules.py",
+      "bytes": 31413,
+      "sha256": "fc0b607197307dcc5ecc4b0b25ac00fff07d32c1a500d87225dd103ffa2c5686"
+    },
+    {
+      "path": "nightly/tests/test_terminal.py",
+      "bytes": 13725,
+      "sha256": "a99acdb8d1bfe8b221b0ad85853e2259a09aab32e00c55047809c001a51167b1"
+    },
+    {
+      "path": "nightly.sh",
+      "bytes": 113,
+      "sha256": "507614b52feff769a028b4a601fdc95469fb8b9af763f5ee28b04cd63f9bbf4f"
+    }
+  ]
+}

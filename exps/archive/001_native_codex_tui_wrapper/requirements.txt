@@ -1,0 +1,3 @@
+textual>=0.50
+pyte>=0.8
+websockets>=12,<16

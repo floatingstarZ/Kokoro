@@ -1,0 +1,76 @@
+---
+name: kokoro-space
+description: 在 KoKoRo 当前工作目录发现、创建和联系 Agent、维护持久 Worker，读会话、定时投递、取消任务，或修改这些协作操作。适用于发给自己或指定 Agent 的定时消息。
+---
+
+共享入口是本文件旁的 `scripts/peers.py`。用它的绝对路径在当前 Codex 会话执行，以下示例假设已进入本 Skill 目录。可运行 `python3 scripts/peers.py --help` 查看现有命令。
+
+```sh
+python3 scripts/peers.py list
+python3 scripts/peers.py create qa
+python3 scripts/peers.py read qa --limit 5
+python3 scripts/peers.py send qa '请检查测试并在最终答复中报告结果' --return-result --key review-731
+python3 scripts/peers.py reply '检查结果在 workspace/review.md' --key result-731
+python3 scripts/peers.py status MESSAGE_ID
+python3 scripts/peers.py timer 测试 --every 5s --count 1 '5 秒定时测试，时间到。'
+python3 scripts/peers.py timer @me --every 10s --count 5 '这是个定时消息，请报告当前时间。'
+python3 scripts/peers.py cancel TIMER_ID
+```
+
+- 用 list 的 self 确认当前身份，按完整名称选择同一 Space 的目标。
+- send 只确认入队。保存返回的 id。用户要对方回信、汇报或返回结果时，优先使用 send --return-result。成功完成后 runner 将最终答复回传一次，已手动 reply 则不重复，失败、中断或无正文时请用 status 核实。发出后可结束当前轮，自己的下一轮才能接收回信。status 加消息 ID 可查询执行状态、结果和直接回信的 ID。
+- 回复本轮直接来信时使用 reply，避免按旧名误投。用户输入、定时和规则触发的轮次无可回复的直接消息。不要自动回信形成循环。
+- send、reply、timer 可选 --key。首次提交时为每件事选新键，重试必须复用原键和原参数。示例键仅示意。没有键时先通过 read 或 list 核对。定时任务只创建一次，告知目标、间隔、次数及取消 ID。
+- 用户要求改进操作时，直接编辑这里的脚本和相应示例。编排、参数、筛选和输出可在脚本里改，下一次运行即生效。优先用只读命令验证，投递测试用隔离 Space。改动会影响共享这份 Skill 的其他 Agent。
+
+## KoKoRo 决策分身
+
+主 Agent 创建自己的分身时使用同级 `kokoro` Skill。每个 Space 最多同时运行 20 个 Agent，空闲会话不占名额，超出并发上限的委托会排队，先用 list 确认已有分工，优先复用自己的 Worker。普通 send 不限消息层数，无需处理的回信到此结束。
+
+Goal 分身用 `python3 scripts/peers.py goal-accept '成果名' '具体证据'` 验收当前直属 Worker 的完成回信。每项只计一次，达标后停止派工。
+
+## 持久 Worker
+
+用 `workers` 找到自己的 Worker，按需复用或新建。新 Worker 有独立上下文，收到任务才启动。
+
+```sh
+python3 scripts/peers.py workers
+python3 scripts/peers.py worker 校对
+python3 scripts/peers.py send 校对 '检查这次修改并报告结果' --worker --return-result --key check-731
+```
+
+`--worker` 在入队前核对归属。按上面的回传约定查询结果。用户要求结束长期关系时，`python3 scripts/peers.py release 校对` 仅解除关联，历史和已派的普通任务保留。解除任一授权成员的关联会停止涉及该成员的整项有限返工，撤销排队中的返工消息。归属不改变 Space 内的访问权限。
+
+## 共享记录
+
+`$KOKORO_SPACE` 或 list 返回的 shared 是当前目录的公共空间。优先看 `agents/<名称>/conversation.jsonl` 最近 5 条和 `state.json`。按 turn_id 定位 `capture/index.jsonl` 的请求 id，再用 `python3 scripts/read_capture.py "$KOKORO_SPACE/agents/dev/capture" REQUEST_ID` 校验并恢复请求，附加 `--response` 获取响应。采集只在显式开启时可用。迁移时保留完整 Agent 目录和原生文件名。
+
+用 `events/` 核实投递记录。规则定义在 `triggers/*.yaml`，执行进度与配置错误见 `triggers/status.json`。新建普通定时消息优先使用 timer，避免重复建规则。
+
+用户要求在共享成果写好后唤醒同伴时，可在 `$KOKORO_SPACE/triggers/` 新建一个独立 YAML。先用 list 核对目标。下例只响应 `$KOKORO_SPACE/workspace/reports/result.json` 的下一次出现或更新，会附上路径。新建后核对 status.json 再交付文件。已有文件不会立即触发。
+
+```yaml
+when: {file: reports/result.json}
+then: {send: qa, message: "请核对总额，在最终答复中写出结论。"}
+```
+
+## 有限返工
+
+用户直接发起且希望负责人根据复核结果连续派工时，发起方在首轮用下列命令授权一次。先用 list 确认负责人的直属 Worker。保留返回的 id，重试复用原键、团队和额度。
+
+```sh
+python3 scripts/peers.py rework-start 负责人 '先复核，拒绝则派修再复验，通过即停止' --team 修复 复核 --limit 4 --key check-731
+python3 scripts/peers.py rework-status ID
+```
+
+负责人收到带返工提示的委托或回信后，用 `rework-status` 核对授权与剩余次数。用提示首行当轮的 decision 值替换 DECISION，每轮只选下一步，派出后结束本轮。
+
+```sh
+python3 scripts/peers.py rework-send DECISION 复核 '检查结果并给出结论'
+python3 scripts/peers.py rework-send DECISION 修复 '按复核指出的问题修复'
+python3 scripts/peers.py rework-stop ID
+```
+
+Worker 直接在最终答复中给结果。每次派工含初审消耗一次额度（上限 1–8），同一决定重试须保持目标和正文一致。回信自动触发负责人下一轮。通过或无法继续时停止，停止会撤销排队消息并阻止在途结果触发续办。发起方与负责人也可在用户直接轮次按 ID 查停。普通消息仍用 send，无法补开返工。
+
+Goal 的巡检员通过 `patrol_sid` 关联决策分身，独立于 Worker。收到巡检触发时用 `read`、`status` 检查对应团队，用最终答复的首行标记报告结果。`【正常】` 留在本会话，`【建议】`、`【已修复】` 和 `【异常】` 自动送达分身，无需另行 send 或 reply。

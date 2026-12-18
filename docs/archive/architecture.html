@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2214%22 fill=%22%2375e6e4%22/%3E%3Ctext x=%2232%22 y=%2244%22 font-size=%2238%22 text-anchor=%22middle%22 font-family=%22Arial%22 fill=%22%2308111f%22%3EK%3C/text%3E%3C/svg%3E">
+  <meta name="description" content="Kokoro current architecture: native Codex TUI, session control, storage, capture, and Supervisor infrastructure.">
+  <title>Kokoro · Architecture</title>
+  <style>
+    :root{--bg:#08111f;--panel:#0f1d31;--panel2:#13243b;--panel3:#172b45;--ink:#e8f0f7;--muted:#8da3b7;--line:#28415c;--cyan:#75e6e4;--blue:#82aaff;--amber:#ffcf70;--pink:#f3a8d8;--green:#8be6ae;--red:#ff9a9a;--shadow:0 24px 80px #0007;color-scheme:dark;font:14px/1.7 Inter,"SF Pro Display","Noto Sans SC",system-ui,sans-serif}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(circle at 80% -10%,#193a58 0,#08111f 40%),var(--bg);color:var(--ink)}a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}button,input{font:inherit}button{border:1px solid var(--line);background:#142840;color:var(--ink);border-radius:9px;padding:8px 12px;cursor:pointer}button:hover{border-color:var(--cyan);color:var(--cyan);background:#18334e}button:focus-visible,a:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}.shell{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh}.sidebar{position:sticky;top:0;height:100vh;padding:28px 20px;border-right:1px solid #1d344c;background:linear-gradient(180deg,#0c1a2c,#091321);display:flex;flex-direction:column}.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;letter-spacing:.08em}.mark{width:30px;height:30px;display:grid;place-items:center;border-radius:9px;background:linear-gradient(135deg,var(--cyan),var(--blue));color:#07111f}.eyebrow{margin-top:26px;color:var(--cyan);font-size:10px;letter-spacing:.18em;text-transform:uppercase}.side-copy{color:var(--muted);font-size:12px;margin:7px 0 24px}.nav{display:grid;gap:5px}.nav a{padding:9px 11px;border-radius:8px;color:#a9bdd0;font-size:13px}.nav a:hover,.nav a.active{background:#16314a;color:#fff;text-decoration:none}.sidebar-foot{margin-top:auto;padding-top:18px;border-top:1px solid var(--line);color:#71889e;font-size:11px}.main{max-width:1540px;min-width:0;width:100%;padding:26px 42px 80px;margin:auto}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:14px;color:var(--muted);font-size:12px;margin-bottom:20px}.toolbar-actions{display:flex;gap:8px;align-items:center}.status{display:inline-flex;align-items:center;gap:7px;padding:5px 9px;border:1px solid #2b5c53;border-radius:99px;color:var(--green);background:#0d2728;font-size:11px}.status i{width:7px;height:7px;background:var(--green);border-radius:50%;box-shadow:0 0 12px var(--green)}.hero{position:relative;overflow:hidden;padding:40px;border:1px solid #294968;border-radius:22px;background:linear-gradient(125deg,#10283fdd,#13354caa 55%,#261d40aa);box-shadow:var(--shadow);margin-bottom:18px}.hero:after{content:"";position:absolute;inset:-50% -10% auto auto;width:430px;height:430px;border-radius:50%;background:radial-gradient(circle,#62e3e955,transparent 68%);pointer-events:none}.hero h1{font-size:clamp(28px,4vw,54px);line-height:1.13;letter-spacing:-.04em;margin:12px 0 15px;max-width:820px}.hero p{max-width:850px;color:#b9cbda;margin:0;font-size:16px}.kicker{color:var(--cyan);font-size:11px;letter-spacing:.16em;text-transform:uppercase}.hero-actions{display:flex;gap:9px;margin-top:24px;flex-wrap:wrap}.primary{border-color:var(--cyan);background:var(--cyan);color:#07111f;font-weight:700}.primary:hover{background:#a8fffa;color:#07111f}.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:18px 0 28px}.stat{padding:16px 17px;border:1px solid var(--line);border-radius:13px;background:#0d1a2c}.stat strong{display:block;color:#fff;font-size:22px;line-height:1.3}.stat span{color:var(--muted);font-size:11px}.section{margin-top:36px;scroll-margin-top:22px}.section-head{display:flex;justify-content:space-between;align-items:end;gap:14px;margin-bottom:13px}.section h2{font-size:26px;line-height:1.25;margin:0;letter-spacing:-.025em}.section-lede{color:var(--muted);max-width:760px;margin:4px 0 0}.board-wrap{border:1px solid var(--line);border-radius:18px;background:linear-gradient(180deg,#0c1a2b,#0b1726);box-shadow:0 18px 55px #0004;overflow:hidden}.board-toolbar{display:flex;align-items:center;gap:8px;padding:13px 16px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px}.board-toolbar .spacer{flex:1}.legend{display:flex;gap:12px;flex-wrap:wrap}.legend span{display:inline-flex;align-items:center;gap:5px}.legend i{width:8px;height:8px;border-radius:3px;display:inline-block}.legend .ui{background:var(--cyan)}.legend .control{background:var(--blue)}.legend .compute{background:var(--pink)}.legend .evidence{background:var(--amber)}.board{position:relative;min-height:650px;padding:26px;background-image:linear-gradient(#14314b33 1px,transparent 1px),linear-gradient(90deg,#14314b33 1px,transparent 1px);background-size:34px 34px;overflow:auto}.board svg{display:block;width:100%;min-width:0;height:auto}.node{cursor:pointer;transition:filter .16s,transform .16s}.node:hover,.node.selected{filter:brightness(1.28) drop-shadow(0 0 12px #75e6e466)}.node rect{stroke-width:1.4}.node text{font-family:Inter,"Noto Sans SC",system-ui,sans-serif;pointer-events:none}.node .title{font-size:15px;font-weight:700;fill:#f2f7fb}.node .sub{font-size:11px;fill:#9db5c8}.node.ui rect{fill:#123c4a;stroke:#4fc7c3}.node.control rect{fill:#142f55;stroke:#668fe3}.node.compute rect{fill:#3a2347;stroke:#d18cc2}.node.evidence rect{fill:#433820;stroke:#e7b75d}.node.resource rect{fill:#1e3431;stroke:#77caa1}.edge{fill:none;stroke:#66839b;stroke-width:1.7;stroke-dasharray:0;marker-end:url(#arrow)}.edge.dashed{stroke-dasharray:6 6;stroke:#71869a}.edge-label{font-size:10px;fill:#9cb3c5}.layer{font-size:11px;letter-spacing:.14em;fill:#66849e;text-transform:uppercase}.callout{display:grid;grid-template-columns:1.1fr .9fr;gap:14px;margin-top:14px}.inspector,.invariants{padding:18px 20px;border:1px solid var(--line);border-radius:14px;background:#0e1c2d}.inspector h3,.invariants h3{margin:0 0 7px;font-size:14px;color:var(--cyan)}.inspector p,.invariants p{margin:0;color:#aec0cf;font-size:13px}.invariants ul{padding-left:19px;margin:8px 0 0;color:#b5c6d3;font-size:12px}.invariants li{margin:4px 0}.flow-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.flow-card{position:relative;padding:18px 17px;border:1px solid var(--line);border-radius:13px;background:#0e1c2d;min-height:150px}.flow-card:after{content:"→";position:absolute;right:-18px;top:54px;color:#5e7d96;font-size:24px}.flow-card:last-child:after{display:none}.flow-card .num{color:var(--cyan);font-size:11px;font-weight:700;letter-spacing:.1em}.flow-card h3{font-size:15px;margin:7px 0 5px}.flow-card p{margin:0;color:var(--muted);font-size:12px}.flow-card code{display:block;margin-top:11px;color:#d4e9f0;font-size:11px;white-space:pre-wrap}.path-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.path{padding:18px 20px;border:1px solid var(--line);border-radius:14px;background:#0e1c2d}.path-head{display:flex;justify-content:space-between;gap:10px;align-items:start}.path h3{margin:0;font-size:15px}.tag{border-radius:99px;padding:2px 8px;font-size:10px;white-space:nowrap}.tag.done{color:var(--green);background:#123126;border:1px solid #2b6a50}.tag.exp{color:var(--amber);background:#342916;border:1px solid #775b2b}.tag.future{color:#aab8c7;background:#202d3c;border:1px solid #46576a}.path p{color:var(--muted);font-size:12px;margin:7px 0}.path pre,.example pre{position:relative;overflow:auto;margin:11px 0 0;padding:13px 14px;border:1px solid #243b53;border-radius:9px;background:#091421;color:#cde3ed;font:12px/1.6 "SFMono-Regular",Consolas,monospace}.copy{float:right;font-size:10px;padding:4px 7px;margin:-3px -3px 0 8px}.note-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.note{padding:18px 20px;border:1px solid var(--line);border-radius:14px;background:#0e1c2d}.note h3{margin:0 0 7px;font-size:15px}.note p{margin:0;color:var(--muted);font-size:12px}.note.good{border-top:3px solid var(--green)}.note.warn{border-top:3px solid var(--amber)}.note.limit{border-top:3px solid var(--pink)}.examples{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}.example{padding:19px 20px;border:1px solid var(--line);border-radius:15px;background:linear-gradient(145deg,#102137,#0c192a)}.example h3{margin:0;font-size:16px}.example .caption{margin:5px 0 11px;color:var(--muted);font-size:12px}.example pre{margin-top:10px}.example small{display:block;margin-top:9px;color:#738da3;font-size:11px}.matrix{width:100%;border-collapse:collapse;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0e1c2d;font-size:12px}.matrix th,.matrix td{padding:12px 14px;border-bottom:1px solid #20364d;text-align:left;vertical-align:top}.matrix th{color:#93acc1;background:#13263c;font-weight:600}.matrix td{color:#b8c9d6}.matrix tr:last-child td{border-bottom:0}.footer{margin-top:40px;padding:20px 0;border-top:1px solid var(--line);color:#71899f;font-size:11px}.toast{position:fixed;right:22px;bottom:22px;padding:10px 14px;border:1px solid #3e7480;border-radius:9px;background:#102c3c;color:#d9f4f5;box-shadow:var(--shadow);opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}.toast.show{opacity:1;transform:none}.mobile-nav{display:none}
+    @media(max-width:1120px){.shell{grid-template-columns:210px 1fr}.main{padding:22px 24px}.stats{grid-template-columns:repeat(3,1fr)}.flow-grid{grid-template-columns:repeat(2,1fr)}.flow-card:nth-child(2):after{display:none}.note-grid{grid-template-columns:1fr}.examples,.path-grid{grid-template-columns:1fr}}
+    @media(max-width:760px){.shell{display:block}.sidebar{display:none}.mobile-nav{display:flex;position:sticky;top:0;z-index:5;padding:10px 13px;background:#0b1828dd;backdrop-filter:blur(12px);border-bottom:1px solid var(--line);align-items:center;justify-content:space-between}.main{padding:18px 14px 55px;overflow-x:hidden}.toolbar{align-items:flex-start;flex-wrap:wrap}.hero{padding:28px 22px}.hero h1{font-size:34px}.stats{grid-template-columns:repeat(2,1fr)}.stat:last-child{grid-column:1/-1}.section h2{font-size:23px}.board{padding:14px}.board svg{min-width:900px}.callout{grid-template-columns:1fr}.flow-grid{grid-template-columns:1fr}.flow-card:after{content:"↓";right:auto;top:auto;bottom:-22px;left:50%;z-index:1}.flow-card:nth-child(2):after{display:block}.flow-card:last-child:after{display:none}}
+    @media print{.sidebar,.mobile-nav,.toolbar-actions,.hero-actions,.board-toolbar,.copy,.mermaid-zoom,.mermaid-modal{display:none!important}.shell{display:block}.main{max-width:none;padding:0}.hero{box-shadow:none;border:1px solid #bbb;color:#111;background:#fff}.hero p,.section-lede,.path p,.note p,.flow-card p{color:#333}.board-wrap,.path,.note,.example,.flow-card,.stat,.mermaid-card{break-inside:avoid;box-shadow:none}.board{overflow:visible}.mermaid-canvas{overflow:visible}.mermaid-canvas svg{min-width:0!important}.footer{color:#333}}
+    .sequence-grid{display:grid;grid-template-columns:1fr;gap:16px}.reference-diagrams{display:grid;grid-template-columns:1fr;gap:18px}.mermaid-card{border:1px solid #d4e5e9;border-radius:16px;background:#fbfdfd;overflow:hidden;box-shadow:0 8px 24px #163b4c0a;color:#182537}.mermaid-card figcaption{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:15px 20px;background:#edf6f7;color:#31596a;font-size:13px}.mermaid-card figcaption b{color:#126a75}.mermaid-card figcaption span:last-child{color:#6d8492;font-size:11px}.mermaid-zoom{font-size:12px;white-space:nowrap;padding:4px 10px;border-color:#b8d4d8;background:#fff;color:#126a75}.mermaid-zoom:hover{background:#e4f4f4;color:#0d5963}.reference-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#6d8492;font-size:11px}.diagram-status{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid #b9d6da;border-radius:99px;background:#edf8f8;color:#126a75}.diagram-status::before{content:"";width:6px;height:6px;border-radius:50%;background:#7bb6bb}.diagram-status.ready::before{background:#2f9b6b;box-shadow:0 0 0 3px #d4f0e2}.diagram-status.error{color:#a5342e;background:#fff0ed;border-color:#edc8c1}.diagram-status.error::before{background:#c75a4d}.mermaid-copy{padding:18px 22px;background:#fff}.mermaid-copy p{margin:0;color:#5c6e82;font-size:13px}.mermaid-canvas{padding:20px 18px;overflow:auto;background:#fbfdfd;min-height:150px}.mermaid-canvas svg{display:block;width:100%;min-width:900px;height:auto}.mermaid-card details{border-top:1px solid #dce6ed;padding:10px 18px;background:#f8fbfc;color:#5c6e82;font-size:12px}.mermaid-card summary{cursor:pointer}.mermaid-card details pre{max-height:320px;overflow:auto;background:#f4f7fa;color:#304a5b;border-radius:8px;padding:13px;font-size:11px;white-space:pre-wrap}.mermaid-error{padding:16px;color:#a5342e;background:#fff0ed;border-radius:8px;font-size:12px}.mermaid-modal{border:1px solid #c6dce0;border-radius:16px;width:min(96vw,1700px);max-height:94vh;padding:0;color:#182537;background:#fbfdfd;box-shadow:0 26px 90px #001b2c55}.mermaid-modal::backdrop{background:#071827dd}.mermaid-modal header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:15px 22px;background:#edf6f7;border-bottom:1px solid #d4e5e9;position:sticky;top:0;z-index:1}.mermaid-modal header strong{color:#126a75}.mermaid-modal header button{border-color:#b8d4d8;background:#fff;color:#31596a;padding:5px 10px}.mermaid-modal .modal-canvas{padding:24px;overflow:auto;max-height:84vh;background:#fbfdfd}.mermaid-modal .modal-canvas svg{display:block;min-width:900px;width:100%;max-width:none;height:auto}@media(max-width:760px){.mermaid-card figcaption{align-items:flex-start;flex-direction:column}.mermaid-canvas svg{min-width:800px}.mermaid-modal{width:calc(100vw - 20px)}.mermaid-modal .modal-canvas{padding:12px}.mermaid-modal .modal-canvas svg{min-width:800px}}.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.detail-card{padding:19px 20px;border:1px solid var(--line);border-radius:15px;background:linear-gradient(145deg,#102137,#0c192a);min-width:0}.detail-card.wide{grid-column:1/-1}.detail-card:nth-child(2){grid-column:1;grid-row:2}.detail-card:nth-child(3){grid-column:2;grid-row:2}.detail-card:nth-child(4){grid-column:1;grid-row:3}.detail-card:nth-child(5){grid-column:2;grid-row:3}.detail-card:nth-child(6){grid-row:4}.detail-card:nth-child(7){grid-row:5}.detail-card h3{margin:0 0 6px;font-size:16px}.detail-card p{margin:0 0 12px;color:var(--muted);font-size:12px}.detail-card .detail-caption{color:#7e98ad;font-size:11px;margin:10px 0 0}.detail-svg{display:block;width:100%;height:auto;background:#091421;border:1px solid #243b53;border-radius:10px}.detail-svg text{font-family:Inter,"Noto Sans SC",system-ui,sans-serif}.d-box{fill:#142f55;stroke:#668fe3;stroke-width:1.4}.d-box.ui{fill:#123c4a;stroke:#4fc7c3}.d-box.compute{fill:#3a2347;stroke:#d18cc2}.d-box.evidence{fill:#433820;stroke:#e7b75d}.d-box.resource{fill:#1e3431;stroke:#77caa1}.d-title{fill:#f2f7fb;font-size:13px;font-weight:700}.d-sub{fill:#a2b8c8;font-size:10px}.d-line{stroke:#6d899e;stroke-width:1.5;fill:none;marker-end:url(#detail-arrow)}.d-line.dash{stroke-dasharray:5 5}.d-label{fill:#9bb2c5;font-size:9px}.spec-table{width:100%;border-collapse:collapse;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0b1726;font-size:12px}.spec-table th,.spec-table td{padding:10px 11px;border-bottom:1px solid #20364d;text-align:left;vertical-align:top}.spec-table th{color:#9eb5c8;background:#13263c;font-weight:600}.spec-table td{color:#b8c9d6}.spec-table tr:last-child td{border-bottom:0}.state-flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:14px;border:1px solid #243b53;border-radius:10px;background:#091421}.state-node{padding:8px 10px;border:1px solid #4b7290;border-radius:8px;background:#132b40;color:#d6e8f0;font-size:11px}.state-node.good{border-color:#4b9b79;background:#123128}.state-node.warn{border-color:#a67b39;background:#342916}.state-arrow{color:#77a4b9;font-size:16px}.detail-list{padding-left:18px;margin:8px 0;color:#b8c9d6;font-size:12px}.detail-list li{margin:5px 0}.runbook{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.runbook-step{padding:14px;border:1px solid var(--line);border-radius:11px;background:#0e1c2d}.runbook-step b{display:block;color:var(--cyan);font-size:11px;letter-spacing:.08em}.runbook-step strong{display:block;margin:4px 0;font-size:14px}.runbook-step span{color:var(--muted);font-size:11px}@media(max-width:1120px){.detail-grid{grid-template-columns:1fr}.detail-card.wide{grid-column:auto}.detail-card:nth-child(n){grid-column:auto;grid-row:auto}.runbook{grid-template-columns:1fr}}.sequence-card{border:1px solid var(--line);border-radius:15px;background:#0e1c2d;overflow:hidden}.sequence-card.wide{grid-column:1/-1}.sequence-card header{padding:16px 18px 8px}.sequence-card h3{margin:0;font-size:15px}.sequence-card header p{margin:4px 0 0;color:var(--muted);font-size:12px}.sequence-canvas{padding:6px 12px 15px;overflow:auto}.sequence-canvas svg{display:block;width:100%;min-width:1050px;height:auto}.sequence-canvas text{font-family:Inter,"Noto Sans SC",system-ui,sans-serif}.seq-actor{fill:#bcd0dd;font-size:12px;font-weight:700}.seq-line{stroke:#47637d;stroke-width:1;stroke-dasharray:5 5}.seq-arrow{stroke:#74d9d7;stroke-width:1.7;fill:none;marker-end:url(#seq-arrow)}.seq-arrow.alt{stroke:#ffcf70;stroke-dasharray:5 4}.seq-label{fill:#9bb2c5;font-size:10px}.seq-note{fill:#718ba1;font-size:10px}.seq-pill{fill:#153348;stroke:#2e6178;stroke-width:1}.seq-pill-text{fill:#c8e8ed;font-size:10px}.sequence-key{display:flex;gap:12px;flex-wrap:wrap;padding:0 18px 15px;color:var(--muted);font-size:11px}.sequence-key span{display:inline-flex;align-items:center;gap:6px}.sequence-key i{width:20px;height:2px;background:var(--cyan);display:inline-block}.sequence-key i.alt{background:var(--amber);border-top:2px dashed var(--amber);height:0}
+    body{overflow-x:hidden}
+    @media(max-width:1120px){.sequence-grid{grid-template-columns:1fr}.sequence-card.wide{grid-column:auto}}
+  </style>
+</head>
+<body>
+  <div class="mobile-nav"><div class="brand"><span class="mark">K</span><span>KOKORO</span></div><button id="mobileMenu">Sections</button></div>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="mark">K</span><span>KOKORO</span></div>
+      <div class="eyebrow">架构图 / 当前实现</div>
+      <p class="side-copy">把 Codex 原生会话、持久控制面、证据和主动监管放在同一张可验证的图上。</p>
+      <nav class="nav" aria-label="章节导航">
+        <a href="#overview">总览</a><a href="#system">系统架构</a><a href="#design-detail">详细设计</a><a href="#reference-diagrams">正式图示</a><a href="#sequences">时序图</a><a href="#sequences-extended">更多时序</a><a href="#paths">运行路径</a><a href="#examples">使用示例</a><a href="#practice">实践原则</a><a href="#status">状态与边界</a>
+      </nav>
+      <div class="sidebar-foot">更新：2026-11-16<br>当前实验：001–005r<br><br><a href="HANDOFF.md">查看 HANDOFF ↗</a><br><a href="IMPLEMENTATION_PLAN_CN_supervisor.html">011 Supervisor 设计稿 ↗</a></div>
+    </aside>
+    <main class="main">
+      <div class="toolbar"><span>文档 / 架构 / KOKORO</span><div class="toolbar-actions"><span class="status"><i></i> 本机实验原型</span><button id="print">打印 / PDF</button></div></div>
+      <header class="hero" id="overview">
+        <div class="kicker">围绕 Codex 原生运行时的个人控制层</div>
+        <h1>一个原生 Codex 画面。<br>四个持久化平面。</h1>
+        <p>Kokoro 不替换 Codex 的对话运行时，而是在原生 PTY 和 app-server 周围增加一层薄控制面：session 可以恢复、存储、备份、观测，并逐步接入 Supervisor，而不把权威聊天历史复制到第二套系统。</p>
+        <div class="hero-actions"><a class="primary" href="#system"><button class="primary">查看系统架构 ↓</button></a><button id="copyArchitecture">复制架构摘要</button><a href="../../exps/archive/001_005r_grok_control_plane/README.md"><button>打开 005r README</button></a></div>
+      </header>
+      <section class="stats" aria-label="架构事实"><div class="stat"><strong>原生 PTY</strong><span>浏览器渲染真实 Codex TUI</span></div><div class="stat"><strong>SQLite</strong><span>逻辑 session 与控制元数据</span></div><div class="stat"><strong>CODEX_HOME</strong><span>原生 JSONL 仍由 Codex 管理</span></div><div class="stat"><strong>Lossless</strong><span>PTY 与 transport 证据链</span></div><div class="stat"><strong>17 张</strong><span>架构、状态、时序与 runbook</span></div></section>
+
+      <section class="section" id="system">
+        <div class="section-head"><div><h2>系统架构图</h2><p class="section-lede">点击组件可以查看职责、对应源码和实际文件。实线表示当前运行路径，虚线表示可选证据路径或后续控制路径。</p></div></div>
+        <div class="board-wrap">
+          <div class="board-toolbar"><span>交互式架构图 / 点击节点</span><span class="spacer"></span><div class="legend"><span><i class="ui"></i>界面</span><span><i class="control"></i>控制面</span><span><i class="compute"></i>计算面</span><span><i class="evidence"></i>证据</span></div></div>
+          <div class="board">
+            <svg viewBox="0 0 1180 620" role="img" aria-label="Kokoro architecture diagram">
+              <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#66839b"/></marker></defs>
+              <text class="layer" x="26" y="30">用户界面</text><text class="layer" x="26" y="180">控制平面</text><text class="layer" x="26" y="342">计算平面</text><text class="layer" x="26" y="500">证据 / 资源</text>
+              <path class="edge" d="M185 93 C370 12 715 12 915 93"/><path class="edge" d="M475 93 C650 48 790 48 915 93"/><path class="edge" d="M765 93 H915"/>
+              <path class="edge" d="M405 265 V470"/><path class="edge" d="M695 265 V300"/><path class="edge" d="M1027 265 C840 345 560 405 405 470"/>
+              <path class="edge" d="M765 343 H915"/><path class="edge" d="M475 343 C555 385 620 430 695 470"/><path class="edge" d="M695 387 C620 420 510 445 405 470"/>
+              <path class="edge dashed" d="M1027 387 C930 430 820 430 695 470"/>
+              <text class="edge-label" x="300" y="38">可替换入口</text><text class="edge-label" x="545" y="62">可替换入口</text><text class="edge-label" x="796" y="84">控制操作</text>
+              <text class="edge-label" x="418" y="382">原生文件</text><text class="edge-label" x="706" y="282">thread / turn</text><text class="edge-label" x="807" y="331">模型请求</text><text class="edge-label" x="932" y="425">可选 API capture</text>
+              <g class="node ui" data-node="browser"><rect x="40" y="55" width="145" height="76" rx="12"/><text class="title" x="58" y="84">浏览器 Web TUI</text><text class="sub" x="58" y="107">xterm.js · 复制画面</text></g>
+              <g class="node ui" data-node="native"><rect x="335" y="55" width="140" height="76" rx="12"/><text class="title" x="353" y="84">本机 TUI</text><text class="sub" x="353" y="107">同一套 Codex 按键</text></g>
+              <g class="node ui" data-node="cli"><rect x="625" y="55" width="140" height="76" rx="12"/><text class="title" x="643" y="84">CLI / 脚本</text><text class="sub" x="643" y="107">session · goal · capture</text></g>
+              <g class="node control" data-node="manager"><rect x="915" y="55" width="225" height="76" rx="12"/><text class="title" x="934" y="84">Session Manager</text><text class="sub" x="934" y="107">恢复 · fork · 停止 · 存储</text></g>
+              <g class="node control" data-node="store"><rect x="335" y="185" width="140" height="80" rx="12"/><text class="title" x="353" y="215">SessionStore</text><text class="sub" x="353" y="238">SQLite · 幂等</text></g>
+              <g class="node control" data-node="supervisor"><rect x="625" y="185" width="140" height="80" rx="12"/><text class="title" x="643" y="215">Primary Supervisor</text><text class="sub" x="643" y="238">Role · Mode · Memory · Approval</text></g>
+              <g class="node control" data-node="storage"><rect x="915" y="185" width="225" height="80" rx="12"/><text class="title" x="934" y="215">StorageManager</text><text class="sub" x="934" y="238">CODEX_HOME · 备份/载入</text></g>
+              <g class="node compute" data-node="pty"><rect x="335" y="300" width="140" height="87" rx="12"/><text class="title" x="353" y="332">Codex PTY</text><text class="sub" x="353" y="355">codex --yolo</text><text class="sub" x="353" y="372">真实 ANSI / VT 流</text></g>
+              <g class="node compute" data-node="app"><rect x="625" y="300" width="140" height="87" rx="12"/><text class="title" x="643" y="332">app-server</text><text class="sub" x="643" y="355">thread / turn RPC</text><text class="sub" x="643" y="372">原生历史</text></g>
+              <g class="node compute" data-node="gateway"><rect x="915" y="300" width="225" height="87" rx="12"/><text class="title" x="934" y="332">LLM / OAuth 链路</text><text class="sub" x="934" y="355">gateway · bridge · provider</text><text class="sub" x="934" y="372">可选 transport capture</text></g>
+              <g class="node evidence" data-node="native-history"><rect x="335" y="470" width="140" height="87" rx="12"/><text class="title" x="353" y="502">原生历史</text><text class="sub" x="353" y="525">CODEX_HOME/sessions</text><text class="sub" x="353" y="542">Codex 是权威来源</text></g>
+              <g class="node evidence" data-node="capture"><rect x="625" y="470" width="140" height="87" rx="12"/><text class="title" x="643" y="502">Capture 证据</text><text class="sub" x="643" y="525">PTY + proxy</text><text class="sub" x="643" y="542">原始字节 / 关联</text></g>
+              <g class="node resource" data-node="workspace"><rect x="915" y="470" width="225" height="87" rx="12"/><text class="title" x="934" y="502">Workspace / 资源</text><text class="sub" x="934" y="525">git · 文件 · 外部 API</text><text class="sub" x="934" y="542">真实副作用发生处</text></g>
+            </svg>
+          </div>
+        </div>
+        <div class="callout"><div class="inspector"><h3 id="inspectorTitle">如何阅读这张图</h3><p id="inspectorText">中间路径保持很薄：浏览器只展示真实 PTY，持久元数据和证据保存在 Codex 旁边。点击节点即可查看它对应的职责、文件和命令。</p></div><div class="invariants"><h3>保持可信的工程不变量</h3><ul><li>原生 session JSONL 是聊天历史的权威来源。</li><li>SQLite 保存控制元数据和收据，不复制第二份聊天记录。</li><li>unknown 结果必须保留并核实后才能重试。</li><li>切换存储和载入备份前不能有 live PTY。</li></ul></div></div>
+      </section>
+
+      <section class="section" id="design-detail">
+        <div class="section-head"><div><h2>详细设计、职责与边界</h2><p class="section-lede">这一层是初始设计稿里缺失的“工程细节”：进程如何部署、数据谁拥有、session 如何演化、证据如何保存，以及出错时系统明确不做什么。</p></div></div>
+        <div class="detail-grid">
+          <article class="detail-card wide"><h3>图 07 · 部署拓扑：界面、控制、计算、证据分层</h3><p>浏览器和本机 TUI 是两个入口；Session Manager 负责 PTY 生命期；app-server 负责原生 thread/turn；StorageManager 和 capture 只保留控制与证据。</p><svg class="detail-svg" viewBox="0 0 980 315" role="img" aria-label="Kokoro deployment topology"><defs><marker id="detail-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6d899e"/></marker></defs><rect class="d-box ui" x="30" y="36" width="180" height="55" rx="10"/><text class="d-title" x="50" y="61">Browser / xterm.js</text><text class="d-sub" x="50" y="79">WebSocket · session actions</text><rect class="d-box ui" x="250" y="36" width="180" height="55" rx="10"/><text class="d-title" x="270" y="61">Native TUI / CLI</text><text class="d-sub" x="270" y="79">same local Codex</text><rect class="d-box" x="500" y="36" width="210" height="55" rx="10"/><text class="d-title" x="520" y="61">Session Manager</text><text class="d-sub" x="520" y="79">PTY · profile · mode · stop</text><rect class="d-box" x="780" y="36" width="170" height="55" rx="10"/><text class="d-title" x="800" y="61">Control Plane</text><text class="d-sub" x="800" y="79">role · memory · approval</text><path class="d-line" d="M210 64H500" marker-end="url(#detail-arrow-1)"/><path class="d-line" d="M430 75C465 90 470 64 500 64" marker-end="url(#detail-arrow-1)"/><path class="d-line" d="M710 64H780" marker-end="url(#detail-arrow-1)"/><text class="d-label" x="325" y="53">HTTP / WebSocket</text><rect class="d-box compute" x="115" y="145" width="210" height="60" rx="10"/><text class="d-title" x="135" y="171">Codex PTY</text><text class="d-sub" x="135" y="190">codex --yolo · ANSI/VT</text><rect class="d-box compute" x="390" y="145" width="210" height="60" rx="10"/><text class="d-title" x="410" y="171">Codex app-server</text><text class="d-sub" x="410" y="190">thread / turn / history</text><rect class="d-box compute" x="665" y="145" width="210" height="60" rx="10"/><text class="d-title" x="685" y="171">LLM / OAuth stack</text><text class="d-sub" x="685" y="190">gateway · provider</text><path class="d-line" d="M605 91C520 115 310 120 220 145" marker-end="url(#detail-arrow-1)"/><path class="d-line" d="M605 91V145" marker-end="url(#detail-arrow-1)"/><path class="d-line" d="M600 175H665" marker-end="url(#detail-arrow-1)"/><rect class="d-box evidence" x="115" y="250" width="210" height="48" rx="10"/><text class="d-title" x="135" y="279">Native sessions</text><rect class="d-box evidence" x="390" y="250" width="210" height="48" rx="10"/><text class="d-title" x="410" y="279">PTY / transport capture</text><rect class="d-box resource" x="665" y="250" width="210" height="48" rx="10"/><text class="d-title" x="685" y="279">Workspace / external resources</text><path class="d-line" d="M220 205V250" marker-end="url(#detail-arrow-1)"/><path class="d-line" d="M495 205V250" marker-end="url(#detail-arrow-1)"/><path class="d-line dash" d="M770 205V250" marker-end="url(#detail-arrow-1)"/></svg><p class="detail-caption">实线是当前主要路径；虚线资源路径表示可能产生副作用，仍需要更高层审批策略。</p></article>
++
++          <article class="detail-card"><h3>图 08 · Session 生命周期</h3><p>显示名可以改变，native ID 不变；浏览器断开不等于 session 停止。</p><svg class="detail-svg" viewBox="0 0 600 255" role="img" aria-label="Session lifecycle"><defs><marker id="detail-arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6d899e"/></marker></defs><rect class="d-box" x="24" y="35" width="105" height="42" rx="8"/><text class="d-title" x="43" y="61">created</text><rect class="d-box" x="180" y="35" width="105" height="42" rx="8"/><text class="d-title" x="202" y="61">starting</text><rect class="d-box compute" x="336" y="35" width="105" height="42" rx="8"/><text class="d-title" x="365" y="61">running</text><rect class="d-box" x="492" y="35" width="84" height="42" rx="8"/><text class="d-title" x="515" y="61">idle</text><path class="d-line" d="M129 56H180" marker-end="url(#detail-arrow-2)"/><path class="d-line" d="M285 56H336" marker-end="url(#detail-arrow-2)"/><path class="d-line" d="M441 56H492" marker-end="url(#detail-arrow-2)"/><path class="d-line dash" d="M534 77V130H390" marker-end="url(#detail-arrow-2)"/><text class="d-label" x="398" y="124">turn completed</text><rect class="d-box evidence" x="336" y="150" width="105" height="42" rx="8"/><text class="d-title" x="357" y="176">stopped</text><rect class="d-box" x="180" y="150" width="105" height="42" rx="8"/><text class="d-title" x="198" y="176">unknown</text><path class="d-line" d="M336 171H285" marker-end="url(#detail-arrow-2)"/><path class="d-line" d="M232 150V77" marker-end="url(#detail-arrow-2)"/><text class="d-label" x="40" y="225">resume / fork 从 native session 重新创建 PTY</text></svg></article>
++
++          <article class="detail-card"><h3>图 09 · 控制面数据模型</h3><p>控制面只保存角色、索引、决策和收据；完整对话历史继续由 Codex 管理。</p><svg class="detail-svg" viewBox="0 0 600 255" role="img" aria-label="Control plane data model"><defs><marker id="detail-arrow-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6d899e"/></marker></defs><rect class="d-box" x="30" y="30" width="130" height="48" rx="8"/><text class="d-title" x="53" y="59">Profile</text><rect class="d-box" x="235" y="30" width="130" height="48" rx="8"/><text class="d-title" x="268" y="59">Session</text><rect class="d-box compute" x="440" y="30" width="130" height="48" rx="8"/><text class="d-title" x="467" y="59">Native thread</text><path class="d-line" d="M160 54H235" marker-end="url(#detail-arrow-3)"/><path class="d-line" d="M365 54H440" marker-end="url(#detail-arrow-3)"/><rect class="d-box evidence" x="30" y="130" width="130" height="48" rx="8"/><text class="d-title" x="63" y="159">Memory</text><rect class="d-box" x="235" y="130" width="130" height="48" rx="8"/><text class="d-title" x="266" y="159">Approval</text><rect class="d-box evidence" x="440" y="130" width="130" height="48" rx="8"/><text class="d-title" x="470" y="159">Capture</text><path class="d-line" d="M95 78V130" marker-end="url(#detail-arrow-3)"/><path class="d-line" d="M300 78V130" marker-end="url(#detail-arrow-3)"/><path class="d-line" d="M505 78V130" marker-end="url(#detail-arrow-3)"/><text class="d-label" x="39" y="215">kokoro-control.json</text><text class="d-label" x="246" y="215">kokoro.sqlite3</text><text class="d-label" x="449" y="215">captures/ + manifest</text></svg></article>
++
++          <article class="detail-card"><h3>图 10 · 存储和证据关系</h3><p>可移动的 storage root 包含 native session、control index、memory/approval 和 capture；认证文件只桥接。</p><svg class="detail-svg" viewBox="0 0 980 250" role="img" aria-label="Storage and evidence"><defs><marker id="detail-arrow-4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6d899e"/></marker></defs><rect class="d-box resource" x="25" y="36" width="200" height="58" rx="10"/><text class="d-title" x="48" y="62">Storage root</text><text class="d-sub" x="48" y="81">native home / portable root</text><rect class="d-box evidence" x="275" y="25" width="180" height="48" rx="9"/><text class="d-title" x="297" y="54">sessions/ JSONL</text><rect class="d-box" x="275" y="101" width="180" height="48" rx="9"/><text class="d-title" x="297" y="130">kokoro.sqlite3</text><rect class="d-box evidence" x="525" y="25" width="180" height="48" rx="9"/><text class="d-title" x="547" y="54">captures/</text><rect class="d-box" x="525" y="101" width="180" height="48" rx="9"/><text class="d-title" x="547" y="130">control.json</text><rect class="d-box" x="775" y="62" width="180" height="48" rx="9"/><text class="d-title" x="798" y="91">backups/*.zip</text><path class="d-line" d="M225 64H275" marker-end="url(#detail-arrow-4)"/><path class="d-line" d="M225 64C245 110 255 125 275 125" marker-end="url(#detail-arrow-4)"/><path class="d-line" d="M225 64C335 10 430 35 525 49" marker-end="url(#detail-arrow-4)"/><path class="d-line" d="M225 64C360 160 430 142 525 125" marker-end="url(#detail-arrow-4)"/><path class="d-line dash" d="M705 49H775" marker-end="url(#detail-arrow-4)"/><path class="d-line dash" d="M705 125C750 125 750 94 775 94" marker-end="url(#detail-arrow-4)"/><text class="d-label" x="30" y="210">auth.json / config.toml：只做本机桥接，不进入 backup</text></svg></article>
++
++          <article class="detail-card"><h3>图 11 · 故障与恢复边界</h3><p>unknown 是可持久化的事实状态；恢复动作先核对原生收据，再选择 resume/read/人工处理。</p><div class="state-flow"><span class="state-node">请求开始</span><span class="state-arrow">→</span><span class="state-node">连接中断</span><span class="state-arrow">→</span><span class="state-node warn">unknown</span><span class="state-arrow">→</span><span class="state-node">thread/read</span><span class="state-arrow">→</span><span class="state-node good">已完成 / 可恢复</span></div><ul class="detail-list"><li>turn/start 返回异常不等于实际动作未发生。</li><li>native receipt、capture 和 workspace 状态优先于模型自述。</li><li>人工 stop 不被自动 resume 覆盖。</li><li>同一个 native SID 同时只允许一个 writer。</li></ul></article>
++
++          <article class="detail-card wide"><h3>控制面职责矩阵</h3><table class="spec-table"><thead><tr><th>层</th><th>权威内容</th><th>写入者</th><th>重启后行为</th><th>当前边界</th></tr></thead><tbody><tr><td>Native Codex</td><td>完整对话、thread/turn、模型上下文、原生终态</td><td>Codex / app-server</td><td>沿 native ID resume</td><td>上游断连可能进入 unknown</td></tr><tr><td>SessionStore</td><td>逻辑 session、绑定、事件摘要、幂等 request</td><td>Host / SessionController</td><td>恢复控制索引</td><td>不复制完整 transcript</td></tr><tr><td>ControlPlane</td><td>Primary、role、mode、memory、approval</td><td>用户 / 控制 UI</td><td>保留角色与审批记录</td><td>审批记录目前不直接执行副作用</td></tr><tr><td>Capture</td><td>PTY raw bytes、API request/response、budget、prefix chain</td><td>PTY recorder / proxy</td><td>可回放、可统计、可 backup</td><td>prompt 和工具结果可能含敏感数据</td></tr><tr><td>Workspace</td><td>文件、git、外部系统的真实状态</td><td>Codex / Worker</td><td>不由 UI 自动回滚</td><td>workspace 不是权限边界</td></tr></tbody></table></article>
++
++          <article class="detail-card wide"><h3>从零到可审计运行的 runbook</h3><div class="runbook"><div class="runbook-step"><b>01 / START</b><strong>选择入口</strong><span>打开 Web TUI，确认 workspace、Primary role 和当前 mode。</span></div><div class="runbook-step"><b>02 / OBSERVE</b><strong>先看证据</strong><span>查看 session、PTY 状态、capture 字节、git branch 和最近事件。</span></div><div class="runbook-step"><b>03 / DELEGATE</b><strong>创建 Goal / Worker</strong><span>明确 objective、done_when、workspace 和 approval policy。</span></div><div class="runbook-step"><b>04 / VERIFY</b><strong>核对原生收据</strong><span>把 completed、unknown、失败和副作用分开；不要把 accepted 当完成。</span></div><div class="runbook-step"><b>05 / BACKUP</b><strong>变更前归档</strong><span>停止 live PTY，创建 backup；载入会自动生成 before-load。</span></div><div class="runbook-step"><b>06 / REPORT</b><strong>汇报边界</strong><span>说明已做、未做、失败、unknown、证据路径和下一步。</span></div></div></article>
++        </div>
++      </section>
++
+      <section class="section" id="reference-diagrams">
+        <div class="section-head"><div><h2>正式设计图示</h2><p class="section-lede">这一组使用与初始 IMPLEMENTATION_PLAN_CN_supervisor.html 相同的 Mermaid 审查风格：大图卡、清晰 caption、可展开源码、可打印阅读。</p></div><div class="reference-meta"><span id="mermaid-status" class="diagram-status">本地离线渲染中</span><span>6 张正式图示</span></div></div>
+        <div class="reference-diagrams">
+          <figure class="mermaid-card" id="mermaid-figure-a"><figcaption><b>图 A · 当前系统上下文</b><span>Mermaid · 可展开源码</span><button type="button" class="mermaid-zoom" data-figure="mermaid-figure-a">放大图示 ↗</button></figcaption><div class="mermaid-copy"><p>把 005r 控制面、原生 Codex、Storage 和 Capture 放进同一张图。</p></div><div class="mermaid-canvas"><pre class="mermaid">flowchart LR
+    U[用户] --> I[入口：Web TUI / 本机 TUI / CLI]
+    I --> C[Session Manager]
+    C --> P[Codex PTY]
+    C --> S[(SessionStore SQLite)]
+    C --> R[Control Plane
+Primary / Role / Mode / Memory / Approval]
+    P --> H[(CODEX_HOME
+sessions JSONL)]
+    P --> E[PTY Capture
+output.bin + events]
+    C --> A[Codex app-server
+thread / turn]
+    A --> L[LLM / OAuth stack]
+    L --> X[Transport Capture
+request / response / linkage]
+    R -. policy binding .-> P
+    S -. event summary .-> R
+    classDef ui fill:#e9f5f5,stroke:#218391,color:#183d4d
+    classDef control fill:#e8eef9,stroke:#5276b9,color:#203a63
+    classDef compute fill:#f7e8f5,stroke:#a95f9f,color:#5c2856
+    classDef evidence fill:#fff2d9,stroke:#b98736,color:#77541e
+    class U,I ui
+    class C,S,R control
+    class P,A,L compute
+    class H,E,X evidence</pre></div><details><summary>查看 Mermaid 原始定义</summary><pre>flowchart LR
+    U[用户] --> I[入口：Web TUI / 本机 TUI / CLI]
+    I --> C[Session Manager]
+    C --> P[Codex PTY]
+    C --> S[(SessionStore SQLite)]
+    C --> R[Control Plane
+Primary / Role / Mode / Memory / Approval]
+    P --> H[(CODEX_HOME
+sessions JSONL)]
+    P --> E[PTY Capture
+output.bin + events]
+    C --> A[Codex app-server
+thread / turn]
+    A --> L[LLM / OAuth stack]
+    L --> X[Transport Capture
+request / response / linkage]
+    R -. policy binding .-> P
+    S -. event summary .-> R
+    classDef ui fill:#e9f5f5,stroke:#218391,color:#183d4d
+    classDef control fill:#e8eef9,stroke:#5276b9,color:#203a63
+    classDef compute fill:#f7e8f5,stroke:#a95f9f,color:#5c2856
+    classDef evidence fill:#fff2d9,stroke:#b98736,color:#77541e
+    class U,I ui
+    class C,S,R control
+    class P,A,L compute
+    class H,E,X evidence</pre></details></figure>
+          <figure class="mermaid-card" id="mermaid-figure-b"><figcaption><b>图 B · Web TUI 创建 session</b><span>Mermaid · 可展开源码</span><button type="button" class="mermaid-zoom" data-figure="mermaid-figure-b">放大图示 ↗</button></figcaption><div class="mermaid-copy"><p>从 HTTP API 到真实 PTY，再到浏览器的完整启动链路。</p></div><div class="mermaid-canvas"><pre class="mermaid">sequenceDiagram
+    actor U as 用户
+    participant UI as Web UI
+    participant H as HTTP / WS
+    participant M as SessionManager
+    participant P as Codex PTY
+    participant T as xterm.js
+    U->>UI: 点击 New / Resume / Role
+    UI->>H: POST /api/sessions
+    H->>M: workspace + profile + mode
+    M->>P: pty.openpty()
+    M->>P: codex --yolo [resume/fork]
+    P-->>M: ANSI / VT bytes
+    M-->>H: binary WebSocket frame
+    H-->>T: term.write(bytes)
+    T-->>U: 原生 TUI 画面
+    U->>T: 普通键盘输入
+    T->>H: input bytes
+    H->>P: os.write(master, bytes)</pre></div><details><summary>查看 Mermaid 原始定义</summary><pre>sequenceDiagram
+    actor U as 用户
+    participant UI as Web UI
+    participant H as HTTP / WS
+    participant M as SessionManager
+    participant P as Codex PTY
+    participant T as xterm.js
+    U->>UI: 点击 New / Resume / Role
+    UI->>H: POST /api/sessions
+    H->>M: workspace + profile + mode
+    M->>P: pty.openpty()
+    M->>P: codex --yolo [resume/fork]
+    P-->>M: ANSI / VT bytes
+    M-->>H: binary WebSocket frame
+    H-->>T: term.write(bytes)
+    T-->>U: 原生 TUI 画面
+    U->>T: 普通键盘输入
+    T->>H: input bytes
+    H->>P: os.write(master, bytes)</pre></details></figure>
+          <figure class="mermaid-card" id="mermaid-figure-c"><figcaption><b>图 C · Role / Memory / Approval</b><span>Mermaid · 可展开源码</span><button type="button" class="mermaid-zoom" data-figure="mermaid-figure-c">放大图示 ↗</button></figcaption><div class="mermaid-copy"><p>长期角色是控制面记录，Native session 是执行身份。</p></div><div class="mermaid-canvas"><pre class="mermaid">flowchart TB
+    PR[Profile
+name / workspace / mode / approval] --> SE[Native Session
+profile_id / native thread ID]
+    PR --> ME[(Memory
+control.json)]
+    PR --> AP[(Approval draft
+pending / approved / rejected)]
+    SE --> PTY[Codex PTY]
+    SE --> ST[(SessionStore
+SQLite index)]
+    AP -. approved 仍需执行器 .-> FX[External effect executor]
+    classDef profile fill:#e8eef9,stroke:#5276b9,color:#203a63
+    classDef native fill:#f7e8f5,stroke:#a95f9f,color:#5c2856
+    classDef data fill:#fff2d9,stroke:#b98736,color:#77541e
+    classDef future fill:#edf0f5,stroke:#8999ac,color:#40566d
+    class PR profile
+    class SE,PTY native
+    class ME,AP,ST data
+    class FX future</pre></div><details><summary>查看 Mermaid 原始定义</summary><pre>flowchart TB
+    PR[Profile
+name / workspace / mode / approval] --> SE[Native Session
+profile_id / native thread ID]
+    PR --> ME[(Memory
+control.json)]
+    PR --> AP[(Approval draft
+pending / approved / rejected)]
+    SE --> PTY[Codex PTY]
+    SE --> ST[(SessionStore
+SQLite index)]
+    AP -. approved 仍需执行器 .-> FX[External effect executor]
+    classDef profile fill:#e8eef9,stroke:#5276b9,color:#203a63
+    classDef native fill:#f7e8f5,stroke:#a95f9f,color:#5c2856
+    classDef data fill:#fff2d9,stroke:#b98736,color:#77541e
+    classDef future fill:#edf0f5,stroke:#8999ac,color:#40566d
+    class PR profile
+    class SE,PTY native
+    class ME,AP,ST data
+    class FX future</pre></details></figure>
+          <figure class="mermaid-card" id="mermaid-figure-d"><figcaption><b>图 D · Backup / Load 安全边界</b><span>Mermaid · 可展开源码</span><button type="button" class="mermaid-zoom" data-figure="mermaid-figure-d">放大图示 ↗</button></figcaption><div class="mermaid-copy"><p>备份和载入不是普通 UI 操作，必须先处理 live writer。</p></div><div class="mermaid-canvas"><pre class="mermaid">sequenceDiagram
+    actor U as 用户
+    participant UI as Storage UI
+    participant M as StorageManager
+    participant DB as SQLite
+    participant FS as sessions / captures
+    U->>UI: Backup now
+    UI->>M: POST /api/storage/backup
+    M->>DB: PRAGMA wal_checkpoint(FULL)
+    M->>FS: 读取 native sessions + captures
+    M-->>UI: backup.zip + manifest
+    U->>UI: Load archive
+    UI->>M: POST /api/storage/load
+    M->>M: 检查 active PTY = 0
+    M->>M: 先生成 before-load backup
+    M->>FS: 解包 sessions / captures / control
+    M->>DB: 关闭、替换、重新打开
+    M-->>UI: 刷新 saved sessions</pre></div><details><summary>查看 Mermaid 原始定义</summary><pre>sequenceDiagram
+    actor U as 用户
+    participant UI as Storage UI
+    participant M as StorageManager
+    participant DB as SQLite
+    participant FS as sessions / captures
+    U->>UI: Backup now
+    UI->>M: POST /api/storage/backup
+    M->>DB: PRAGMA wal_checkpoint(FULL)
+    M->>FS: 读取 native sessions + captures
+    M-->>UI: backup.zip + manifest
+    U->>UI: Load archive
+    UI->>M: POST /api/storage/load
+    M->>M: 检查 active PTY = 0
+    M->>M: 先生成 before-load backup
+    M->>FS: 解包 sessions / captures / control
+    M->>DB: 关闭、替换、重新打开
+    M-->>UI: 刷新 saved sessions</pre></details></figure>
+          <figure class="mermaid-card" id="mermaid-figure-e"><figcaption><b>图 E · Unknown 结果核对</b><span>Mermaid · 可展开源码</span><button type="button" class="mermaid-zoom" data-figure="mermaid-figure-e">放大图示 ↗</button></figcaption><div class="mermaid-copy"><p>断连后不盲重试；先从 native receipt、capture 和 workspace 状态恢复事实。</p></div><div class="mermaid-canvas"><pre class="mermaid">flowchart LR
+    START[turn/start] --> STREAM[streaming]
+    STREAM -->|正常终态| DONE[completed]
+    STREAM -->|连接断开| UNKNOWN[unknown]
+    UNKNOWN --> READ[thread/read / receipt]
+    UNKNOWN --> CAP[capture / response evidence]
+    READ --> DEC{事实足够?}
+    CAP --> DEC
+    DEC -->|已完成| DONE
+    DEC -->|未完成且可安全恢复| RESUME[显式 resume]
+    DEC -->|不确定或有副作用| HUMAN[人工核对]
+    RESUME --> STREAM
+    classDef good fill:#e6f3ec,stroke:#36816a,color:#164935
+    classDef warn fill:#fff1d9,stroke:#b98736,color:#77541e
+    classDef neutral fill:#edf0f5,stroke:#8999ac,color:#40566d
+    class DONE good
+    class UNKNOWN,HUMAN warn
+    class START,STREAM,READ,CAP,DEC,RESUME neutral</pre></div><details><summary>查看 Mermaid 原始定义</summary><pre>flowchart LR
+    START[turn/start] --> STREAM[streaming]
+    STREAM -->|正常终态| DONE[completed]
+    STREAM -->|连接断开| UNKNOWN[unknown]
+    UNKNOWN --> READ[thread/read / receipt]
+    UNKNOWN --> CAP[capture / response evidence]
+    READ --> DEC{事实足够?}
+    CAP --> DEC
+    DEC -->|已完成| DONE
+    DEC -->|未完成且可安全恢复| RESUME[显式 resume]
+    DEC -->|不确定或有副作用| HUMAN[人工核对]
+    RESUME --> STREAM
+    classDef good fill:#e6f3ec,stroke:#36816a,color:#164935
+    classDef warn fill:#fff1d9,stroke:#b98736,color:#77541e
+    classDef neutral fill:#edf0f5,stroke:#8999ac,color:#40566d
+    class DONE good
+    class UNKNOWN,HUMAN warn
+    class START,STREAM,READ,CAP,DEC,RESUME neutral</pre></details></figure>
+          <figure class="mermaid-card" id="mermaid-figure-f"><figcaption><b>图 F · Supervisor / Worker 异步闭环</b><span>Mermaid · 可展开源码</span><button type="button" class="mermaid-zoom" data-figure="mermaid-figure-f">放大图示 ↗</button></figcaption><div class="mermaid-copy"><p>accepted 只表示持久接收；Worker 的真实结果必须经原生终态和证据核对。</p></div><div class="mermaid-canvas"><pre class="mermaid">sequenceDiagram
+    actor U as 用户
+    participant S as Primary Supervisor
+    participant D as SessionStore
+    participant A as app-server
+    participant W as Worker
+    U->>S: 目标 + done_when
+    S->>D: delegate(request_id)
+    D-->>S: accepted
+    S-->>U: 已接收，尚未完成
+    D->>A: idle check + turn/start
+    A->>W: 实际执行
+    W-->>A: turn/completed + evidence
+    A-->>D: native receipt
+    D-->>S: completion / failure / unknown
+    S->>S: 核对证据与 done_when
+    S-->>U: 已做 / 未做 / 失败 / 未知</pre></div><details><summary>查看 Mermaid 原始定义</summary><pre>sequenceDiagram
+    actor U as 用户
+    participant S as Primary Supervisor
+    participant D as SessionStore
+    participant A as app-server
+    participant W as Worker
+    U->>S: 目标 + done_when
+    S->>D: delegate(request_id)
+    D-->>S: accepted
+    S-->>U: 已接收，尚未完成
+    D->>A: idle check + turn/start
+    A->>W: 实际执行
+    W-->>A: turn/completed + evidence
+    A-->>D: native receipt
+    D-->>S: completion / failure / unknown
+    S->>S: 核对证据与 done_when
+    S-->>U: 已做 / 未做 / 失败 / 未知</pre></details></figure>
+        </div>
+      </section>
+
+      <section class="section" id="sequences">
+        <div class="section-head"><div><h2>关键时序图</h2><p class="section-lede">这些时序图对应当前代码和已经跑过的 smoke test，展示“谁发起、谁持久化、谁真正执行、证据落在哪里”。</p></div></div>
+        <div class="sequence-grid">
+          <article class="sequence-card wide"><header><h3>时序 01 · 浏览器打开并连接原生 Codex TUI</h3><p>网页只负责呈现和转发按键；Codex 仍然运行在宿主机的真实 PTY 中。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 270" role="img" aria-label="浏览器连接原生 Codex TUI 时序图"><defs><marker id="seq-arrow-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="70" y="24">浏览器</text><text class="seq-actor" x="260" y="24">HTTP API</text><text class="seq-actor" x="470" y="24">SessionManager</text><text class="seq-actor" x="690" y="24">Codex PTY</text><text class="seq-actor" x="870" y="24">xterm.js</text><path class="seq-line" d="M90 35V250M285 35V250M515 35V250M725 35V250M895 35V250"/><line class="seq-arrow" x1="90" y1="58" x2="285" y2="58" marker-end="url(#seq-arrow-1)"/><text class="seq-label" x="115" y="51">GET /api/sessions</text><line class="seq-arrow" x1="285" y1="83" x2="515" y2="83" marker-end="url(#seq-arrow-1)"/><text class="seq-label" x="320" y="76">创建 / 选择 session</text><line class="seq-arrow" x1="515" y1="108" x2="725" y2="108" marker-end="url(#seq-arrow-1)"/><text class="seq-label" x="555" y="101">codex --yolo + PTY</text><line class="seq-arrow" x1="725" y1="148" x2="895" y2="148" marker-end="url(#seq-arrow-1)"/><text class="seq-label" x="758" y="141">ANSI / VT 输出</text><line class="seq-arrow" x1="90" y1="190" x2="725" y2="190" marker-end="url(#seq-arrow-1)"/><text class="seq-label" x="340" y="183">用户按键：原样写入 PTY</text><line class="seq-arrow" x1="895" y1="222" x2="90" y2="222" marker-end="url(#seq-arrow-1)"/><text class="seq-label" x="370" y="215">画面持续刷新</text><rect class="seq-pill" x="40" y="235" width="900" height="22" rx="7"/><text class="seq-pill-text" x="58" y="250">关键点：浏览器不重实现 Codex 对话协议；它看到的是原生 TUI 的字节流。</text></svg></div><div class="sequence-key"><span><i></i>正常运行路径</span><span><i class="alt"></i>用户输入仍直接进入 PTY</span></div></article>
+
+          <article class="sequence-card"><header><h3>时序 02 · Resume 已保存 session</h3><p>显示名称只是 UI 信息，恢复必须使用 native session ID。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 270" role="img" aria-label="恢复 Codex session 时序图"><defs><marker id="seq-arrow-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="70" y="24">用户</text><text class="seq-actor" x="290" y="24">SessionManager</text><text class="seq-actor" x="550" y="24">sessions/*.jsonl</text><text class="seq-actor" x="790" y="24">Codex</text><path class="seq-line" d="M90 35V250M350 35V250M610 35V250M830 35V250"/><line class="seq-arrow" x1="90" y1="65" x2="350" y2="65" marker-end="url(#seq-arrow-2)"/><text class="seq-label" x="130" y="58">点击 Resume(id)</text><line class="seq-arrow" x1="350" y1="95" x2="610" y2="95" marker-end="url(#seq-arrow-2)"/><text class="seq-label" x="390" y="88">扫描 workspace 对应记录</text><line class="seq-arrow" x1="610" y1="125" x2="350" y2="125" marker-end="url(#seq-arrow-2)"/><text class="seq-label" x="390" y="118">返回 title / parent / updated_at</text><line class="seq-arrow" x1="350" y1="160" x2="830" y2="160" marker-end="url(#seq-arrow-2)"/><text class="seq-label" x="510" y="153">codex --yolo resume NATIVE_ID</text><line class="seq-arrow" x1="830" y1="198" x2="350" y2="198" marker-end="url(#seq-arrow-2)"/><text class="seq-label" x="520" y="191">恢复原生历史和上下文</text><line class="seq-arrow" x1="350" y1="230" x2="90" y2="230" marker-end="url(#seq-arrow-2)"/><text class="seq-label" x="145" y="223">打开同一逻辑 session</text></svg></div></article>
+
+          <article class="sequence-card"><header><h3>时序 03 · 备份与载入 storage</h3><p>载入前自动备份；有 live PTY 时操作会被拒绝，避免两个 writer 同时写 session。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 270" role="img" aria-label="存储备份和载入时序图"><defs><marker id="seq-arrow-3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="70" y="24">网页</text><text class="seq-actor" x="290" y="24">StorageManager</text><text class="seq-actor" x="550" y="24">SessionStore</text><text class="seq-actor" x="790" y="24">ZIP / CODEX_HOME</text><path class="seq-line" d="M90 35V250M350 35V250M610 35V250M830 35V250"/><line class="seq-arrow" x1="90" y1="60" x2="350" y2="60" marker-end="url(#seq-arrow-3)"/><text class="seq-label" x="130" y="53">Backup</text><line class="seq-arrow" x1="350" y1="90" x2="610" y2="90" marker-end="url(#seq-arrow-3)"/><text class="seq-label" x="400" y="83">checkpoint WAL</text><line class="seq-arrow" x1="350" y1="120" x2="830" y2="120" marker-end="url(#seq-arrow-3)"/><text class="seq-label" x="510" y="113">打包 sessions + SQLite + captures</text><line class="seq-arrow" x1="830" y1="150" x2="350" y2="150" marker-end="url(#seq-arrow-3)"/><text class="seq-label" x="520" y="143">返回 backup.zip</text><line class="seq-arrow alt" x1="90" y1="190" x2="350" y2="190" marker-end="url(#seq-arrow-3)"/><text class="seq-label" x="120" y="183">Load(archive)</text><line class="seq-arrow alt" x1="350" y1="220" x2="830" y2="220" marker-end="url(#seq-arrow-3)"/><text class="seq-label" x="520" y="213">先写 before-load，再解包</text><line class="seq-arrow alt" x1="350" y1="245" x2="90" y2="245" marker-end="url(#seq-arrow-3)"/><text class="seq-label" x="125" y="238">刷新 session 列表</text></svg></div><div class="sequence-key"><span><i></i>备份</span><span><i class="alt"></i>载入</span></div></article>
+
+          <article class="sequence-card"><header><h3>时序 04 · PTY capture 与 transport capture</h3><p>两种 capture 分开保存：一个记录交互画面，一个记录 API 请求/响应证据。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 270" role="img" aria-label="capture 时序图"><defs><marker id="seq-arrow-4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="70" y="24">Codex PTY</text><text class="seq-actor" x="290" y="24">PtyCapture</text><text class="seq-actor" x="550" y="24">capture_proxy</text><text class="seq-actor" x="790" y="24">证据目录</text><path class="seq-line" d="M90 35V250M350 35V250M610 35V250M830 35V250"/><line class="seq-arrow" x1="90" y1="65" x2="350" y2="65" marker-end="url(#seq-arrow-4)"/><text class="seq-label" x="145" y="58">输出 raw bytes</text><line class="seq-arrow" x1="350" y1="95" x2="830" y2="95" marker-end="url(#seq-arrow-4)"/><text class="seq-label" x="495" y="88">output.bin + events.jsonl</text><line class="seq-arrow" x1="90" y1="135" x2="550" y2="135" marker-end="url(#seq-arrow-4)"/><text class="seq-label" x="275" y="128">可选 LLM transport</text><line class="seq-arrow" x1="550" y1="170" x2="830" y2="170" marker-end="url(#seq-arrow-4)"/><text class="seq-label" x="635" y="163">request / response / linkage</text><line class="seq-arrow" x1="830" y1="210" x2="550" y2="210" marker-end="url(#seq-arrow-4)"/><text class="seq-label" x="610" y="203">manifest / budget / chain</text><rect class="seq-pill" x="40" y="235" width="900" height="22" rx="7"/><text class="seq-pill-text" x="58" y="250">两条证据流可以一起 backup，但不能把 PTY capture 当成完整 API transport capture。</text></svg></div></article>
+
+          <article class="sequence-card wide"><header><h3>时序 05 · Supervisor 委托 Worker 并异步回报</h3><p>Supervisor 负责理解、委托、核对和汇报；Worker 才是实际观察、修改、测试的执行 session。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 300" role="img" aria-label="Supervisor Worker 异步委托时序图"><defs><marker id="seq-arrow-5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="65" y="24">用户</text><text class="seq-actor" x="245" y="24">Supervisor</text><text class="seq-actor" x="450" y="24">SessionStore</text><text class="seq-actor" x="665" y="24">app-server</text><text class="seq-actor" x="875" y="24">Worker</text><path class="seq-line" d="M85 35V280M275 35V280M490 35V280M705 35V280M900 35V280"/><line class="seq-arrow" x1="85" y1="60" x2="275" y2="60" marker-end="url(#seq-arrow-5)"/><text class="seq-label" x="120" y="53">自然语言目标</text><line class="seq-arrow" x1="275" y1="90" x2="490" y2="90" marker-end="url(#seq-arrow-5)"/><text class="seq-label" x="320" y="83">delegate(request_id)</text><line class="seq-arrow" x1="490" y1="120" x2="275" y2="120" marker-end="url(#seq-arrow-5)"/><text class="seq-label" x="322" y="113">accepted（只表示已持久接收）</text><line class="seq-arrow" x1="275" y1="150" x2="85" y2="150" marker-end="url(#seq-arrow-5)"/><text class="seq-label" x="125" y="143">先告诉用户：尚未完成</text><line class="seq-arrow" x1="490" y1="185" x2="705" y2="185" marker-end="url(#seq-arrow-5)"/><text class="seq-label" x="530" y="178">idle 检查 + turn/start</text><line class="seq-arrow" x1="705" y1="220" x2="900" y2="220" marker-end="url(#seq-arrow-5)"/><text class="seq-label" x="748" y="213">实际执行</text><line class="seq-arrow" x1="900" y1="250" x2="275" y2="250" marker-end="url(#seq-arrow-5)"/><text class="seq-label" x="550" y="243">结果、失败、未知与证据</text><line class="seq-arrow alt" x1="275" y1="275" x2="85" y2="275" marker-end="url(#seq-arrow-5)"/><text class="seq-label" x="120" y="268">核对后汇报</text></svg></div><div class="sequence-key"><span><i></i>持久化 / 执行</span><span><i class="alt"></i>异步结果回报</span></div></article>
+
+
+          <article class="sequence-card"><header><h3>时序 06 · Role / Mode / Approval 控制</h3><p>005r 把长期角色和当前 session 分开：角色保存职责与 memory，session 保存实际 PTY；审批记录决策但不假装执行了副作用。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 280" role="img" aria-label="Role Mode Approval 控制时序图"><defs><marker id="seq-arrow-6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="70" y="24">用户</text><text class="seq-actor" x="290" y="24">Control Plane</text><text class="seq-actor" x="550" y="24">control.json</text><text class="seq-actor" x="790" y="24">Native Session</text><path class="seq-line" d="M90 35V260M350 35V260M610 35V260M830 35V260"/><line class="seq-arrow" x1="90" y1="60" x2="350" y2="60" marker-end="url(#seq-arrow-6)"/><text class="seq-label" x="130" y="53">选择 Primary / Role</text><line class="seq-arrow" x1="350" y1="90" x2="610" y2="90" marker-end="url(#seq-arrow-6)"/><text class="seq-label" x="410" y="83">读 role + memory + policy</text><line class="seq-arrow" x1="350" y1="120" x2="830" y2="120" marker-end="url(#seq-arrow-6)"/><text class="seq-label" x="500" y="113">创建 PTY(profile_id, mode)</text><line class="seq-arrow" x1="90" y1="165" x2="350" y2="165" marker-end="url(#seq-arrow-6)"/><text class="seq-label" x="130" y="158">提交 redirect / approval</text><line class="seq-arrow" x1="350" y1="195" x2="610" y2="195" marker-end="url(#seq-arrow-6)"/><text class="seq-label" x="405" y="188">保存 pending / approved</text><line class="seq-arrow alt" x1="610" y1="230" x2="90" y2="230" marker-end="url(#seq-arrow-6)"/><text class="seq-label" x="300" y="223">显示决定；副作用仍需执行器</text><rect class="seq-pill" x="40" y="247" width="900" height="22" rx="7"/><text class="seq-pill-text" x="58" y="262">角色记忆、审批记录与 Codex 原生 transcript 分离保存。</text></svg></div><div class="sequence-key"><span><i></i>控制面记录</span><span><i class="alt"></i>审批结果</span></div></article>        </div>
+      </section>
+
+      <section class="section" id="sequences-extended">
+        <div class="section-head"><div><h2>更多操作与故障时序（07–17）</h2><p class="section-lede">这一组把用户真正会点击的操作、进程生命周期、存储切换和故障恢复拆开。图变宽后，参与者和消息标签可以直接阅读。</p></div></div>
+        <div class="sequence-grid">
+          <article class="sequence-card wide"><header><h3>时序 07 · 新建 Role session</h3><p>用户选择 Primary、Role 和 mode 后，控制面把 profile 绑定到新的 native PTY。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 290" role="img" aria-label="时序 07 用户 Codex PTY"><defs><marker id="seq-arrow-07" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="65" y="24">用户</text><path class="seq-line" d="M90 35V275"/><text class="seq-actor" x="325" y="24">Control Plane</text><path class="seq-line" d="M350 35V275"/><text class="seq-actor" x="585" y="24">SessionManager</text><path class="seq-line" d="M610 35V275"/><text class="seq-actor" x="845" y="24">Codex PTY</text><path class="seq-line" d="M870 35V275"/><line class="seq-arrow" x1="90" y1="62" x2="350" y2="62" marker-end="url(#seq-arrow-07)"/><text class="seq-label" x="110" y="55">选择 Role + mode</text><line class="seq-arrow" x1="350" y1="104" x2="610" y2="104" marker-end="url(#seq-arrow-07)"/><text class="seq-label" x="370" y="97">读取 profile / memory / policy</text><line class="seq-arrow" x1="610" y1="146" x2="870" y2="146" marker-end="url(#seq-arrow-07)"/><text class="seq-label" x="630" y="139">创建 PTY(profile_id, mode)</text><line class="seq-arrow" x1="870" y1="188" x2="610" y2="188" marker-end="url(#seq-arrow-07)"/><text class="seq-label" x="630" y="181">返回原生 TUI</text><rect class="seq-pill" x="40" y="252" width="900" height="22" rx="7"/><text class="seq-pill-text" x="58" y="267">状态和证据先落盘，再决定下一步；每条路径都保留可核对的边界。</text></svg></div><div class="sequence-key"><span><i></i>正常控制路径</span><span><i class="alt"></i>需要核对的边界</span></div></article>
+          <article class="sequence-card wide"><header><h3>时序 08 · Redirect 当前 turn</h3><p>Redirect 是直接写入当前 PTY 的高优先级用户输入，不生成第二个 session。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 290" role="img" aria-label="时序 08 用户 Codex"><defs><marker id="seq-arrow-08" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="65" y="24">用户</text><path class="seq-line" d="M90 35V275"/><text class="seq-actor" x="325" y="24">Web UI</text><path class="seq-line" d="M350 35V275"/><text class="seq-actor" x="585" y="24">PTY master</text><path class="seq-line" d="M610 35V275"/><text class="seq-actor" x="845" y="24">Codex</text><path class="seq-line" d="M870 35V275"/><line class="seq-arrow" x1="90" y1="62" x2="350" y2="62" marker-end="url(#seq-arrow-08)"/><text class="seq-label" x="110" y="55">输入新的优先级</text><line class="seq-arrow" x1="350" y1="104" x2="610" y2="104" marker-end="url(#seq-arrow-08)"/><text class="seq-label" x="370" y="97">POST /interject</text><line class="seq-arrow" x1="610" y1="146" x2="870" y2="146" marker-end="url(#seq-arrow-08)"/><text class="seq-label" x="630" y="139">写入 text + newline</text><line class="seq-arrow" x1="870" y1="188" x2="610" y2="188" marker-end="url(#seq-arrow-08)"/><text class="seq-label" x="630" y="181">重新处理当前上下文</text><rect class="seq-pill" x="40" y="252" width="900" height="22" rx="7"/><text class="seq-pill-text" x="58" y="267">状态和证据先落盘，再决定下一步；每条路径都保留可核对的边界。</text></svg></div><div class="sequence-key"><span><i></i>正常控制路径</span><span><i class="alt"></i>需要核对的边界</span></div></article>
+          <article class="sequence-card wide"><header><h3>时序 09 · Stop current PTY</h3><p>停止先更新控制状态，再按进程组 SIGHUP → SIGTERM → kill 收尾。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 290" role="img" aria-label="时序 09 用户 SessionStore"><defs><marker id="seq-arrow-09" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="65" y="24">用户</text><path class="seq-line" d="M90 35V275"/><text class="seq-actor" x="325" y="24">SessionManager</text><path class="seq-line" d="M350 35V275"/><text class="seq-actor" x="585" y="24">process group</text><path class="seq-line" d="M610 35V275"/><text class="seq-actor" x="845" y="24">SessionStore</text><path class="seq-line" d="M870 35V275"/><line class="seq-arrow" x1="90" y1="62" x2="350" y2="62" marker-end="url(#seq-arrow-09)"/><text class="seq-label" x="110" y="55">点击 Stop now</text><line class="seq-arrow" x1="350" y1="104" x2="610" y2="104" marker-end="url(#seq-arrow-09)"/><text class="seq-label" x="370" y="97">stop(session_id)</text><line class="seq-arrow" x1="610" y1="146" x2="870" y2="146" marker-end="url(#seq-arrow-09)"/><text class="seq-label" x="630" y="139">SIGHUP / SIGTERM</text><line class="seq-arrow" x1="870" y1="188" x2="610" y2="188" marker-end="url(#seq-arrow-09)"/><text class="seq-label" x="630" y="181">stopped / completed</text><rect class="seq-pill" x="40" y="252" width="900" height="22" rx="7"/><text class="seq-pill-text" x="58" y="267">状态和证据先落盘，再决定下一步；每条路径都保留可核对的边界。</text></svg></div><div class="sequence-key"><span><i></i>正常控制路径</span><span><i class="alt"></i>需要核对的边界</span></div></article>
+          <article class="sequence-card wide"><header><h3>时序 10 · 浏览器断开与重连</h3><p>WebSocket 断开只移除 subscriber；宿主 PTY 继续运行，重连时先发送状态和历史 buffer。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 290" role="img" aria-label="时序 10 浏览器 Codex PTY"><defs><marker id="seq-arrow-10" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="65" y="24">浏览器</text><path class="seq-line" d="M90 35V275"/><text class="seq-actor" x="325" y="24">WebSocket</text><path class="seq-line" d="M350 35V275"/><text class="seq-actor" x="585" y="24">PtySession</text><path class="seq-line" d="M610 35V275"/><text class="seq-actor" x="845" y="24">Codex PTY</text><path class="seq-line" d="M870 35V275"/><line class="seq-arrow" x1="90" y1="62" x2="350" y2="62" marker-end="url(#seq-arrow-10)"/><text class="seq-label" x="110" y="55">关闭页面</text><line class="seq-arrow" x1="350" y1="104" x2="610" y2="104" marker-end="url(#seq-arrow-10)"/><text class="seq-label" x="370" y="97">unsubscribe</text><line class="seq-arrow" x1="610" y1="146" x2="870" y2="146" marker-end="url(#seq-arrow-10)"/><text class="seq-label" x="630" y="139">PTY 继续运行</text><line class="seq-arrow" x1="870" y1="188" x2="610" y2="188" marker-end="url(#seq-arrow-10)"/><text class="seq-label" x="630" y="181">输出仍进入 history</text><rect class="seq-pill" x="40" y="252" width="900" height="22" rx="7"/><text class="seq-pill-text" x="58" y="267">状态和证据先落盘，再决定下一步；每条路径都保留可核对的边界。</text></svg></div><div class="sequence-key"><span><i></i>正常控制路径</span><span><i class="alt"></i>需要核对的边界</span></div></article>
+          <article class="sequence-card wide"><header><h3>时序 11 · 切换 storage root</h3><p>有 live PTY 时切换会被拒绝；停止后才更新 CODEX_HOME、SQLite 和 control.json。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 290" role="img" aria-label="时序 11 用户 StorageManager"><defs><marker id="seq-arrow-11" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="65" y="24">用户</text><path class="seq-line" d="M90 35V275"/><text class="seq-actor" x="325" y="24">Storage UI</text><path class="seq-line" d="M350 35V275"/><text class="seq-actor" x="585" y="24">SessionManager</text><path class="seq-line" d="M610 35V275"/><text class="seq-actor" x="845" y="24">StorageManager</text><path class="seq-line" d="M870 35V275"/><line class="seq-arrow" x1="90" y1="62" x2="350" y2="62" marker-end="url(#seq-arrow-11)"/><text class="seq-label" x="110" y="55">Apply location</text><line class="seq-arrow" x1="350" y1="104" x2="610" y2="104" marker-end="url(#seq-arrow-11)"/><text class="seq-label" x="370" y="97">检查 active sessions</text><line class="seq-arrow" x1="610" y1="146" x2="870" y2="146" marker-end="url(#seq-arrow-11)"/><text class="seq-label" x="630" y="139">configure root</text><line class="seq-arrow" x1="870" y1="188" x2="610" y2="188" marker-end="url(#seq-arrow-11)"/><text class="seq-label" x="630" y="181">刷新列表 / 新 CODEX_HOME</text><rect class="seq-pill" x="40" y="252" width="900" height="22" rx="7"/><text class="seq-pill-text" x="58" y="267">状态和证据先落盘，再决定下一步；每条路径都保留可核对的边界。</text></svg></div><div class="sequence-key"><span><i></i>正常控制路径</span><span><i class="alt"></i>需要核对的边界</span></div></article>
+          <article class="sequence-card wide"><header><h3>时序 12 · 创建 backup</h3><p>backup 前 checkpoint SQLite WAL，再打包 native sessions、control index、captures 和 manifest。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 290" role="img" aria-label="时序 12 用户 ZIP archive"><defs><marker id="seq-arrow-12" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="65" y="24">用户</text><path class="seq-line" d="M90 35V275"/><text class="seq-actor" x="325" y="24">Storage UI</text><path class="seq-line" d="M350 35V275"/><text class="seq-actor" x="585" y="24">StorageManager</text><path class="seq-line" d="M610 35V275"/><text class="seq-actor" x="845" y="24">ZIP archive</text><path class="seq-line" d="M870 35V275"/><line class="seq-arrow" x1="90" y1="62" x2="350" y2="62" marker-end="url(#seq-arrow-12)"/><text class="seq-label" x="110" y="55">Backup now</text><line class="seq-arrow" x1="350" y1="104" x2="610" y2="104" marker-end="url(#seq-arrow-12)"/><text class="seq-label" x="370" y="97">POST /backup</text><line class="seq-arrow" x1="610" y1="146" x2="870" y2="146" marker-end="url(#seq-arrow-12)"/><text class="seq-label" x="630" y="139">checkpoint + archive</text><line class="seq-arrow" x1="870" y1="188" x2="610" y2="188" marker-end="url(#seq-arrow-12)"/><text class="seq-label" x="630" y="181">返回 backup.zip</text><rect class="seq-pill" x="40" y="252" width="900" height="22" rx="7"/><text class="seq-pill-text" x="58" y="267">状态和证据先落盘，再决定下一步；每条路径都保留可核对的边界。</text></svg></div><div class="sequence-key"><span><i></i>正常控制路径</span><span><i class="alt"></i>需要核对的边界</span></div></article>
+          <article class="sequence-card wide"><header><h3>时序 13 · 载入 backup</h3><p>load 先创建 before-load，再替换 session/control/capture 文件，最后重新打开 SQLite。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 290" role="img" aria-label="时序 13 用户 Storage root"><defs><marker id="seq-arrow-13" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="65" y="24">用户</text><path class="seq-line" d="M90 35V275"/><text class="seq-actor" x="325" y="24">Storage UI</text><path class="seq-line" d="M350 35V275"/><text class="seq-actor" x="585" y="24">StorageManager</text><path class="seq-line" d="M610 35V275"/><text class="seq-actor" x="845" y="24">Storage root</text><path class="seq-line" d="M870 35V275"/><line class="seq-arrow" x1="90" y1="62" x2="350" y2="62" marker-end="url(#seq-arrow-13)"/><text class="seq-label" x="110" y="55">选择 archive</text><line class="seq-arrow" x1="350" y1="104" x2="610" y2="104" marker-end="url(#seq-arrow-13)"/><text class="seq-label" x="370" y="97">检查无 live PTY</text><line class="seq-arrow" x1="610" y1="146" x2="870" y2="146" marker-end="url(#seq-arrow-13)"/><text class="seq-label" x="630" y="139">before-load + extract</text><line class="seq-arrow" x1="870" y1="188" x2="610" y2="188" marker-end="url(#seq-arrow-13)"/><text class="seq-label" x="630" y="181">重载 control / session 列表</text><rect class="seq-pill" x="40" y="252" width="900" height="22" rx="7"/><text class="seq-pill-text" x="58" y="267">状态和证据先落盘，再决定下一步；每条路径都保留可核对的边界。</text></svg></div><div class="sequence-key"><span><i></i>正常控制路径</span><span><i class="alt"></i>需要核对的边界</span></div></article>
+          <article class="sequence-card wide"><header><h3>时序 14 · Capture 证据生命周期</h3><p>PTY capture 与 transport capture 各自记录原始证据，最后由 backup 一起带走。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 290" role="img" aria-label="时序 14 Codex PTY Evidence dir"><defs><marker id="seq-arrow-14" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="65" y="24">Codex PTY</text><path class="seq-line" d="M90 35V275"/><text class="seq-actor" x="325" y="24">PtyCapture</text><path class="seq-line" d="M350 35V275"/><text class="seq-actor" x="585" y="24">capture_proxy</text><path class="seq-line" d="M610 35V275"/><text class="seq-actor" x="845" y="24">Evidence dir</text><path class="seq-line" d="M870 35V275"/><line class="seq-arrow" x1="90" y1="62" x2="350" y2="62" marker-end="url(#seq-arrow-14)"/><text class="seq-label" x="110" y="55">output / input / resize</text><line class="seq-arrow" x1="350" y1="104" x2="610" y2="104" marker-end="url(#seq-arrow-14)"/><text class="seq-label" x="370" y="97">events.jsonl + output.bin</text><line class="seq-arrow" x1="610" y1="146" x2="870" y2="146" marker-end="url(#seq-arrow-14)"/><text class="seq-label" x="630" y="139">request / response / linkage</text><line class="seq-arrow" x1="870" y1="188" x2="610" y2="188" marker-end="url(#seq-arrow-14)"/><text class="seq-label" x="630" y="181">manifest + budget</text><rect class="seq-pill" x="40" y="252" width="900" height="22" rx="7"/><text class="seq-pill-text" x="58" y="267">状态和证据先落盘，再决定下一步；每条路径都保留可核对的边界。</text></svg></div><div class="sequence-key"><span><i></i>正常控制路径</span><span><i class="alt"></i>需要核对的边界</span></div></article>
+          <article class="sequence-card wide"><header><h3>时序 15 · Approval draft</h3><p>Approval card 只记录待审动作和决定；真正副作用需要后续执行器消费 approved 状态。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 290" role="img" aria-label="时序 15 用户 Effect executor"><defs><marker id="seq-arrow-15" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="65" y="24">用户</text><path class="seq-line" d="M90 35V275"/><text class="seq-actor" x="325" y="24">Control Plane</text><path class="seq-line" d="M350 35V275"/><text class="seq-actor" x="585" y="24">control.json</text><path class="seq-line" d="M610 35V275"/><text class="seq-actor" x="845" y="24">Effect executor</text><path class="seq-line" d="M870 35V275"/><line class="seq-arrow" x1="90" y1="62" x2="350" y2="62" marker-end="url(#seq-arrow-15)"/><text class="seq-label" x="110" y="55">创建 draft</text><line class="seq-arrow" x1="350" y1="104" x2="610" y2="104" marker-end="url(#seq-arrow-15)"/><text class="seq-label" x="370" y="97">pending approval</text><line class="seq-arrow" x1="610" y1="146" x2="870" y2="146" marker-end="url(#seq-arrow-15)"/><text class="seq-label" x="630" y="139">approve / reject</text><line class="seq-arrow" x1="870" y1="188" x2="610" y2="188" marker-end="url(#seq-arrow-15)"/><text class="seq-label" x="630" y="181">后续执行或不执行</text><rect class="seq-pill" x="40" y="252" width="900" height="22" rx="7"/><text class="seq-pill-text" x="58" y="267">状态和证据先落盘，再决定下一步；每条路径都保留可核对的边界。</text></svg></div><div class="sequence-key"><span><i></i>正常控制路径</span><span><i class="alt"></i>需要核对的边界</span></div></article>
+          <article class="sequence-card wide"><header><h3>时序 16 · Unknown 恢复</h3><p>断连后先核对 native receipt / thread/read / capture，再决定 resume、人工处理或结束。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 290" role="img" aria-label="时序 16 app-server 用户 / Host"><defs><marker id="seq-arrow-16" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="65" y="24">app-server</text><path class="seq-line" d="M90 35V275"/><text class="seq-actor" x="325" y="24">SessionStore</text><path class="seq-line" d="M350 35V275"/><text class="seq-actor" x="585" y="24">Capture</text><path class="seq-line" d="M610 35V275"/><text class="seq-actor" x="845" y="24">用户 / Host</text><path class="seq-line" d="M870 35V275"/><line class="seq-arrow" x1="90" y1="62" x2="350" y2="62" marker-end="url(#seq-arrow-16)"/><text class="seq-label" x="110" y="55">stream disconnect</text><line class="seq-arrow" x1="350" y1="104" x2="610" y2="104" marker-end="url(#seq-arrow-16)"/><text class="seq-label" x="370" y="97">status=unknown</text><line class="seq-arrow" x1="610" y1="146" x2="870" y2="146" marker-end="url(#seq-arrow-16)"/><text class="seq-label" x="630" y="139">read receipt + evidence</text><line class="seq-arrow" x1="870" y1="188" x2="610" y2="188" marker-end="url(#seq-arrow-16)"/><text class="seq-label" x="630" y="181">resume / manual / stop</text><rect class="seq-pill" x="40" y="252" width="900" height="22" rx="7"/><text class="seq-pill-text" x="58" y="267">状态和证据先落盘，再决定下一步；每条路径都保留可核对的边界。</text></svg></div><div class="sequence-key"><span><i></i>正常控制路径</span><span><i class="alt"></i>需要核对的边界</span></div></article>
+          <article class="sequence-card wide"><header><h3>时序 17 · Goal timer → Worker</h3><p>周期 tick 合并同一 revision，只在目标 active、资源 idle 时创建 Worker job。</p></header><div class="sequence-canvas"><svg viewBox="0 0 980 290" role="img" aria-label="时序 17 Host timer Worker"><defs><marker id="seq-arrow-17" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#74d9d7"/></marker></defs><text class="seq-actor" x="65" y="24">Host timer</text><path class="seq-line" d="M90 35V275"/><text class="seq-actor" x="325" y="24">Goal</text><path class="seq-line" d="M350 35V275"/><text class="seq-actor" x="585" y="24">SessionStore</text><path class="seq-line" d="M610 35V275"/><text class="seq-actor" x="845" y="24">Worker</text><path class="seq-line" d="M870 35V275"/><line class="seq-arrow" x1="90" y1="62" x2="350" y2="62" marker-end="url(#seq-arrow-17)"/><text class="seq-label" x="110" y="55">next_wake 到期</text><line class="seq-arrow" x1="350" y1="104" x2="610" y2="104" marker-end="url(#seq-arrow-17)"/><text class="seq-label" x="370" y="97">检查 revision / active</text><line class="seq-arrow" x1="610" y1="146" x2="870" y2="146" marker-end="url(#seq-arrow-17)"/><text class="seq-label" x="630" y="139">持久 enqueue job</text><line class="seq-arrow" x1="870" y1="188" x2="610" y2="188" marker-end="url(#seq-arrow-17)"/><text class="seq-label" x="630" y="181">idle 后 turn/start</text><rect class="seq-pill" x="40" y="252" width="900" height="22" rx="7"/><text class="seq-pill-text" x="58" y="267">状态和证据先落盘，再决定下一步；每条路径都保留可核对的边界。</text></svg></div><div class="sequence-key"><span><i></i>正常控制路径</span><span><i class="alt"></i>需要核对的边界</span></div></article>
+        </div>
+      </section>
+
+      <section class="section" id="paths"><div class="section-head"><div><h2>五条运行路径</h2><p class="section-lede">下面是当前可以实际运行的路径。不同平面彼此分开，避免一个平面的失败悄悄改写另一个平面的事实。</p></div></div>
+        <div class="flow-grid"><div class="flow-card"><div class="num">01 / 交互</div><h3>浏览器 → 原生 TUI</h3><p>浏览器按键以字节写入 PTY，xterm.js 渲染同一份 ANSI 流。</p><code>web.sh → WebSocket → codex --yolo</code></div><div class="flow-card"><div class="num">02 / 持久化</div><h3>Session → 存储</h3><p>session 身份、生命周期、恢复元数据和事件摘要持久化在 SQLite。</p><code>SessionManager → SessionStore</code></div><div class="flow-card"><div class="num">03 / 计算</div><h3>Thread → 模型</h3><p>app-server 管理 thread/turn 历史和模型计算，控制面只保存绑定关系。</p><code>thread/start → turn/start → events</code></div><div class="flow-card"><div class="num">04 / 证据</div><h3>Turn → Capture</h3><p>PTY 原始字节和可选 transport capture 可以检查、关联和备份。</p><code>captures/&lt;session&gt; + capture_manifest.json</code></div><div class="flow-card"><div class="num">05 / 控制</div><h3>Role → Approval</h3><p>Primary、role memory、mode 和 approval 记录在控制面，再绑定到 native session。</p><code>profile → control.json → PTY</code></div></div>
+        <div class="path-grid" style="margin-top:14px"><div class="path"><div class="path-head"><h3>Portable storage root</h3><span class="tag done">005r 已实现</span></div><p>自定义 root 时，原生 session 文件位于 <code>codex-home/sessions</code>；本机 auth/config 只做桥接，不进入归档。</p><pre><button class="copy" data-copy="KOKORO_STORAGE_ROOT=/tmp/kokoro-storage exps/archive/001_005r_grok_control_plane/web.sh">复制</button>KOKORO_STORAGE_ROOT=/tmp/kokoro-storage \
+exps/archive/001_005r_grok_control_plane/web.sh</pre></div><div class="path"><div class="path-head"><h3>Durable session control</h3><span class="tag done">infra 已实现</span></div><p>如果希望逻辑 session 脱离浏览器 tab 独立存在，可以使用 app-server 控制面。</p><pre><button class="copy" data-copy="PYTHONPATH=src python3 -m kokoro.cli session --store runs/kokoro/session.sqlite create --workspace /path/to/kokoro --model gpt-5.6-luna">复制</button>PYTHONPATH=src python3 -m kokoro.cli session \
+  --store runs/kokoro/session.sqlite create \
+  --workspace /path/to/kokoro</pre></div></div>
+      </section>
+
+      <section class="section" id="examples"><div class="section-head"><div><h2>可以直接运行的示例</h2><p class="section-lede">先启动 Web 外壳，再从命令行使用同一套存储和证据路径。每个示例都说明它验证了什么。</p></div></div>
+        <div class="examples"><article class="example"><h3>示例 A · 打开原生 Web TUI</h3><p class="caption">验证：浏览器是对真实 Codex 进程的包装，而不是重新实现一套聊天界面。</p><pre><button class="copy" data-copy="cd /path/to/kokoro\nexport https_proxy=http://127.0.0.1:7890\nexport http_proxy=http://127.0.0.1:7890\nexport all_proxy=socks5://127.0.0.1:7890\nexps/archive/001_005r_grok_control_plane/web.sh">复制</button>cd /path/to/kokoro
+export https_proxy=http://127.0.0.1:7890
+export http_proxy=http://127.0.0.1:7890
+export all_proxy=socks5://127.0.0.1:7890
+exps/archive/001_005r_grok_control_plane/web.sh</pre><small>打开 http://127.0.0.1:8770/；中间区域就是 Codex 原生 TUI。</small></article><article class="example"><h3>示例 B · 从 UI/API 查看存储</h3><p class="caption">验证：在修改前可以看到 session 位置、原生文件数量、capture 大小和 backup 数量。</p><pre><button class="copy" data-copy="curl http://127.0.0.1:8770/api/storage">复制</button>curl http://127.0.0.1:8770/api/storage</pre><small>页面顶部的 ▣ 按钮也会打开同一套 storage control surface。</small></article><article class="example"><h3>示例 C · 创建可回滚备份并载入</h3><p class="caption">验证：backup 是 native session + Kokoro 索引 + capture 的可移植归档；load 前会先创建 before-load backup。</p><pre><button class="copy" data-copy="curl -X POST http://127.0.0.1:8770/api/storage/backup -H 'Content-Type: application/json' -d '{\"name\":\"before-refactor\"}'\ncurl -X POST http://127.0.0.1:8770/api/storage/load -H 'Content-Type: application/json' -d '{\"archive\":\"/path/to/backup.zip\"}'">复制</button>curl -X POST http://127.0.0.1:8770/api/storage/backup \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"before-refactor"}'
+
+curl -X POST http://127.0.0.1:8770/api/storage/load \
+  -H 'Content-Type: application/json' \
+  -d '{"archive":"/path/to/backup.zip"}'</pre><small>切换存储或载入 backup 前，必须先停止 live PTY。</small></article><article class="example"><h3>示例 D · 运行 transport capture</h3><p class="caption">验证：API request/response 证据可以独立于交互 PTY 保存。</p><pre><button class="copy" data-copy="./scripts/codex-trajectory-capture.sh --capture-dir runs/captures/demo --workspace /path/to/kokoro --prompt 'Inspect the repository and report only.'">复制</button>./scripts/codex-trajectory-capture.sh \
+  --capture-dir runs/captures/demo \
+  --workspace /path/to/kokoro \
+  --prompt 'Inspect the repository and report only.'</pre><small>这条链路是 Codex CLI → capture proxy → OAuth bridge；不会改写 Web TUI。</small></article><article class="example"><h3>示例 E · 创建持久 app-server session</h3><p class="caption">验证：浏览器 tab 和计算进程可以分离；逻辑 session 重启后仍能 resume。</p><pre><button class="copy" data-copy="PYTHONPATH=src python3 -m kokoro.cli session --store runs/kokoro/session.sqlite create --workspace /path/to/kokoro --request-id create-001\nPYTHONPATH=src python3 -m kokoro.cli session --store runs/kokoro/session.sqlite resume SESSION_ID --request-id resume-001">复制</button>PYTHONPATH=src python3 -m kokoro.cli session \
+  --store runs/kokoro/session.sqlite create \
+  --workspace /path/to/kokoro \
+  --request-id create-001
+
+... resume SESSION_ID --request-id resume-001</pre><small>重复 request ID 返回原收据；unknown 不会被盲目重跑。</small></article><article class="example"><h3>示例 F · 创建 Goal fork</h3><p class="caption">验证：Supervisor / Goal / Worker 是控制能力，业务执行仍由原生 session 和 Worker 完成。</p><pre><button class="copy" data-copy="PYTHONPATH=src python3 -m kokoro.cli goal --store runs/kokoro/session.sqlite create SUPERVISOR_SESSION_ID '检查 capture proxy' --done-when '有可复现测试和证据' --request-id goal-001">复制</button>PYTHONPATH=src python3 -m kokoro.cli goal \
+  --store runs/kokoro/session.sqlite create SUPERVISOR_SESSION_ID \
+  '检查 capture proxy' \
+  --done-when '有可复现测试和证据' \
+  --request-id goal-001</pre><small>Goal 是原生 fork 分支；完成后停止自动推进，但主入口保留。</small></article></div>
+      </section>
+
+      <section class="section" id="practice"><div class="section-head"><div><h2>实践中得到的原则</h2><p class="section-lede">这些结论来自实际包装 Codex 时遇到的问题，而不是一张理想化的 Agent 图。</p></div></div><div class="note-grid"><div class="note good"><h3>中间层保持原生</h3><p>PTY + xterm.js 保留 ANSI 颜色、光标、alternate screen 和 Codex 按键。重新实现一套聊天协议后，使用体感马上变差。</p></div><div class="note good"><h3>身份和显示分开</h3><p>session title 供人阅读；native thread/session ID 才是执行身份。Resume 和 fork 始终使用 native ID。</p></div><div class="note warn"><h3>Unknown 是真实状态</h3><p>响应断开时，副作用可能已经发生。应保留证据并读取 native 状态，再决定是否重试。</p></div><div class="note warn"><h3>存储变更属于生命周期操作</h3><p>live PTY 运行时切换 CODEX_HOME 或载入归档会产生两个 writer。005r 会拒绝这类操作，直到 live session 停止。</p></div><div class="note limit"><h3>Capture 具备敏感性</h3><p>原始 prompt、代码、工具结果和 API response 都可能存在。capture 和 backup 应按私有数据处理；header 脱敏不等于 body 脱敏。</p></div><div class="note limit"><h3>控制面不是沙箱</h3><p>Supervisor / Worker 边界描述路由和职责；实际文件权限和凭据权限仍由宿主进程决定。</p></div></div></section>
+
+      <section class="section" id="status"><div class="section-head"><div><h2>实现状态与边界</h2><p class="section-lede">这是当前仓库的真实状态。“已实现”表示有代码并通过 smoke/test，不代表已经是生产部署。</p></div></div><table class="matrix"><thead><tr><th>区域</th><th>当前证据</th><th>状态</th><th>边界</th></tr></thead><tbody><tr><td>原生 Web TUI</td><td>001 baseline → 003 Fleet → 004 storage capture → 005 control plane；真实 PTY + xterm.js。</td><td><span class="tag done">已实现</span></td><td>浏览器断开后宿主 PTY 仍可存活；进程生命周期由 wrapper 管理。</td></tr><tr><td>Session 控制</td><td><code>SessionStore</code>、<code>SessionController</code>、app-server client、幂等 request。</td><td><span class="tag done">已实现</span></td><td>真实上游 turn 仍可能因 provider disconnect 进入 unknown。</td></tr><tr><td>存储 / 备份 / 载入</td><td>004r/005r storage panel、CODEX_HOME 切换、SQLite、ZIP、before-load backup。</td><td><span class="tag done">已实现</span></td><td>必须先停止 live PTY；auth secret 只桥接、不归档。</td></tr><tr><td>Capture</td><td>004r PTY raw capture；transport capture proxy 支持 dedup、budget、linkage 和摘要。</td><td><span class="tag done">已实现</span></td><td>Web PTY capture 与 transport capture 是两条证据流。</td></tr><tr><td>Grok 风格控制面</td><td>005r Primary Supervisor、role roster、mode、memory、redirect/stop、approval draft。</td><td><span class="tag exp">原型</span></td><td>role memory 与 approval 已持久化；实际外部副作用仍需后续接入审批执行器。</td></tr><tr><td>Supervisor / Worker</td><td>Goal、Job、delivery、supervisor infra 和 011 设计稿。</td><td><span class="tag exp">原型</span></td><td>还不是生产 scheduler；崩溃窗口、全局租约和部署审批仍待处理。</td></tr><tr><td>跨实例自治</td><td>已记录在 HANDOFF 和 implementation plan。</td><td><span class="tag future">下一阶段</span></td><td>需要资源身份、租约、授权、回滚和对抗测试。</td></tr></tbody></table></section>
+
+      <footer class="footer">Source of truth: repository code under <code>src/kokoro/infra</code>, current Web experiment under <code>exps/archive/001_005r_grok_control_plane</code>, and the 011 reference design in <a href="IMPLEMENTATION_PLAN_CN_supervisor.html">IMPLEMENTATION_PLAN_CN_supervisor.html</a>. This page is a navigable architecture guide, not a claim that every future boundary is solved.</footer>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
+  <dialog id="mermaid-modal" class="mermaid-modal" aria-labelledby="mermaid-modal-title"><header><strong id="mermaid-modal-title">图示</strong><button type="button" id="mermaid-close">关闭 ×</button></header><div class="modal-canvas" id="mermaid-modal-canvas"></div></dialog>
+  <script src="mermaid.bundle.js"></script>
+  <script>
+    const details={
+      browser:['浏览器 Web TUI','浏览器负责布局、xterm.js 渲染、session 操作和复制画面；不会解析或重做 Codex 对话。','exps/archive/001_005r_grok_control_plane/web_terminal.html'],
+      native:['本机 TUI','同一 wrapper 也可以从本机终端使用。普通按键、颜色、光标和 Codex 行为保持原生。','exps/archive/001_native_codex_tui_wrapper/tui_wrapper.py'],
+      cli:['CLI / 脚本','CLI 适合可重复的控制和证据流程：创建/恢复 session、创建 Goal、运行 trajectory capture。','src/kokoro/cli.py'],
+      manager:['Session Manager','负责 Web PTY 生命周期，把显示 session 映射到 native resume/fork ID，并在创建子进程前选择 active storage root。','exps/archive/001_005r_grok_control_plane/web_terminal.py'],
+      store:['SessionStore','SQLite 控制面，保存逻辑 session、native thread 绑定、事件摘要、request 幂等、Goal、Job 和 delivery receipt。','src/kokoro/infra/session_store.py'],
+      supervisor:['Supervisor','持久 Goal 和 Worker Job 的控制面原型。它负责协调和核对，不应悄悄变成第二套执行运行时。','src/kokoro/infra/supervisor.py'],
+      storage:['StorageManager','把选定 root 映射到 CODEX_HOME、原生 session、SQLite、capture 和 backup。ZIP load 会先自动备份再替换索引。','exps/archive/001_005r_grok_control_plane/storage_manager.py'],
+      pty:['Codex PTY','交互路径在真实 PTY 中启动本机 codex --yolo。原始字节同时流向浏览器和 PTY capture recorder。','exps/archive/001_005r_grok_control_plane/web_terminal.py'],
+      app:['Codex app-server','app-server 负责原生 thread/turn 协议、历史、模型计算、通知和 resume 语义。','src/kokoro/infra/app_server.py'],
+      gateway:['LLM / OAuth 链路','provider-neutral gateway 和可选 Hermes OAuth bridge 用于 headless run 与 transport capture；Web TUI 不强制另一条 provider 路径。','src/kokoro/infra/trajectory/stack.py'],
+      'native-history':['原生历史','CODEX_HOME/sessions 下的 Codex JSONL 是聊天记录权威来源。Kokoro 只保存 ID 和摘要，不复制完整对话。','~/.codex/sessions 或 custom-root/codex-home/sessions'],
+      capture:['Capture 证据','005r 记录 PTY 画面；capture_proxy 记录带 linkage、budget、prefix chain 和终态 SSE 边界的 API request/response。','src/kokoro/infra/trajectory/capture_proxy.py'],
+      workspace:['Workspace / 资源','Worker 或 Codex 进程会修改实际 workspace 和外部资源。workspace 选择只是上下文，不是安全边界。','session 启动时选择的 workspace']
+    };
+    const title=document.getElementById('inspectorTitle'),text=document.getElementById('inspectorText');
+    document.querySelectorAll('.node').forEach(node=>node.addEventListener('click',()=>{document.querySelectorAll('.node.selected').forEach(n=>n.classList.remove('selected'));node.classList.add('selected');const d=details[node.dataset.node];if(d){title.textContent=d[0];text.textContent=d[1]+'  ·  '+d[2]}}));
+    const toast=document.getElementById('toast');let toastTimer;
+    function showToast(message){toast.textContent=message;toast.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.classList.remove('show'),1800)}
+    async function copy(value){try{await navigator.clipboard.writeText(value);showToast('Copied to clipboard')}catch{showToast('Copy failed — select the code manually')}}
+    document.querySelectorAll('[data-copy]').forEach(button=>button.addEventListener('click',()=>copy(button.dataset.copy)));
+    document.getElementById('copyArchitecture').addEventListener('click',()=>copy('Kokoro = native Codex PTY + durable SessionStore + StorageManager + capture evidence + optional Supervisor control plane. Native Codex history remains authoritative; SQLite stores control metadata; unknown outcomes are verified before retry.'));
+    document.getElementById('print').addEventListener('click',()=>window.print());
+    const links=[...document.querySelectorAll('.nav a')];const sections=links.map(a=>document.querySelector(a.hash)).filter(Boolean);const observer=new IntersectionObserver(entries=>{const visible=entries.find(e=>e.isIntersecting);if(!visible)return;links.forEach(a=>a.classList.toggle('active',a.hash==='#'+visible.target.id))},{rootMargin:'-15% 0px -70% 0px'});sections.forEach(s=>observer.observe(s));
+    document.getElementById('mobileMenu').addEventListener('click',()=>{const nav=document.querySelector('.sidebar .nav');const open=nav.style.display==='grid';nav.style.display=open?'none':'grid';if(!open)nav.scrollIntoView({behavior:'smooth'})});
+  </script>
+  <script>
+    function fitMermaidSvg(svg,pad=24){
+      if(!svg)return;
+      try{
+        const box=svg.getBBox();
+        if(!box.width||!box.height)return;
+        svg.setAttribute('viewBox',`${box.x-pad} ${box.y-pad} ${box.width+pad*2} ${box.height+pad*2}`);
+        svg.setAttribute('width','100%');
+        svg.removeAttribute('height');
+      }catch{}
+    }
+    (async()=>{
+      const status=document.getElementById('mermaid-status');
+      if(!window.mermaid){status.textContent='Mermaid 未加载';status.classList.add('error');return}
+      mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:'base',fontFamily:'"Microsoft YaHei","Noto Sans SC",sans-serif',themeVariables:{primaryColor:'#e9f5f5',primaryTextColor:'#183d4d',primaryBorderColor:'#218391',lineColor:'#547987',secondaryColor:'#f0f4fa',tertiaryColor:'#fff5e9',background:'#fbfdfd'},flowchart:{htmlLabels:false,useMaxWidth:true},sequence:{useMaxWidth:true,wrap:true,actorMargin:35,messageMargin:35},state:{useMaxWidth:true}});
+      const targets=[...document.querySelectorAll('.mermaid-canvas pre.mermaid')];
+      let rendered=0;
+      for(let i=0;i<targets.length;i++){
+        const target=targets[i];
+        try{
+          const result=await mermaid.render('architecture-mermaid-'+i,target.textContent);
+          const parent=target.parentElement;
+          target.outerHTML=result.svg;
+          fitMermaidSvg(parent.querySelector('svg'));
+          rendered+=1;
+          status.textContent=`本地离线渲染 ${rendered}/${targets.length}`;
+        }catch(error){
+          target.outerHTML='<div class="mermaid-error">图示渲染失败：'+String(error).replace(/[<>]/g,'')+'</div>';
+        }
+      }
+      if(rendered===targets.length){status.textContent=`本地离线渲染完成 · ${rendered} 张`;status.classList.add('ready')}
+      else{status.textContent=`${rendered}/${targets.length} 张图示完成`;status.classList.add('error')}
+    })();
+    function namespaceMermaidSvg(svg,prefix){
+      if(!svg)return;
+      const ids=[...svg.querySelectorAll('[id]')].map(node=>node.id).filter(Boolean);
+      const replacements=ids.map(id=>[id,`${prefix}${id}`]);
+      let markup=svg.outerHTML;
+      for(const [from,to] of replacements){
+        markup=markup.replaceAll(`id="${from}"`,`id="${to}"`).replaceAll(`url(#${from})`,`url(#${to})`).replaceAll(`href="#${from}"`,`href="#${to}"`).replaceAll(`xlink:href="#${from}"`,`xlink:href="#${to}"`);
+      }
+      svg.outerHTML=markup;
+    }
+    const mermaidModal=document.getElementById('mermaid-modal');
+    document.querySelectorAll('.mermaid-zoom').forEach((button,index)=>button.addEventListener('click',()=>{
+      const figure=document.getElementById(button.dataset.figure);
+      document.getElementById('mermaid-modal-title').textContent=figure.querySelector('figcaption b').textContent;
+      const canvas=document.getElementById('mermaid-modal-canvas');
+      canvas.replaceChildren();
+      const clone=figure.querySelector('.mermaid-canvas').cloneNode(true);
+      namespaceMermaidSvg(clone.querySelector('svg'),`modal-${index}-`);
+      canvas.append(clone);
+      fitMermaidSvg(canvas.querySelector('svg'));
+      mermaidModal.showModal();
+    }));
+    document.getElementById('mermaid-close').addEventListener('click',()=>mermaidModal.close());
+    mermaidModal.addEventListener('click',event=>{if(event.target===mermaidModal)mermaidModal.close()});
+  </script>
+</body>
+</html>

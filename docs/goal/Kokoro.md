@@ -131,4 +131,4 @@ Kokoro 不是：
 
 这个命题把 Kokoro 与现有 proactive assistant、memory agent 和 auto-harness 区分开：现有工作通常只解决 timing、memory、skill evolution 或 safety 中的一部分；Kokoro 的目标是把它们收敛成一个属于用户、可以控制多个 Agent 的 personal control plane。
 
-工程调研和首个 Hermes 宿主方案见 [热门工程实践](../engineering-practices.md)。
+工程调研和首个 Hermes 宿主方案见 [热门工程实践](../archive/engineering-practices.md)。

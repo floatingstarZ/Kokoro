@@ -1,0 +1,284 @@
+"""Session lifecycle. All mutations run under the owning Space's lock."""
+
+import json
+import time
+
+from kokoro.core import decision, patrol, rework
+from kokoro.core.archive import folder
+from kokoro.errors import Conflict, RequestError
+from kokoro.runtime import uid
+
+
+class Sessions:
+    def __init__(self, space):
+        self.space = space
+
+    def create(self, name, *, owner_sid=None, source=None, auto_name=False, request_id=None, goal=None):
+        space = self.space
+        space.validate_name(name)
+        existing = space.one("SELECT * FROM agents WHERE name=?", name)
+        if existing:
+            if source is not None:
+                raise Conflict("名称已占用，请换一个分身名称")
+            if owner_sid and existing["owner_sid"] != owner_sid:
+                raise Conflict("名称已占用，不能将已有会话绑定为 Worker")
+            return dict(existing)
+        path = space.archive.agents / name
+        if path.exists() or path.is_symlink():
+            raise RequestError("同名目录已存在，请检查大小写或导入会话")
+        sid = uid()
+        naming = uid() if auto_name else None
+        context = decision.briefing(space, source, goal) if source is not None else None
+        with space.db:
+            space.db.execute(
+                "INSERT INTO agents(name,sid,owner_sid,decision_sid,naming_id,goal) VALUES(?,?,?,?,?,?)",
+                (name, sid, owner_sid, source["sid"] if source is not None else None, naming,
+                 json.dumps(goal, ensure_ascii=False) if goal else None),
+            )
+            if goal and goal.get("patrol"):
+                watch = goal["patrol"]
+                inspector = decision.available_name(space, name, "巡检")
+                space.db.execute("INSERT INTO agents(name,sid,patrol_sid) VALUES(?,?,?)",
+                                (inspector, watch["sid"], sid))
+                patrol.schedule(space, space.agent(name))
+                space.archive.bind(space.agent(inspector))
+                space.archive.emit("agent.created", inspector)
+            space.archive.bind(space.agent(name))
+            if context:
+                if naming:
+                    space.enqueue(naming, source["name"], "user", decision.NAMING, None, 1)
+                space.enqueue(request_id or uid(), name, "user", context, None, 1)
+        space.archive.emit("agent.created", name)
+        space.archive.sync(force=True)
+        return dict(space.agent(name))
+
+    def rename(self, sid, new, *, native=False):
+        """Keep routing, the running PTY, and approvals attached to the same SID."""
+        space = self.space
+        space.validate_name(new)
+        row = space.by_sid(sid)
+        old, tid = row["name"], row["thread"]
+        if old == new:
+            if row["naming_id"]:
+                with space.db:
+                    space.db.execute("UPDATE agents SET naming_id=NULL WHERE sid=?", (sid,))
+            return dict(space.by_sid(sid))
+        if space.one("SELECT 1 FROM agents WHERE name=?", new):
+            raise RequestError("此名称已被其他 Agent 使用")
+        src, dst = space.archive.agents / old, space.archive.agents / new
+        if old in space.archive.errors or dst.is_symlink() or dst.exists() and not src.samefile(dst):
+            raise Conflict("会话文件夹冲突")
+        if tid and not native:
+            space.connect()
+        src.rename(dst)
+        try:
+            with space.db:
+                space.db.execute("UPDATE agents SET name=?,naming_id=NULL WHERE sid=?", (new, sid))
+                for table in ("messages", "timers"):
+                    for field in ("name", "sender"):
+                        space.db.execute(f"UPDATE {table} SET {field}=? WHERE {field}=?", (new, old))
+                if tid and not native:
+                    space.client.request("thread/name/set", dict(threadId=tid, name=new))
+        except Exception:
+            dst.rename(src)
+            raise
+        with space.db:
+            space.triggers.rename(old, new)
+        space.archive.last.pop(old, None)
+        space.archive.bind(space.by_sid(sid))
+        space.archive.emit("agent.renamed", new, previous=old)
+        for mapping in (space.terminals, space.approvals):
+            if old in mapping:
+                mapping[new] = mapping.pop(old)
+        return dict(space.by_sid(sid))
+
+    def native_name(self, params):
+        space = self.space
+        tid, new = params["threadId"], params.get("threadName")
+        row = space.one("SELECT * FROM agents WHERE thread=?", tid)
+        if not row or row["name"] == new:
+            return
+        # Ignore a delayed notification if another rename already superseded it.
+        current = space.client.request("thread/read", dict(threadId=tid))["thread"].get("name")
+        if current != new:
+            return
+        try:
+            self.rename(row["sid"], new, native=True)
+            space.warning = ""
+        except RequestError as exc:
+            space.client.request("thread/name/set", dict(threadId=tid, name=row["name"]))
+            space.warning = f"未能重命名，{exc}"
+
+    def fork_points(self, name):
+        space = self.space
+        own = space.rows("""SELECT turn,ts,substr(body,1,90) AS preview FROM messages
+            WHERE name=? AND state='completed' AND turn IS NOT NULL ORDER BY rowid DESC""", name)
+        inherited = space.archive.inherited.get(space.agent(name)["thread"], [])
+        return own + [
+            {"turn": m["turn"], "ts": m["ts"], "preview": m["body"][:90]}
+            for m in reversed(inherited) if m["state"] == "completed"
+        ]
+
+    def fork(self, source, new, turn):
+        space = self.space
+        space.validate_name(new)
+        name, parent = source["name"], source["thread"]
+        if name in space.archive.errors:
+            raise RequestError(space.archive.errors[name])
+        path = space.archive.agents / new
+        if space.one("SELECT 1 FROM agents WHERE name=?", new) or path.exists() or path.is_symlink():
+            raise Conflict("该名称或会话目录已被使用")
+        points = self.fork_points(name)
+        if turn is None and points:
+            turn = points[0]["turn"]
+        if not parent or not any(p["turn"] == turn for p in points):
+            raise RequestError("请选择本会话已完成的轮次")
+        space.connect()
+        reply = space.client.request("thread/fork", {
+            **space.thread_options(new), "threadId": parent, "lastTurnId": turn, "excludeTurns": True,
+        })
+        tid = reply["thread"]["id"]
+        if tid == parent or space.one("SELECT 1 FROM agents WHERE thread=?", tid):
+            raise RequestError("分叉未返回独立的原生会话")
+        space.client.request("thread/name/set", {"threadId": tid, "name": new})
+        # Forked history can still contain the source's initial identity.
+        note = (
+            f"Your current KoKoRo agent name is {new}. This is a new fork. "
+            "Treat inherited tasks as context. Use kokoro-space list to confirm your current identity."
+        )
+        space.client.request("thread/inject_items", {
+            "threadId": tid,
+            "items": [{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": note}]}],
+        })
+        with space.db:
+            space.db.execute("INSERT INTO agents(name,sid,thread,parent_sid) VALUES(?,?,?,?)",
+                            (new, uid(), tid, source["sid"]))
+            agent = dict(space.agent(new))
+            space.archive.bind(agent)
+        space.loaded.add(tid)
+        space.archive.emit("agent.forked", new, previous=name, turn_id=turn)
+        space.archive.next_sync = 0
+        return agent
+
+    def delete(self, source, *, direct=False, active_id=None):
+        space = self.space
+        space.drain()
+        sid, name, tid = source["sid"], source["name"], source["thread"]
+        current = space.by_sid(sid)
+        if current["name"] != name or (not current["closed_at"] and not direct):
+            raise Conflict("会话已变化，请重新确认删除")
+        if direct and not current["closed_at"]:
+            active = space.one("SELECT id FROM messages WHERE name=? AND state='running'", name)
+            if active:
+                if active["id"] != active_id:
+                    raise Conflict("当前任务已变化，请重新确认删除")
+                # Pause queued work before releasing the lock to let the runner drain the interrupt.
+                closed = self.manage(dict(action="close", sid=sid, id=active_id))
+                with space.turn_finished:
+                    stopped = space.turn_finished.wait_for(
+                        lambda: not space.one("SELECT 1 FROM messages WHERE id=? AND state='running'", active_id),
+                        timeout=5,
+                    )
+                current = space.by_sid(sid)
+                if current["name"] != name or current["closed_at"] != closed["closed_at"]:
+                    raise Conflict("会话已变化，请重新确认删除")
+                if not stopped:
+                    raise Conflict("会话已关闭，任务尚未确认停止。请稍后重试删除。")
+        if space.one("SELECT 1 FROM messages WHERE name=? AND state IN ('running','sending','unknown')", name):
+            raise Conflict("仍有未结束或待核对的任务，请先处理")
+        agent = space.archive.agents / name
+        if agent.is_symlink() or json.loads((agent / "manifest.json").read_text())["sid"] != sid:
+            raise RequestError("会话目录与当前会话不匹配")
+        rules = space.triggers
+        rules.poll(force=True)
+        removed = []
+        owned = {r["id"] for r in space.rows("SELECT id FROM timers WHERE sender=?", name)}
+        for entry in space.rows("SELECT id,file,body FROM definitions"):
+            r = json.loads(entry["body"])
+            targets = (r["when"].get("agent"), r["then"].get("send"), r["then"].get("restart"))
+            if entry["id"] in owned or name in targets:
+                path = rules.root / entry["file"]
+                if rules.cache.get(path.name) != rules.signature(path):
+                    raise Conflict("相关触发器文件已变化，请先核对")
+                removed.append((entry["id"], path))
+
+        # Keep private native rollouts in place. Forks can reference their prefixes.
+        trash = folder(space.archive.root / ".trash") / uid()
+        trash.mkdir(mode=0o700)
+        moved = []
+        try:
+            with space.db:
+                for key, path in removed:
+                    moved.append((path.rename(trash / path.name), path))
+                    space.db.execute("DELETE FROM definitions WHERE id=?", (key,))
+                    space.db.execute("DELETE FROM timers WHERE id=?", (key,))
+                    rules.drop(key)
+                moved.append((agent.rename(trash / "agent"), agent))
+                rework.revoke(space, sid)
+                space.db.execute("UPDATE messages SET state='cancelled' WHERE id=? AND state='queued'",
+                                (current["naming_id"],))
+                space.replies.remove(name)
+                space.db.execute("DELETE FROM messages WHERE name=?", (name,))
+                # A newly created agent with this name must not receive an old reply.
+                space.db.execute("""UPDATE messages SET return_result=0, sender=sender||'（已移除）'
+                    WHERE sender=? AND state IN ('queued','sending','running','unknown')""", (name,))
+                space.db.execute("DELETE FROM peer_keys WHERE sid=?", (sid,))
+                space.db.execute("DELETE FROM trials WHERE sid=?", (sid,))
+                space.db.execute("DELETE FROM agents WHERE sid=?", (sid,))
+                patrol.schedule(space, current)
+        except Exception:
+            for dst, src in reversed(moved):
+                dst.rename(src)
+            raise
+        tty = space.terminals.pop(name, None)
+        if tty:
+            tty.close()
+        for key, path in removed:
+            rules.rules.pop(key, None)
+            rules.candidates.pop(key, None)
+            rules.cache.pop(path.name, None)
+        rules.status()
+        space.loaded.discard(tid)
+        space.archive.last.pop(name, None)
+        space.archive.errors.pop(name, None)
+        for mapping in (space.archive.inherited, space.archive.paths, space.archive.rollouts):
+            mapping.pop(tid, None)
+        space.archive.emit("agent.deleted", name)
+        return {"deleted": sid}
+
+    def manage(self, data):
+        space = self.space
+        row = space.by_sid(data["sid"])
+        op, name, sid = data["action"], row["name"], row["sid"]
+        if op == "pin":
+            with space.db:
+                space.db.execute(
+                    "UPDATE agents SET pinned=? WHERE sid=?", (int(data.get("pinned") is True), sid)
+                )
+        elif op == "reopen" and row["closed_at"]:
+            with space.db:
+                space.db.execute("UPDATE agents SET closed_at=NULL WHERE sid=?", (sid,))
+                patrol.schedule(space, row)
+                # Preserve the next interval, without replaying missed ticks.
+                space.db.execute(
+                    "UPDATE timers SET due=?+seconds WHERE name=? AND remaining>0", (time.time(), name)
+                )
+        elif op == "close" and not row["closed_at"]:
+            space.drain()
+            row = space.by_sid(sid)
+            name = row["name"]
+            active = space.one("SELECT id,turn FROM messages WHERE name=? AND state='running'", name)
+            if active:
+                if active["id"] != data.get("id"):
+                    raise Conflict("当前任务已变化，请再次确认关闭")
+                space.client.request("turn/interrupt", dict(threadId=row["thread"], turnId=active["turn"]))
+            with space.db:
+                space.db.execute("UPDATE agents SET closed_at=? WHERE sid=?", (time.time(), sid))
+                patrol.schedule(space, row)
+            tty = space.terminals.pop(name, None)
+            if tty:
+                tty.close()
+        space.archive.emit(
+            "agent." + {"pin": "pin_changed", "close": "closed", "reopen": "reopened"}[op], name
+        )
+        return dict(space.by_sid(sid))
