@@ -134,25 +134,43 @@
     <div id="netLive">正在连接</div>
   </div>
   <div id="sky">
-    <div class="skyTitle">
-      <h1 id="mapTitle">协作星图</h1><span id="netSpace"></span>
-      <button id="showAll" hidden>返回全图</button>
-    </div>
-    <div class="netTools">
-      <button id="zoomOut" aria-label="缩小">−</button><button id="fit" title="重置视图">100%</button><button id="zoomIn" aria-label="放大">+</button>
+    <div class="skyHead">
+      <div class="skyTitle">
+        <h1 id="mapTitle">协作星图</h1><span id="netSpace"></span>
+        <button id="showAll" title="清除定位和筛选，返回全景" hidden>返回全图</button>
+      </div>
+      <div class="netSearch">
+        <svg aria-hidden="true"><use href="#searchIcon"/></svg>
+        <input id="starSearch" type="search" placeholder="搜索 Agent 名称或 SID" aria-label="搜索 Agent 名称或 SID"
+          autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="starResults">
+        <div id="starResults" role="listbox" aria-label="定位 Agent" hidden></div>
+      </div>
+      <div class="netTools">
+        <button id="zoomOut" aria-label="缩小">−</button><button id="fit" title="重置视图">100%</button><button id="zoomIn" aria-label="放大">+</button>
+      </div>
     </div>
     <div id="emptyMap" hidden>暂无 Agent，可返回主页新建。</div>
     <svg id="atlas" aria-label="Agent 关系图" viewBox="0 0 960 640">
       <g id="orbits"></g>
     </svg>
-    <div class="netKey"><span>Worker</span><span>分叉</span><span class="twinKey">KoKoRo</span><span id="patrolKey" hidden>巡检</span><span>消息方向</span><span>待回信</span></div>
+    <div class="netKey" role="group" aria-label="按关系探索">
+      <button data-kind="" aria-pressed="true">全部</button>
+      <button data-kind="ownership" title="负责人 → Worker">Worker</button>
+      <button data-kind="fork" title="来源 → 分叉">分叉</button>
+      <button data-kind="decision" title="主 Agent → KoKoRo 决策分身">KoKoRo</button>
+      <button data-kind="patrol" id="patrolKey" title="巡检对象 → 巡检员" hidden>巡检</button>
+      <button data-kind="signal" title="发送者 → 接收者">消息</button>
+      <button data-kind="due" title="待回信的消息方向">待回信</button>
+    </div>
   </div>
   <div class="inbox">
     <div id="inspector"></div>
     <div class="netTabs">
+      <button aria-pressed="false" id="relationTab">关系 <b id="relationCount">0</b></button>
       <button aria-pressed="true" id="allMail">消息动态</button>
       <button aria-pressed="false" id="dueMail">待回信 <b id="dueCount">0</b></button>
     </div>
+    <div id="relations" hidden></div>
     <div id="traffic"></div>
     <div id="netScope"></div>
   </div>
