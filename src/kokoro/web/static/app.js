@@ -165,7 +165,7 @@ function rememberReading(native=inCLI){
   if(!selected)return;
   if(!inCLI&&area.dataset.current===selected&&area.clientHeight){
     const offsets=atBottom(area)?null:visibleRecords(area);
-    readings.set(selected,{native,offsets,width:area.clientWidth,top:area.scrollTop,reply:replyFocus,
+    readings.set(selected,{native,offsets,width:area.clientWidth,height:area.clientHeight,top:area.scrollTop,reply:replyFocus,
       history:offsets?transcript:null});
     $("latest").hidden=!offsets;
   }else if(readings.has(selected)){
@@ -330,7 +330,7 @@ function trackReading(){
   const area=$("scroll");
   if(inCLI||area.dataset.current!==selected||!area.clientHeight||replyScroll==="locate")return;
   const saved=readings.get(selected);
-  if(saved?.width&&saved.width!==area.clientWidth){
+  if(saved?.width&&(saved.width!==area.clientWidth||!saved.offsets&&saved.height!==area.clientHeight)){
     // A manual jump to the end can land before ResizeObserver. Shrinking
     // the content can also clamp to the end, but never increases scrollTop.
     if(saved.offsets){

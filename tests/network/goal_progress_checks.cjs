@@ -279,3 +279,31 @@ test("巡检报告按绑定的巡检 SID 追到定时记录，暂停、继续、
   await row("report").waitFor();
   assert.ok(await page.isVisible("#goalCounts"));
 });
+
+test("窄屏展开团队时留出记录空间，跟随最新或保留阅读位置",async t=>{
+  const {page,records,open}=await fixture(t,320);
+  for(let i=0;i<32;i++)records.push({
+    id:"turn"+i,target_sid:"a",sender:"user",ts:i+50,state:"completed",
+    body:"核对本次回报 "+i,output:"第 "+i+" 轮已复核"
+  });
+  await open("a");
+  await page.getByText("第 31 轮已复核",{exact:true}).waitFor();
+  const panel=page.locator("#goalBar summary");
+  const area=page.locator("#scroll");
+  const toggle=async()=>{
+    await panel.click();
+    await page.evaluate(()=>new Promise(end=>requestAnimationFrame(()=>requestAnimationFrame(end))));
+  };
+  await page.locator("#goalJobs").getByText("阻塞",{exact:false}).first().waitFor();
+  await page.waitForFunction(()=>{
+    const s=document.querySelector("#scroll");
+    return s.clientHeight>=100&&s.scrollHeight-s.clientHeight-s.scrollTop<=1;
+  },null,{timeout:2500});
+  assert(!await page.isVisible("#latest"));
+  const y=await area.evaluate(s=>s.scrollTop=450);
+  await page.locator("#latest").waitFor();
+  await toggle();
+  assert(Math.abs(await area.evaluate(s=>s.scrollTop)-y)<=1);
+  await toggle();
+  assert(Math.abs(await area.evaluate(s=>s.scrollTop)-y)<=1);
+});
