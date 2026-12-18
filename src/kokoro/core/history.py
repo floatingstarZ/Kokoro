@@ -29,12 +29,16 @@ def history_page(space, sid, before, limit=100):
         if not anchor:
             raise Conflict("当前会话中找不到起始记录")
         rows = space.rows("""
-            SELECT * FROM messages WHERE name=? AND rowid<? ORDER BY rowid DESC LIMIT ?
+            SELECT m.*, r.answer FROM messages m LEFT JOIN replies r ON r.message=m.id
+            WHERE m.name=? AND m.rowid<? ORDER BY m.rowid DESC LIMIT ?
         """, name, anchor[0], limit + 1)
         if len(rows) > limit:
             more = True
             rows.pop()
         for row in rows:
+            # Keep the full Web transcript and the optional final-only TUI reply distinct.
+            if row["answer"] is None:
+                del row["answer"]
             row["record"] = "msg:" + row["id"]
             if row["turn"] in space.live:
                 row.update({k: v for k, v in space.live[row["turn"]].items() if k != "final"})

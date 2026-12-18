@@ -2,12 +2,9 @@
 
 import asyncio
 import re
-import sqlite3
 import time
 from bisect import bisect_left, bisect_right
-from contextlib import closing
 from http.client import HTTPException
-from pathlib import Path
 
 from rich.cells import chop_cells
 from rich.text import Text
@@ -18,44 +15,40 @@ from textual.scroll_view import ScrollView
 from textual.strip import Strip
 from textual.widgets import Static
 
-from kokoro.runtime import space_dir
 from kokoro.tui.dashboard import QueryInput
 from kokoro.tui.team import TASK
 
 
-def history(api, cwd, agent):
-    sid = agent["sid"]
-    recent = api("read", sid=sid, limit=100)
+async def history(api, sid):
+    """Read back from a fixed tail, without opening a terminal or a second database."""
+    recent = await asyncio.to_thread(api, "read", sid=sid, limit=100)
     if not isinstance(recent, list):
         raise ValueError("后台未返回会话记录")
     if len(recent) < 100:
         return recent, ""
-    # read has no cursor. Only extend an exact SID + message ID snapshot.
-    # Inherited entries have no local ID, so never guess a parent's prefix.
-    limited = recent, "仅最近 100 条"
-    anchor = recent[0].get("id")
-    if not anchor:
-        return limited
-    try:
-        path = space_dir(Path(cwd)) / "space.sqlite"
-        if path.is_symlink() or not path.is_file():
-            return limited
-        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
-            db.row_factory = sqlite3.Row
-            prefix = db.execute("""
-                SELECT m.sender,m.body,m.state,m.ts,coalesce(r.answer,m.output) AS output
-                FROM agents a JOIN messages first ON first.name=a.name
-                JOIN messages m ON m.name=a.name AND m.rowid<=first.rowid
-                LEFT JOIN replies r ON r.message=m.id
-                WHERE a.sid=? AND first.id=? ORDER BY m.rowid
-            """, (sid, anchor)).fetchall()
-    except (sqlite3.Error, OSError, ValueError):
-        return limited
-    if not prefix:
-        return limited
-    # Keep the API's version of the anchor (including its current state).
-    note = "未含继承记录" if agent.get("parent_sid") else ""
-    return [dict(row) for row in prefix[:-1]] + recent, note
+    # The immutable fork prefix ends immediately before this session's own messages.
+    if recent[0].get("inherited"):
+        before = f"base:{sid}:" + str(sum(bool(m.get("inherited")) for m in recent))
+    else:
+        before = "msg:" + recent[0]["id"]
+    pages = [recent]
+    while True:
+        try:
+            page = await asyncio.to_thread(api, "history", sid=sid, before=before)
+        except (OSError, ValueError, HTTPException):
+            return recent, "早期记录不可用 · 仅最近 100 条"
+        rows = page.get("messages") if isinstance(page, dict) else None
+        if not isinstance(rows, list) or "has_more" not in page or (
+            page["has_more"] and (not rows or not rows[0].get("record") or rows[0]["record"] == before)
+        ):
+            return recent, "早期记录不完整 · 仅最近 100 条"
+        for row in rows:
+            if "answer" in row:
+                row["output"] = row.pop("answer")
+        pages.append(rows)
+        if not page["has_more"]:
+            return [m for chunk in reversed(pages) for m in chunk], ""
+        before = rows[0]["record"]
 
 
 def transcript(messages, name):
@@ -228,7 +221,7 @@ class Reader(ModalScreen):
 
     async def load(self):
         try:
-            messages, note = await asyncio.to_thread(history, self.app.api, self.app.cwd, self.agent)
+            messages, note = await history(self.app.api, self.agent["sid"])
         except (OSError, ValueError, HTTPException) as exc:
             self.heading.update("读取失败 · " + str(exc))
             return

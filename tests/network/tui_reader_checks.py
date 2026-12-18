@@ -10,6 +10,7 @@ from unittest.mock import patch
 from rich.cells import cell_len
 from textual.events import Key
 
+from kokoro.core.history import history_page
 from kokoro.core.space import Space
 from kokoro.tui.dashboard import Dashboard
 from kokoro.tui.reader import Reader, history
@@ -31,8 +32,10 @@ class ReaderFlow(unittest.IsolatedAsyncioTestCase):
 
     def api(self, action, **fields):
         self.calls.append((action, fields))
-        self.assertIn(action, {"list", "read"})
+        self.assertIn(action, {"list", "read", "history"})
         with self.space.lock:
+            if action == "history":
+                return history_page(self.space, **fields)
             return self.space.action(dict(action=action, **fields))
 
     def save(self, rows):
@@ -104,7 +107,10 @@ class ReaderFlow(unittest.IsolatedAsyncioTestCase):
         await self.press("escape")
         self.assertIs(self.app.focused, self.app.rows)
         self.assertEqual(self.app.current["sid"], self.sid)
-        self.assertEqual([c for c in self.calls if c[0] != "list"], [("read", {"sid": self.sid, "limit": 100})])
+        self.assertEqual([c for c in self.calls if c[0] != "list"], [
+            ("read", {"sid": self.sid, "limit": 100}),
+            ("history", {"sid": self.sid, "before": "msg:36"}),
+        ])
         self.assertEqual(self.space.db.total_changes, before)
         self.join.assert_not_called()
 
@@ -212,7 +218,7 @@ class ReaderFlow(unittest.IsolatedAsyncioTestCase):
         await self.press()
         self.assertEqual(self.app.current["sid"], self.sid)
 
-    def test_older_prefix_stays_bound_to_snapshot(self):
+    async def test_older_prefix_stays_bound_to_snapshot(self):
         self.save([(str(i), "验收v2", str(i), "") for i in range(110)])
         with self.space.db:
             self.space.replies.add("0", 1, "最终答复")
@@ -222,20 +228,34 @@ class ReaderFlow(unittest.IsolatedAsyncioTestCase):
         self.save([("new", "新名字", "新到达", ""), ("replacement", "验收v2", "同名会话", "")])
 
         def snapshot(action, **fields):
-            return recent
+            return recent if action == "read" else self.api(action, **fields)
 
-        messages, note = history(snapshot, self.work, self.agent)
+        messages, note = await history(snapshot, self.sid)
         self.assertFalse(note)
         self.assertEqual(messages[0]["output"], "最终答复")
         self.assertEqual([row["body"] for row in messages], [str(i) for i in range(110)])
-        for cwd, agent in [(self.work / "missing", self.agent), (self.work, {"sid": self.root})]:
-            messages, note = history(snapshot, cwd, agent)
-            self.assertEqual(messages, recent)
-            self.assertIn("仅最近", note)
-        recent[0] = dict(inherited=True, body="来源会话")
-        messages, note = history(snapshot, self.work, self.agent)
+
+        def offline(action, **fields):
+            if action == "read":
+                return recent
+            raise ValueError("服务器不支持分页")
+
+        messages, note = await history(offline, self.sid)
         self.assertEqual(messages, recent)
         self.assertIn("仅最近", note)
+
+    async def test_inherited_across_pages(self):
+        # Use the last 100 mixed rows as an anchor across identical fork inputs.
+        base = [{"body": "重复", "inherited": True, "state": "completed", "turn": None, "output": str(i)}
+                for i in range(215)]
+        with self.space.db:
+            self.space.db.execute("UPDATE agents SET parent_sid=?,thread='demo' WHERE sid=?", (self.root,self.sid))
+        self.space.archive.inherited["demo"] = base
+        self.save([(str(i), "验收v2", str(i), "") for i in range(10)])
+        messages, note = await history(self.api, self.sid)
+        self.assertFalse(note)
+        self.assertEqual([row["output"] for row in messages[:215]], [str(i) for i in range(215)])
+        self.assertEqual([row["body"] for row in messages[215:]], [str(i) for i in range(10)])
 
 
 if __name__ == "__main__":
