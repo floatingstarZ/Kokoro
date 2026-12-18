@@ -1,6 +1,8 @@
 // Run via history_search_checks.py. Do not simulate search or history responses.
 const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
-const [,,url,size]=process.argv, shots=process.env.SEARCH_SHOTS, total=Number(process.env.TOTAL);
+const [,,url,size,scenario]=process.argv, total=Number(process.env.TOTAL);
+const shots=process.env.SEARCH_SHOTS&&path.join(process.env.SEARCH_SHOTS,scenario==="stream"?"stream":"");
+if(shots)fs.mkdirSync(shots,{recursive:true});
 const viewport=size==="narrow"?{width:360,height:740}:{width:1366,height:850};
 const [main,other,fork,closed]=[..."abcd"].map(c=>c.repeat(32));
 const range=(a,b)=>Array.from({length:b-a+1},(_,i)=>"msg:a-"+(a+i));
@@ -122,8 +124,117 @@ const range=(a,b)=>Array.from({length:b-a+1},(_,i)=>"msg:a-"+(a+i));
     assert.deepEqual(await windowKeys(),expected);
   };
   const move=(id,a,b)=>windowPage(id,range(a,b));
+  async function streamCases(){
+    const area=p.locator("#findContext"),mark=".hit mark",earlier='[data-record="msg:a-'+(total+1)+'"]';
+    const position=async(label,selector=mark)=>{
+      await paint();
+      const pos=await area.evaluate((box,sel)=>{
+        const v=box.getBoundingClientRect(),r=box.querySelector(sel).getBoundingClientRect();
+        return {y:r.top-v.top,visible:r.bottom>v.top&&r.top<v.bottom,height:v.height,top:box.scrollTop,
+          max:box.scrollHeight-box.clientHeight,hit:box.querySelector(".hit mark").getBoundingClientRect().top-v.top};
+      },selector);
+      measurements.push({label,selector,...pos});
+      return pos;
+    };
+    const stable=async(label,reference,selector=mark)=>{
+      const pos=await position(label,selector);
+      assert(pos.visible&&Math.abs(pos.y-reference.y)<=1,label+" "+JSON.stringify({reference,pos}));
+    };
+    const wheel=async delta=>{
+      const rect=await area.boundingBox(),top=await area.evaluate(el=>el.scrollTop);
+      await p.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+      await p.mouse.wheel(0,delta);
+      await p.waitForFunction(top=>document.getElementById("findContext").scrollTop!==top,top);
+      await paint();
+    };
+    const target=async()=>{
+      const response=p.waitForResponse(r=>r.url()===url+"/api"&&r.request().postDataJSON().around);
+      await click("#findTarget");await (await response).finished();await paint();
+    };
+    await arrive("start");await arrive("queue");
+    const draft="等观测记录齐全再发送";
+    await p.fill("#prompt",draft);
+    const original=total-20;
+    assert(await p.evaluate(n=>locateRecord("msg:a-"+n,40),original));
+    const start=await measure(original,"reader");
+    await open();await search("松涛问笺");await select("松涛问笺","question");
+    const first=await position("queued");
+    assert(first.visible&&first.y>first.height/2);
+    await shot("01-queued");
+    // Accumulating the rounded delta of each small change will drift over time.
+    for(let i=1;i<=6;i++){
+      await arrive("lines:1");
+      assert.equal((await area.locator(earlier+" .response p").innerText()).split("\n").length,i+1);
+      await stable("line "+i,first);
+    }
+    await shot("02-six");
+    await arrive("lines:34");await stable("forty",first);await shot("03-forty");
+    // Changing the line wraps moves the target even without a state update.
+    await p.setViewportSize({width:size==="narrow"?1000:390,height:viewport.height-40});
+    await stable("reflow",first);
+    await p.setViewportSize(viewport);await stable("reflow restored",first);
+    // Allow the full page to fit, leaving 60 px of idle space. The first
+    // update can only compensate part of its height. Subsequent ones can fit.
+    const page=await position("before full height");
+    await p.setViewportSize({...viewport,height:viewport.height+page.max+60});
+    const fits=await position("full page");
+    assert(fits.visible&&fits.max<=1);
+    await arrive("lines:6");
+    const limited=await position("range limit");
+    assert(limited.visible&&limited.max>1&&Math.abs(limited.top-limited.max)<=1);
+    await arrive("lines:6");await stable("range available",limited);
+    await p.setViewportSize(viewport);await stable("normal height",first);
+    assert.equal(requests.filter(r=>r.action!=="state").length,2);
+    // The reader scrolls back into the middle of the long, growing answer.
+    const text=earlier+" .response p";
+    const end=await area.evaluate(el=>el.getBoundingClientRect().bottom-el.querySelector(".hit").getBoundingClientRect().top);
+    await wheel(8-Math.round(end));
+    const clipped=await position("next question below edge",text);
+    assert(clipped.visible&&clipped.hit>clipped.height);
+    await arrive("lines:6");await stable("no jump to clipped question",clipped,text);
+    await wheel(-480);
+    const middle=await position("reading inside answer",text);
+    assert(middle.visible&&middle.y<0&&middle.hit>middle.height);
+    await shot("04-answer");
+    await arrive("lines:40");await stable("no jump to hit",middle,text);await shot("04-answer-after");
+    // Read a different record, then return explicitly to the queued match.
+    const other='[data-record="msg:a-'+total+'"] .bubble';
+    await area.locator(other).evaluate(el=>el.scrollIntoView({block:"center"}));
+    const away=await position("other question",other);
+    assert(away.visible&&away.hit>away.height);
+    await arrive("lines:6");await stable("stay on other question",away,other);
+    await wheel(200);const down=await position("wheel down",earlier+" .bubble");
+    assert(down.visible);await arrive("lines:6");await stable("stay after wheel",down,earlier+" .bubble");
+    await target();
+    const again=await position("back to hit");
+    assert(again.visible);
+    // Shrink the reading viewport, then restore it without a manual recenter.
+    await p.setViewportSize({...viewport,height:viewport.height-195});
+    assert((await position("short viewport")).visible);
+    await p.setViewportSize(viewport);await stable("viewport restored",again);
+    await arrive("complete");await stable("previous finished",again);
+    await arrive("dequeue");await stable("queue running",again);
+    assert.match(await area.locator(".hit .meta").innerText(),/运行中/);
+    await arrive("lines:40");await stable("own answer",again);
+    assert.equal(requests.filter(r=>r.action!=="state").length,3);
+    await arrive("queue");await target();await wheel(8000);
+    const tail='[data-record="msg:a-'+(total+3)+'"] .bubble';
+    const last=await position("next question",tail);
+    assert(last.visible&&last.hit<0);
+    await arrive("lines:6");await stable("next question after more",last,tail);
+    await arrive("complete");await stable("next question after finish",last,tail);
+    await shot("05-complete");
+    assert.equal(requests.filter(r=>r.action!=="state").length,4);
+    await move("#findOlder",total-29,total-9);await move("#findNewer",total-8,total+3);
+    await target();await click("#findBack");await click("#findClose");
+    assert(Math.abs(start-await measure(original,"reader returned"))<=1);
+    assert.equal(await p.inputValue("#prompt"),draft);
+    assert.deepEqual(errors,[]);
+    await Promise.all(pending);
+  }
   try{
     await jump(main);
+    if(scenario==="stream")return await streamCases();
     assert.equal(await p.locator("#messages article").count(),100);
     const draft="复核后再导出";
     await p.fill("#prompt",draft);

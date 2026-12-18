@@ -231,6 +231,24 @@ class Search(unittest.TestCase):
                     insert(s, n+1, n+1)
                     s.db.execute("UPDATE messages SET state='running',output='' WHERE id=?", (f"a-{n+1}",))
                     s.live[f"turn-a-{n+1}"] = dict(output="正在复核流水", activity="读取清单", final="不可见")
+                elif op == "queue":
+                    insert(s, n+1, n+1)
+                    s.db.execute("UPDATE messages SET state='queued',body='松涛问笺，下一轮请看这里',output='' WHERE id=?",
+                                 (f"a-{n+1}",))
+                elif op.startswith("lines:"):
+                    count = int(op.split(":")[1])
+                    self.assertIn(count, (1, 6, 34, 40))
+                    view, = s.live.values()
+                    first = view["output"].count("\n") + 1
+                    view["output"] += "".join(f"\n观测点 {i:02}，水位与记录相符。" for i in range(first, first+count))
+                elif op == "complete":
+                    (turn, view), = s.live.items()
+                    s.db.execute("UPDATE messages SET state='completed',output=? WHERE turn=?", (view["output"], turn))
+                    s.live.clear()
+                elif op == "dequeue":
+                    turn = f"turn-a-{n}"
+                    s.db.execute("UPDATE messages SET state='running' WHERE turn=?", (turn,))
+                    s.live[turn] = dict(output="开始核对下一轮", activity="核对中")
                 elif op == "delta":
                     s.live[f"turn-a-{n}"]["output"] += "，新增两笔"
                 elif op in ("finish", "finish_burst"):
@@ -249,10 +267,16 @@ class Search(unittest.TestCase):
         self.addCleanup(http.shutdown)
         return http
 
-    def browser(self, size):
+    def browser(self, size, scenario="search"):
         http = self.serve()
-        subprocess.run(["node", Path(__file__).with_suffix(".cjs"), f"http://127.0.0.1:{http.server_port}", size],
+        subprocess.run(["node", Path(__file__).with_suffix(".cjs"), f"http://127.0.0.1:{http.server_port}", size, scenario],
                        env=dict(os.environ, TAB_KEY=http.access, TOTAL=str(TOTAL), SPECIAL=SPECIAL), check=True, timeout=100)
+
+    def test_stream_desktop(self):
+        self.browser("desktop", "stream")
+
+    def test_stream_narrow(self):
+        self.browser("narrow", "stream")
 
     def test_desktop(self):
         self.browser("desktop")

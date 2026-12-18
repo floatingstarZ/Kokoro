@@ -12,6 +12,7 @@
     status.toggleAttribute("data-error",error);
   }
   function list(){
+    release();
     request=context=chosen=null;
     if(transcript)delete transcript.syncSearch;
     $("findReturn").hidden=detail.hidden=$("findBrowse").hidden=true;
@@ -134,9 +135,48 @@
     highlight(row,m);
     return row;
   }
+  // Keep the chosen text at its actual offset, even if the end of the page
+  // prevented centering it. A manual scroll establishes a new reading place.
+  let place;
+  function remember(target){
+    const box=detail.getBoundingClientRect();
+    let row=target?.closest("article");
+    if(!row){
+      const first=[...detail.children].find(el=>el.getBoundingClientRect().bottom>box.top);
+      const next=first?.nextElementSibling;
+      // Ignore the edge of the next article while its question is still offscreen.
+      row=next&&first.querySelector(".bubble").getBoundingClientRect().bottom<=box.top&&
+        next.querySelector(".bubble").getBoundingClientRect().bottom<=box.bottom?next:first;
+    }
+    if(row)place={row,mark:target?.matches("mark"),top:detail.scrollTop,
+      y:(target||row).getBoundingClientRect().top-box.top};
+  }
+  function track(){
+    if(!place||Math.abs(detail.scrollTop-place.top)<=1||!detail.clientHeight)return;
+    // When the scroll range shrinks, a clamp to its new end can precede resize.
+    if(detail.scrollTop<place.top&&atBottom(detail))return;
+    remember();
+  }
+  function restore(){
+    if(!place||!detail.clientHeight)return;
+    const box=detail.getBoundingClientRect();
+    const node=place.mark&&place.row.querySelector("mark")||place.row;
+    const rect=node.getBoundingClientRect();
+    const y=Math.min(place.y,Math.max(0,box.height-Math.min(40,rect.height)));
+    // Retain the fractional offset so rounding cannot accumulate across frames.
+    detail.scrollTop+=rect.top-box.top-y;
+    place.top=detail.scrollTop;
+  }
+  const layout=new ResizeObserver(restore);
+  detail.addEventListener("scroll",track);
+  function release(){
+    layout.disconnect();
+    place=null;
+  }
   // Only refresh displayed, unfinished rows from the existing reader. Never
   // issue a search or a history request in response to a state notification.
   function sync(changed){
+    track();
     if(transcript.rows.at(-1)?.record!==context.at(-1).record)$("findNewer").disabled=false;
     for(let i=0;i<context.length;i++){
       const old=context[i];
@@ -149,13 +189,14 @@
       if(!m||m.focus||["state","body","output","activity"].every(k=>old[k]===m[k]))continue;
       context[i]=m;
       if(old.record===chosen.record&&!status.hasAttribute("data-error"))note();
-      detail.children[i].replaceWith(article(m));
+      detail.children[i].replaceChildren(...article(m).childNodes);
     }
   }
   function browse(direction,record){
     const last=transcript.rows.at(-1);
     get({action:"history",[direction]:record,limit:21},result=>{
       if(!result.messages.length)return note("已到记录边界。");
+      release();
       context=result.messages;
       $("findReturn").hidden=detail.hidden=$("findBrowse").hidden=false;
       $("findForm").hidden=hits.hidden=$("findPages").hidden=true;
@@ -167,8 +208,12 @@
       // A gap page can already have recovered a completion outside the latest 100.
       if(last!==transcript.rows.at(-1))sync(transcript.rows);
       detail.focus({preventScroll:true});
-      if(direction==="around")(detail.querySelector(".hit mark")||detail.querySelector(".hit"))?.scrollIntoView({block:"center"});
+      const target=direction==="around"&&(detail.querySelector(".hit mark")||detail.querySelector(".hit"));
+      if(target)target.scrollIntoView({block:"center"});
       else detail.scrollTop=direction==="before"?detail.scrollHeight:0;
+      remember(target||null);
+      layout.observe(detail);
+      for(const row of detail.children)layout.observe(row);
     });
   }
   hits.onclick=e=>{
