@@ -41,11 +41,14 @@ def check(root):
         if entry.group == "console_scripts":
             subprocess.run([str(Path(sys.executable).with_name(entry.name)), "--help"],
                            cwd=work, check=True, stdout=subprocess.DEVNULL, timeout=10)
-    address = cli("web", "start", "--port", "0")
+    assert cli("web", "status") == "未运行"
+    assert not (work / ".kokoro").exists()
+    summary = cli()
     try:
-        assert cli("web", "status") == address
+        address = cli("web", "status")
+        assert address in summary and str(work / ".kokoro/shared") in summary
         assert cli("web", "start", "--port", "0") == address
-        assert Path(cli("web", "path")).is_relative_to(DATA)
+        assert Path(cli("web", "path")) == work / ".kokoro/shared"
         client = api_client(address, work)
         assert client("web-version")["backend_match"] is True
         assert client("preferences")["notes"] == []
@@ -57,6 +60,7 @@ def check(root):
         sid = client("create", name="发布验证")["sid"]
         client("pin", sid=sid, pinned=True)
         cli("web", "stop")
+        work = work.rename(root / "已移动 project")
         client = api_client(cli("web", "start", "--port", "0"), work)
         session, = client("list")["agents"]
         assert session["sid"] == sid and session["pinned"]

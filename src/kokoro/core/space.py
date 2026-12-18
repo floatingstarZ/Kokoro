@@ -20,7 +20,7 @@ from kokoro.core.sessions import Sessions
 from kokoro.core.subagents import NativeStars
 from kokoro.core.triggers import Triggers
 from kokoro.errors import Conflict, RequestError, SessionMissing
-from kokoro.runtime import SHARED, WEB_VERSION, public_dir, space_dir, uid
+from kokoro.runtime import SHARED, WEB_VERSION, machine_dir, prepare_workspace, public_dir, uid
 
 
 class Space:
@@ -30,10 +30,22 @@ class Space:
         self.port = port
         self.skills = SHARED / "skills"
         self.cwd = Path(cwd).resolve(strict=True)
-        root = space_dir(self.cwd)
+        root = prepare_workspace(self.cwd)
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.home = root / "codex"
-        self.home.mkdir(exist_ok=True, mode=0o700)
+        self.home = machine_dir(root) / "codex"
+        self.home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.project_local = self.home.parent != root
+        if self.project_local:
+            # Keep the native files on the same filesystem as their archive hard links.
+            sessions = root / "sessions"
+            if sessions.is_symlink():
+                raise ValueError(f"会话目录不能是符号链接：{sessions}")
+            sessions.mkdir(exist_ok=True, mode=0o700)
+            index = self.home / "sessions"
+            if not index.is_symlink() and not index.exists():
+                index.symlink_to(sessions, target_is_directory=True)
+            elif not index.is_symlink() or index.readlink() != sessions:
+                raise ValueError(f"会话目录冲突：{index}")
         source = Path(os.getenv("KOKORO_NATIVE_HOME") or os.getenv("CODEX_HOME") or "~/.codex").expanduser()
         for name in ("config.toml", "auth.json", "AGENTS.md", "rules", "skills"):
             src, dst = source / name, self.home / name

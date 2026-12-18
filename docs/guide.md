@@ -1,6 +1,6 @@
 # KoKoRo 首次使用与维护
 
-适用范围为 **v0.12.0**。已有服务请先读[升级与回退](#升级与回退)。需要排查异常可直接查[故障表](#排障)。[版本变化与验证范围](v0.12.0/README.md#v0120-交付说明) · [系统架构和协作案例](../README.md#系统架构)
+适用范围为 **v0.13.0**。已有服务请先读[升级与回退](#升级与回退)。需要排查异常可直接查[故障表](#排障)。[版本变化与验证范围](v0.13.0/README.md) · [系统架构和协作案例](../README.md#系统架构)
 
 ## 准备源码
 
@@ -31,7 +31,7 @@ nightly/.venv/bin/python -m pip check
 ```sh
 python3 -m venv "$HOME/.venvs/kokoro"
 . "$HOME/.venvs/kokoro/bin/activate"
-python -m pip install ./kokoro_proactive-0.12.0-py3-none-any.whl
+python -m pip install ./kokoro_proactive-0.13.0-py3-none-any.whl
 python -m pip check
 kokoro --version
 P="$(mktemp -d)"
@@ -42,7 +42,7 @@ kokoro web stop -C "$P"
 
 改用自己的项目时，将 `P` 设为它的绝对路径。用 `kokoro web open -C "$P"` 打开 Web，或在交互式终端执行 `kokoro tui -C "$P"`。安装包内置静态资源和三项技能，Python 依赖由 pip 安装，Codex CLI 另行安装和登录。下文源码命令中的 `./nightly.sh web` 和 `./nightly.sh tui` 可分别替换为 `kokoro web` 和 `kokoro tui`。
 
-**数据位置**　源码默认写入仓库的 `shared/`，安装包写入 `~/.local/share/kokoro/`。切换安装方式可能看到一个空 Space。升级和备份时将下文的 `shared/` 换成对应的数据目录。已设置 `KOKORO_SPACES` 的项目要保留原设置，偏好仍由同一安装方式的各 Space 共享。
+**数据位置**　首次启动会在项目中创建 `.kokoro/`。用 `kokoro web path` 确认共享目录。移动前先停服，带上整个隐藏目录。跨项目偏好与登录配置留在本机。已设置 `KOKORO_SPACES` 的项目沿用原有外部布局。[目录与备份说明](v0.13.0/README.md)
 
 ## 第一次使用
 
@@ -56,12 +56,12 @@ kokoro web stop -C "$P"
 D=$(mktemp -d)
 P="${D:?临时目录创建失败}/demo project"
 mkdir "$P"
-export KOKORO_SPACES="$D/spaces"
+unset KOKORO_SPACES
 printf '%s\n' "$D"
 ./nightly.sh web start -C "$P" --port 0
 ```
 
-1. 复制输出的完整本机地址。Linux 上包含 `#key=`，macOS 默认没有。左下角应显示 **v0.12.0 · Web**。点 **检查** 查看页面与后台是否同步。
+1. 复制输出的完整本机地址。Linux 上包含 `#key=`，macOS 默认没有。左下角应显示 **v0.13.0 · Web**。点 **检查** 查看页面与后台是否同步。
 2. 点 **新建 Agent**，填「向导」，点 **创建**。切到 **记录**，输入「请只回复『收到』。」点发送。看到 **已完成** 和答复，说明网页、后台与模型这条路径可用。只看到首页还不能确认模型可用。
 3. 试着切到另一会话再回来，检查未发草稿和阅读位置。刷新或关页前先另存草稿。想继续试分工，先让「向导」了解你的取舍，再从 **会话操作 → 创建 KoKoRo** 开始。[普通分身](../README.md#怎么判断分身理解了你) · [Goal 示例](../README.md#试一次-goal)
 
@@ -93,11 +93,11 @@ printf '%s\n' "$D"
 ./nightly.sh web status -C "$P"
 ```
 
-临时目录可能被系统清理。需要留存的试用记录请先备份。长期使用应一开始就选固定目录。试用结束后关闭这个 shell，避免日常服务沿用试用变量。
+临时目录可能被系统清理。需要留存的试用记录请先备份。日常使用可以进入自己的项目目录后运行 `kokoro`。若原先设置过外部状态根，试用后请恢复原 shell 环境。
 
 ## 升级与回退
 
-以下针对从 v0.11.0 升级的本机源码服务。只想看看新版时，优先用新源码副本和[空项目](#用空项目试一轮)。不要让两个版本同时写同一份数据。
+以下针对从 v0.12.0 升级的本机源码服务。在原项目路径和原安装位置升级后首次启动，将自动复制旧 Space 并保留旧副本。再移动项目时按[新版备份步骤](v0.13.0/README.md#保护与备份)操作。只想看看新版时，优先用新源码副本和[空项目](#用空项目试一轮)。不要让两个版本同时写同一份数据。
 
 ### 先定位和停稳
 
@@ -109,13 +109,13 @@ printf '%s\n' "$D"
 
 | 使用方式 | 需要一起备份和恢复的内容 |
 | --- | --- |
-| 源码默认布局 | `shared/state/spaces/` 和 `shared/spaces/`，分别放私有状态与共享材料 |
+| v0.12 源码默认布局 | `shared/state/spaces/` 和 `shared/spaces/`，分别放私有状态与共享材料 |
 | 设置了非空 `KOKORO_SPACES` | 指定的整个专用根目录，包含私有目录和 `public/`。即使把变量设为默认私有目录，也会改变共享路径 |
 | 两种布局都要另存 | 已有的 `shared/preferences/`、项目代码和本机配置。偏好跨 Space 共读，换状态根不会移走它 |
 
 用同一份归档保留 SQLite 及其附属文件、原生会话、共享材料、硬链接和符号链接。不要跟随符号链接打包登录凭据。下面两种命令**只选一种**，在旧源码根目录执行。确认备份目录位于数据和源码之外，权限仅自己可读。每步出错即停止。
 
-默认布局可用以下命令。
+从旧版默认布局升级前可用以下命令。
 
 ```sh
 umask 077
@@ -170,7 +170,7 @@ tar -tf "$B/before.tar" >/dev/null
 | 缺少 Python、venv、Textual 或找不到启动脚本 | 当前目录是否有 `nightly.sh`，解释器是否达到 3.11 | 补齐对应的 venv、pip，重跑安装和 `pip check`。TUI 需交互式终端 |
 | 网页能打开，发送失败 | 在同一环境核对 `codex --version`、Codex 独立对话和模型配置 | 检查 `KOKORO_CODEX` 或 PATH。配置来源按 `KOKORO_NATIVE_HOME`、`CODEX_HOME`、`~/.codex` 选择。已有 Space 的配置副本不会自动覆盖，登录等文件可能是链接 |
 | 地址失效或没有权限 | 在原环境运行 `status`，确认是正确项目和端口 | 使用最新完整地址。Linux 保留密钥片段。端口冲突时新服务可用 `--port 0` |
-| 列表为空或后台版本不对 | 对照 `-C` 的真实路径、`KOKORO_SPACES` 和 `path` | 换目录可能得到新 Space。只需更新页面时保存草稿再刷新。后台过旧时按升级步骤停稳并重启，重复 start 会复用已有后台 |
+| 列表为空或后台版本不对 | 对照 `-C` 的真实路径、`KOKORO_SPACES` 和 `path` | 检查是否带上了隐藏目录 `.kokoro/`，或切换了外部状态根。只需更新页面时保存草稿再刷新。后台过旧时按升级步骤停稳并重启，重复 start 会复用已有后台 |
 | 服务启动失败、锁被占用 | 等启停结束，查看报错指向的私有目录下的 `web.log` | 核对目录权限、端口和服务记录，不要直接删锁、删库或分享 `service.json` |
 | 升级后旧委托没有自动回信 | 在原 Space 按消息 ID 查原委托的结果和关联回信。可让 Agent 用 [协作脚本](../shared/skills/kokoro-space/SKILL.md) 的 `status` 查询 | 对照 Worker 的原生记录与实际产物。已完成时向原负责人提供结果和证据。状态不明时先核实，勿因缺少回信重派任务 |
 | 迁入时提示「同一委托或同名成果不能重复验收」 | 保留原目录和清单，按[唯一性要求](#核对旧委托和迁入的-goal)核对委托与验收依据 | 从来源端重新取得记录无重复的完整会话目录，停稳服务后再导入。不要改 ID 或换成果名绕过检查 |

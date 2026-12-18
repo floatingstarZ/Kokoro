@@ -1,5 +1,6 @@
 """A portable Agent is an ordinary folder. The native session index is local."""
 
+import filecmp
 import json
 import os
 import re
@@ -264,7 +265,14 @@ class Archive:
                 folder(dest.parent)
                 dest.hardlink_to(source)
             elif not dest.samefile(source):
-                raise RequestError("原生会话索引与文件发生冲突，未覆盖")
+                # A normal directory copy can turn one hard link into two files.
+                # Restore only an existing workspace binding with identical bytes.
+                if importing or not self.s.project_local or not filecmp.cmp(dest, source, shallow=False):
+                    raise RequestError("原生会话索引与文件发生冲突，未覆盖")
+                with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+                    link = Path(tmp) / filename
+                    link.hardlink_to(source)
+                    link.replace(dest)
         self.paths[tid] = public
 
     def base_messages(self, meta):

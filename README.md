@@ -16,7 +16,7 @@
   <a href="#数据与迁移">数据与迁移</a> ·
   <a href="#开发与验证">开发与验证</a> ·
   <a href="docs/guide.md">首次使用与排障</a> ·
-  <a href="docs/v0.12.0/README.md#v0120-交付说明">v0.12.0 发布说明</a>
+  <a href="docs/v0.13.0/README.md">v0.13.0 版本说明</a>
 </p>
 
 KoKoRo 是一个运行在本机或服务器上的 Codex 协作工作空间。它把散落在多个终端里的项目讨论、任务和结果放到一起。你可以保留常用的主会话，从它的对话记录创建一个**决策分身**，让分身负责分工和验收，让各自有独立上下文的 **Worker** 负责执行。
@@ -27,8 +27,9 @@ KoKoRo 是一个运行在本机或服务器上的 Codex 协作工作空间。它
 
 *协作星图 · 模拟发布检查。沿橙色箭头看待回信的委托，点右侧的消息可查看原文、状态与关联回信。*
 
-**v0.12.0**　[安装包使用说明](docs/guide.md#使用-wheel-安装) · [发布说明](docs/v0.12.0/README.md#v0120-交付说明) · [升级与回退](docs/guide.md#升级与回退)
+**v0.13.0**　[安装包使用说明](docs/guide.md#使用-wheel-安装) · [发布说明](docs/v0.13.0/README.md) · [升级与回退](docs/guide.md#升级与回退)
 
+- **项目工作空间**　在项目里启动就会创建 `.kokoro/`。停服后带着这个目录搬项目，原会话、Worker 关系和协作成果都能继续用。
 - **分身与巡检**　通过 Web 或 Skill 新建 Goal 默认启用独立巡检，每 30 分钟核对任务和证据，可在创建时关闭。巡检报告交给分身判断，只有通过验收的 Worker 回信计入成果。
 - **共享偏好**　让不同项目参考你明确说过的取舍。在「共享空间 → 偏好」按作者和关键词核对来源。
 - **Web 续读**　看一半的记录可以先放下。切去另一个会话再回来，原来的记录和草稿还在当前标签页。
@@ -51,7 +52,7 @@ KoKoRo 是一个运行在本机或服务器上的 Codex 协作工作空间。它
 > [!IMPORTANT]
 > Web 和 TUI 默认使用 **Full Access**。Agent 可以在项目外读写文件、联网和执行命令，同一 Space 的 Agent 可以互读历史。只在可信环境运行，保护端口和完整访问地址。提示词中的「只读」无法限制系统权限。
 
-首次使用可直接克隆稳定版。下例把 KoKoRo 源码目录作为项目，使用源码版默认状态目录。要用空项目和独立状态试跑，见[第一次使用](docs/guide.md#第一次使用)。
+首次使用可直接克隆稳定版。下例会在 KoKoRo 源码目录创建 `.kokoro/`。要用空项目和独立状态试跑，见[第一次使用](docs/guide.md#第一次使用)。
 
 ```sh
 git clone --branch main https://github.com/floatingstarZ/Kokoro.git
@@ -63,7 +64,7 @@ P="$PWD"
 ./nightly.sh web start -C "$P" --port 0
 ```
 
-1. 打开输出的完整地址，Linux 上须保留 `#key=` 及其后的内容。左下角应显示 **v0.12.0 · Web**。`--port 0` 让系统为新服务选端口，已有服务会被复用。
+1. 打开输出的完整地址，Linux 上须保留 `#key=` 及其后的内容。左下角应显示 **v0.13.0 · Web**。`--port 0` 让系统为新服务选端口，已有服务会被复用。
 2. 点 **新建 Agent**，输入「向导」，点 **创建**。切到 **记录**，发送「请只回复『收到』。」等到 **已完成**，核对回复。
 3. 在同一终端运行 `./nightly.sh tui -C "$P"`。选中「向导」，按 `Enter` 接入，`Ctrl+Q` 返回列表，`q` 退出。网页和后台仍可用。
 4. 继续体验分身时，告诉「向导」你的取舍，例如「优先 Web，发布检查请附文件和行号」。等回复完成，再点 **… → 创建 KoKoRo**。结束试用时，确认任务空闲并保存草稿，用 `./nightly.sh web stop -C "$P"` 停止整个 Space。
@@ -207,16 +208,14 @@ P="$PWD"
 
 ## 数据与迁移
 
-项目文件、协作状态和会话历史各有用途。先在启动服务的环境里运行 `./nightly.sh web path` 找到共享目录。下面是源码版默认布局，省略了缓存和临时文件。
+在项目目录运行 `kokoro`，首次启动会自动创建隐藏目录 `.kokoro/`。源码版和安装包使用相同的项目布局。运行 `kokoro web path` 或 `./nightly.sh web path -C "$P"` 查看共享目录。
 
 ```text
-shared/
-├── preferences/                      跨项目共读，每位 Agent 一份偏好记录
-├── state/spaces/<目录摘要>/           私有运行状态
+项目目录/.kokoro/
+├── state/
 │   ├── space.sqlite                  会话索引、消息队列、定时器和 Goal
-│   ├── service.json                  服务端口与控制密钥
-│   └── codex/sessions/               Codex 原生会话
-└── spaces/<项目名-短摘要>/             Agent 使用的 $KOKORO_SPACE
+│   └── sessions/                     Codex 原生会话
+└── shared/                           Agent 使用的 $KOKORO_SPACE
     ├── agents/<名称>/
     │   ├── manifest.json             会话身份、来源、负责人和 Goal
     │   ├── rollout-*.jsonl           原生会话文件
@@ -230,7 +229,7 @@ shared/
 
 **如何删除会话？** 在 Web 点会话旁的 **… → 删除会话**，或在 TUI 列表按 `d`，无需先关闭。运行中的任务会提示「中断并删除」。确认后会话移入本机回收目录，未发送的草稿、排队消息和相关定时任务会被移除。分叉、Worker、决策分身、偏好和工作文件保留。[删除与关闭的区别](docs/v0.12.0/README.md#直接删除会话)
 
-**为什么换个目录后列表空了？** Space 取决于解析后的工作目录和状态根。换一个克隆目录会得到另一个 Space。设置 `KOKORO_SPACES` 后，共享目录也会移到指定根下的 `public/`。先核对启动时的 `-C` 和环境变量。[路径和配置来源](docs/v0.11.0/guide.md#找到正确的-space)
+**移动整个项目。** 先保存草稿，运行 `kokoro web stop`，连同 `.kokoro/` 一起移动目录，再从新位置启动。该目录默认被 Git 忽略，重新克隆只有代码。旧版用户先在原目录完成升级。显式设置 `KOKORO_SPACES` 仍使用外部存储。登录凭据和跨项目偏好留在本机。[迁移与备份](docs/v0.13.0/README.md)
 
 **迁移一组会话。** 先在两端停稳相关服务，分别准备好项目文件、兼容的 Codex 和登录环境。复制完整的 `agents/<名称>/`，连同需要保留的来源会话、负责人和 Worker。保留原生文件名，遇到同名或 ID 冲突先备份双方。目标服务启动后，检查关系和未完成的 Goal，再决定是否继续。
 
@@ -250,7 +249,7 @@ shared/
 | 跟踪协作状态 | [network.js](src/kokoro/web/static/network.js) · [collaboration.js](src/kokoro/web/static/collaboration.js) · [team.py](src/kokoro/tui/team.py) · [replies.py](src/kokoro/core/replies.py) | 星图、委托与回信、团队观察台、按完成顺序定位回复 |
 | 恢复历史和自动化 | [archive.py](src/kokoro/core/archive.py) · [triggers.py](src/kokoro/core/triggers.py) | 线程绑定、会话清单、事件及文件触发 |
 
-[维护说明](docs/maintenance.md)记录了 `main_test` 阶段的模块拆分、启动失败判断和 Web 错误码。当前版本状态见[发布说明](docs/v0.12.0/README.md#v0120-交付说明)。
+[维护说明](docs/maintenance.md)记录了 `main_test` 阶段的模块拆分、启动失败判断和 Web 错误码。当前版本状态见[发布说明](docs/v0.13.0/README.md)。
 
 ### 运行隔离专项测试
 

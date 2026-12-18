@@ -11,12 +11,13 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from kokoro.runtime import MODULES, public_dir, space_dir
+from kokoro.runtime import MODULES, machine_dir, prepare_workspace, public_dir, space_dir
 from kokoro.web.server import browser_url, serve
 
 
 def show_and_open(cwd, url, state, reused):
     print(f"KoKoRo  ·  {cwd}")
+    print(f"  Space        {public_dir(cwd)}")
     print(f"  Web          {'已复用' if reused else '已启动'}  PID {state.get('pid', '未知')}")
     worker = {True: "运行中（Web 进程内）", False: "已停止", None: "旧版服务未报告"}
     print(f"  Runner       {worker[state.get('runner')]}")
@@ -52,7 +53,7 @@ def offline(root):
 
 
 def control(root, stop=False):
-    record = root / "service.json"
+    record = machine_dir(root) / "service.json"
     try:
         info = json.loads(record.read_text())
     except FileNotFoundError:
@@ -93,12 +94,13 @@ def wait_ready(root, child=None):
             continue
         if url or child is None or child.poll() is not None:
             return url, state
-    raise TimeoutError(f"等待 Web 服务就绪超时，请检查 {root / 'web.log'}")
+    raise TimeoutError(f"等待 Web 服务就绪超时，请检查 {machine_dir(root) / 'web.log'}")
 
 
 def start_service(root, cwd, args):
     root.mkdir(parents=True, exist_ok=True)
-    log = root / "web.log"
+    log = machine_dir(root) / "web.log"
+    log.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with log.open("ab") as out:
         cmd = [sys.executable, "-B", str(MODULES / "kokoro_web.py"), "serve", "-C", str(cwd)]
         if args.capture:
@@ -149,6 +151,7 @@ def run_command(argv):
         return
     root = space_dir(cwd)
     if args.command == "serve":
+        root = prepare_workspace(cwd)
         root.mkdir(parents=True, exist_ok=True)
         return serve(cwd, args.port, root, args.capture)
     try:
@@ -179,6 +182,7 @@ def run_command(argv):
         print("未运行")
         return
     if not url and args.command in ("start", "open", "attach", "tui"):
+        root = prepare_workspace(cwd)
         url, state, reused = start_service(root, cwd, args)
     if args.command == "tui":
         Dashboard(url, cwd, reconnect=lambda: control(root)[0]).run()

@@ -19,7 +19,7 @@ from kokoro.codex.native_pty import REPLAY_LIMIT, terminal_server
 from kokoro.core.space import Space
 from kokoro.errors import Conflict, RequestError, SessionMissing
 from kokoro.infra.app_server import AppServerRpcError
-from kokoro.runtime import BUNDLED, DATA, WEB_VERSION
+from kokoro.runtime import BUNDLED, DATA, WEB_VERSION, machine_dir
 from kokoro.web.build import WebBuild, digest
 from kokoro.web.system_stats import SystemStats
 
@@ -318,7 +318,7 @@ def serve(cwd, port, root, capture=False):
 
             http.worker = worker = threading.Thread(target=run, daemon=True)
             worker.start()
-            record = root / "service.json"
+            record = machine_dir(root) / "service.json"
             tmp = record.with_suffix(".tmp")
             tmp.write_text(json.dumps(dict(port=http.server_port, key=http.key)))
             tmp.replace(record)
