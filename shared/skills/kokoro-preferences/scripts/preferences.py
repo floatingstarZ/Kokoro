@@ -13,7 +13,9 @@ sys.path.insert(0, str(SKILLS / "kokoro-space/scripts"))
 from peers import call  # noqa: E402
 
 ROOT = SKILLS.parent / "preferences"
-if SKILLS.parent.name == "_defaults":
+if os.getenv("KOKORO_CODE") == str(SKILLS.parent.parent) and os.getenv("KOKORO_PREFERENCES"):
+    ROOT = Path(os.environ["KOKORO_PREFERENCES"])
+elif SKILLS.parent.name == "_defaults":
     ROOT = Path.home() / ".local/share/kokoro/preferences"
 
 

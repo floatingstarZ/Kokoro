@@ -20,7 +20,7 @@ from kokoro.core.sessions import Sessions
 from kokoro.core.subagents import NativeStars
 from kokoro.core.triggers import Triggers
 from kokoro.errors import Conflict, RequestError, SessionMissing
-from kokoro.runtime import SHARED, WEB_VERSION, machine_dir, prepare_workspace, public_dir, uid
+from kokoro.runtime import LOCAL_CODE, SHARED, WEB_VERSION, machine_dir, prepare_workspace, public_dir, uid
 
 
 class Space:
@@ -195,6 +195,7 @@ class Space:
             developerInstructions=(
                 f"Your initial KoKoRo agent name is {name}.\n"
                 f"Shared Space: {self.archive.root}\n"
+                + (f"Project-local KoKoRo source: {LOCAL_CODE} ($KOKORO_CODE).\n" if LOCAL_CODE else "")
                 + (role or (SHARED / "AGENTS.md").read_text())
             ),
             **({"config": config} if role else {}),

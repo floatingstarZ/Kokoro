@@ -19,7 +19,7 @@ from kokoro.codex.native_pty import REPLAY_LIMIT, terminal_server
 from kokoro.core.space import Space
 from kokoro.errors import Conflict, RequestError, SessionMissing
 from kokoro.infra.app_server import AppServerRpcError
-from kokoro.runtime import BUNDLED, DATA, WEB_VERSION, machine_dir
+from kokoro.runtime import BUNDLED, DATA, LOCAL_CODE, MODULES, PROJECT, WEB_VERSION, machine_dir
 from kokoro.web.build import WebBuild, digest
 from kokoro.web.system_stats import SystemStats
 
@@ -59,7 +59,10 @@ def preference_notes(space):
     skipped = 0
     try:
         base = DATA if space.skills.parent == BUNDLED else space.skills.parent
-        root = os.open(base / "preferences", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        preferences = base / "preferences"
+        if LOCAL_CODE:
+            preferences = Path(os.getenv("KOKORO_PREFERENCES", preferences))
+        root = os.open(preferences, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except FileNotFoundError:
         return dict(notes=[], skipped=0)
     try:
@@ -174,6 +177,7 @@ class Handler(BaseHTTPRequestHandler):
                     "ok": True,
                     "access": self.server.access,
                     "pid": os.getpid(),
+                    "code": str(PROJECT if MODULES.name == "src" else MODULES / "kokoro"),
                     "runner": self.server.worker.is_alive(),
                     "app": client.process.pid if client and client.connected else None,
                     "terminals": sum(t.process.poll() is None for t in space.terminals.copy().values()),

@@ -14,6 +14,7 @@ PROJECT = MODULES.parent
 BUNDLED = MODULES / "kokoro/_defaults"
 SHARED = BUNDLED if BUNDLED.is_dir() else PROJECT / "shared"
 DATA = Path.home() / ".local/share/kokoro" if SHARED == BUNDLED else SHARED
+LOCAL_CODE = PROJECT if os.getenv("KOKORO_CODE") == str(PROJECT) else None
 WEB_VERSION = "0.13.0"
 
 

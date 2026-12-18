@@ -47,11 +47,19 @@ def check(root):
     try:
         address = cli("web", "status")
         assert address in summary and str(work / ".kokoro/shared") in summary
+        code = work / ".kokoro/code"
+        assert str(code) in summary
+        assert (code / "shared/skills/kokoro-space/scripts/peers.py").is_file()
         assert cli("web", "start", "--port", "0") == address
         assert Path(cli("web", "path")) == work / ".kokoro/shared"
         client = api_client(address, work)
         assert client("web-version")["backend_match"] is True
         assert client("preferences")["notes"] == []
+        preferences = DATA / "preferences"
+        preferences.mkdir(parents=True, exist_ok=True)
+        (preferences / ("test--" + "0" * 32 + ".md")).write_text("shared preference")
+        assert client("preferences")["notes"][0]["lines"] == ["shared preference"]
+        assert not (code / "shared/preferences").exists()
         assert client("list")["agents"] == []
         opener = build_opener(ProxyHandler({}))
         for route, asset in WEB_FILES.items():
@@ -60,8 +68,11 @@ def check(root):
         sid = client("create", name="发布验证")["sid"]
         client("pin", sid=sid, pinned=True)
         cli("web", "stop")
+        with (code / "src/kokoro/runtime.py").open("a") as f:
+            f.write('\nWEB_VERSION = "local-edit"\n')
         work = work.rename(root / "已移动 project")
         client = api_client(cli("web", "start", "--port", "0"), work)
+        assert client("web-version")["version"] == "local-edit"
         session, = client("list")["agents"]
         assert session["sid"] == sid and session["pinned"]
         client("delete", sid=sid, name=session["name"], direct=True)

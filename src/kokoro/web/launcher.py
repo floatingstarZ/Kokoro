@@ -18,6 +18,8 @@ from kokoro.web.server import browser_url, serve
 def show_and_open(cwd, url, state, reused):
     print(f"KoKoRo  ·  {cwd}")
     print(f"  Space        {public_dir(cwd)}")
+    if state.get("code"):
+        print(f"  Code         {state['code']}")
     print(f"  Web          {'已复用' if reused else '已启动'}  PID {state.get('pid', '未知')}")
     worker = {True: "运行中（Web 进程内）", False: "已停止", None: "旧版服务未报告"}
     print(f"  Runner       {worker[state.get('runner')]}")
@@ -103,6 +105,8 @@ def start_service(root, cwd, args):
     log.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with log.open("ab") as out:
         cmd = [sys.executable, "-B", str(MODULES / "kokoro_web.py"), "serve", "-C", str(cwd)]
+        if args.global_code:
+            cmd.append("--global")
         if args.capture:
             cmd.append("--capture")
         if args.port is not None:
@@ -129,6 +133,9 @@ def run_command(argv):
     p.add_argument("-C", "--cd", type=Path, default=Path.cwd())
     p.add_argument("--port", type=int)
     p.add_argument("--capture", action="store_true", help="启动本机 Responses 采集，保存请求和响应正文")
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--local", action="store_true", help="信任并启用本项目已有的 KoKoRo 副本")
+    source.add_argument("--global", dest="global_code", action="store_true", help="本次使用安装版，保留项目副本")
     args = p.parse_args(argv)
     if args.port is not None and not 0 <= args.port <= 65535:
         p.error("端口应为 0–65535")
@@ -136,13 +143,6 @@ def run_command(argv):
         p.error("仅 attach 需要 Agent 名称，例如 kokoro web attach dev")
     if args.command in ("attach", "tui") and not (os.isatty(0) and os.isatty(1)):
         p.error(f"请在交互式终端中运行 {args.command}")
-    if args.command == "tui":
-        try:
-            from kokoro.tui.dashboard import Dashboard
-        except ModuleNotFoundError as exc:
-            if exc.name != "textual":
-                raise
-            p.error("请安装 Textual，源码目录可运行 ./nightly/setup.sh")
     cwd = args.cd.expanduser().resolve()
     if not cwd.is_dir():
         p.error("工作目录不存在")
@@ -150,16 +150,32 @@ def run_command(argv):
         print(public_dir(cwd))
         return
     root = space_dir(cwd)
-    if args.command == "serve":
-        root = prepare_workspace(cwd)
-        root.mkdir(parents=True, exist_ok=True)
-        return serve(cwd, args.port, root, args.capture)
     try:
-        url, state = control(root, args.command == "stop")
+        url, state = (None, {}) if args.command == "serve" else control(root, args.command == "stop")
     except ServiceBusy:
         if args.command not in ("start", "open", "attach", "tui"):
             raise
         url, state = wait_ready(root)
+    if args.command in ("start", "open", "attach", "tui", "serve"):
+        if not url:
+            root = prepare_workspace(cwd)
+        code = cwd / ".kokoro/code"
+        local = root == code.parent / "state" and not args.global_code
+        use_client = args.command in ("attach", "tui") and state.get("code") == str(code)
+        if local and MODULES != code / "src" and (not url or use_client):
+            from kokoro.web.local import launch
+
+            launch(code, sys.argv[1:] if argv is None else argv, args.local)
+    if args.command == "serve":
+        root.mkdir(parents=True, exist_ok=True)
+        return serve(cwd, args.port, root, args.capture)
+    if args.command == "tui":
+        try:
+            from kokoro.tui.dashboard import Dashboard
+        except ModuleNotFoundError as exc:
+            if exc.name != "textual":
+                raise
+            p.error("请安装 Textual，源码目录可运行 ./nightly/setup.sh")
     reused = bool(url)
     if url and args.capture and args.command in ("start", "open"):
         print("复用正在运行的服务，采集模式不变。切换模式需要重启。", file=sys.stderr)
@@ -182,7 +198,6 @@ def run_command(argv):
         print("未运行")
         return
     if not url and args.command in ("start", "open", "attach", "tui"):
-        root = prepare_workspace(cwd)
         url, state, reused = start_service(root, cwd, args)
     if args.command == "tui":
         Dashboard(url, cwd, reconnect=lambda: control(root)[0]).run()

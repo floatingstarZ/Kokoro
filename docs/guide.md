@@ -42,6 +42,8 @@ kokoro web stop -C "$P"
 
 改用自己的项目时，将 `P` 设为它的绝对路径。用 `kokoro web open -C "$P"` 打开 Web，或在交互式终端执行 `kokoro tui -C "$P"`。安装包内置静态资源和三项技能，Python 依赖由 pip 安装，Codex CLI 另行安装和登录。下文源码命令中的 `./nightly.sh web` 和 `./nightly.sh tui` 可分别替换为 `kokoro web` 和 `kokoro tui`。
 
+**本地定制**　默认从项目的 `.kokoro/code/` 运行。改动只影响本项目，启动或升级不会覆盖已有副本。改坏后可以停服，再用 `kokoro web open --global` 或 `./nightly.sh web open --global` 启动安装版。[修改、迁移和恢复](v0.13.0/README.md#每个项目运行自己的-kokoro)
+
 **数据位置**　首次启动会在项目中创建 `.kokoro/`。用 `kokoro web path` 确认共享目录。移动前先停服，带上整个隐藏目录。跨项目偏好与登录配置留在本机。已设置 `KOKORO_SPACES` 的项目沿用原有外部布局。[目录与备份说明](v0.13.0/README.md)
 
 ## 第一次使用
