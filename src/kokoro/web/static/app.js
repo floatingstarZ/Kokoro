@@ -82,7 +82,8 @@ function status(a,header=false){
   const badge=a.decision_sid?`<span class="twinBadge">KoKoRo${header&&a.goal?" · "+a.goal.done+"/"+a.goal.count:""}</span>`:
     a.patrol_sid?'<span class="patrolBadge">'+icon("clock")+'巡检</span>':
     a.owner_sid&&!header?'<span class="workerBadge">Worker</span>':"";
-  const clock=a.started?` data-running="${esc(a.sid)}"`:"";
+  // Ticks edit text in place. A new start must invalidate replace() even at the same displayed age.
+  const clock=a.started?` data-running="${esc(a.sid)}" data-started="${esc(a.started)}"`:"";
   return `<small${clock}>${badge}<i class="dot ${esc(a.state)}"></i>${esc(statusLabel(a,header))}</small>`;
 }
 const bytes=n=>n>=1e12?(n/1e12).toFixed(2)+" TB":n>=1e9?(n/1e9).toFixed(1)+" GB":Math.round(n/1e6)+" MB";

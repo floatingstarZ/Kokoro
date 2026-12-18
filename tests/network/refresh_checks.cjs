@@ -27,9 +27,14 @@ async function fixture(t){
     const system={cpu:[lab.cpu],memory:{percent:50},time:100,boot:1,load:[]};
     const version=lab.legacy?undefined:body.sid+"-"+lab.version;
     if(version&&body.state_version===version)return route.fulfill({json:{unchanged:true,system}});
-    const messages=Array.from({length:35},(_,id)=>({id,sender:"user",ts:1,state:"completed",
+    const messages=lab.messages||Array.from({length:35},(_,id)=>({id,sender:"user",ts:1,state:"completed",
       body:body.sid+"-"+id,output:lab.answer||"完成"}));
-    return route.fulfill({json:{...state,system,messages,state_version:version}});
+    const result={...state,system,messages,state_version:version};
+    if(state.replies?.items){
+      if(body.reply_version===state.replies.version)result.replies={version:body.reply_version};
+      else delete result.state_version;
+    }
+    return route.fulfill({json:result});
   });
   await page.goto("https://refresh.test/#agent=a&view=log");
   await page.waitForSelector("#messages article");
@@ -148,3 +153,55 @@ test("星图宽度变化时即使同一批会话也重新排布",async t=>{
   assert.notEqual(await box(),desktop);
   assert.deepEqual(errors,[]);
 });
+
+for(const final of [false,true])for(const same of [false,true]){
+  test("连续换轮首帧计时 · "+(final?"有":"无")+"最终回复 · 正文"+(same?"相同":"变化"),async t=>{
+    const lab=await fixture(t),{page,state,requests}=lab;
+    const now=1760100000;
+    // Fix only Date. Leave scheduled reads and animation frames running normally.
+    const clock=sec=>page.clock.setFixedTime(new Date((now+sec)*1000));
+    const start=(id,started,body)=>{
+      Object.assign(state.agents[0],{active_id:id,started:now+started,state:"running"});
+      state.running_count=1;
+      lab.version++;
+      return {id,ts:now+started,body,sender:"user",state:"running",output:"核对中"};
+    };
+    await clock(0);
+    lab.messages=[start("A",0,"核对清单")];
+    await page.evaluate(()=>refresh(true));
+    assert.match(await page.innerText("#current"),/运行中 · 0s/);
+    await clock(4);
+    await page.waitForFunction(()=>$("current").textContent.includes("4s"));
+    assert.match(await page.innerText("#agents"),/运行中 · 4s/);
+    assert.equal(requests.at(-1).state_version,"a-2");
+    assert.equal(await page.evaluate(()=>window.lists),1);
+    await page.evaluate(()=>{
+      const clocks=()=>["#current small","#agents .active small"].map(q=>document.querySelector(q).textContent.split(" · ")[1]);
+      const observer=new MutationObserver(()=>{
+        const row=$("messages").lastElementChild;
+        if(current().active_id!=="B"||row.dataset.record!=="msg:B")return;
+        observer.disconnect();
+        const dom=clocks(),body=row.querySelector(".bubble").textContent;
+        requestAnimationFrame(()=>{window.firstFrame={dom,paint:clocks(),body}});
+      });
+      observer.observe($("messages"),{childList:true});
+    });
+    const body=same?"核对清单":"复查总额";
+    Object.assign(lab.messages[0],{state:"completed",output:final?"已核对":""});
+    if(final)state.replies={version:"r2",scope:"test",items:[{sid:"a",seq:1,preview:"已核对"}]};
+    lab.messages.push(start("B",4,body));
+    await page.waitForFunction(()=>window.firstFrame);
+    assert.deepEqual(await page.evaluate(()=>window.firstFrame),{dom:["0s","0s"],paint:["0s","0s"],body});
+    if(final){
+      await page.evaluate(()=>refresh(true));
+      assert.equal(requests.at(-1).reply_version,"r2");
+      assert.equal(requests.at(-1).state_version,null);
+    }
+    const lists=await page.evaluate(()=>window.lists);
+    await clock(7);
+    await page.waitForFunction(()=>$("current").textContent.includes("3s"));
+    assert.match(await page.innerText("#agents"),/运行中 · 3s/);
+    assert.equal(await page.evaluate(()=>window.lists),lists);
+    assert.deepEqual(lab.errors,[]);
+  });
+}
