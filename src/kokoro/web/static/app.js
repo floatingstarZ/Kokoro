@@ -197,6 +197,7 @@ function restoreReading(area,offsets,reflow=false){
   area.scrollTop=0;
 }
 function leaveLog(){
+  transcript?.closeSearch?.();
   if(transcript)transcript.request=null;
   transcript=null;
   delete $("scroll").dataset.current;
@@ -293,6 +294,7 @@ async function loadEarlier(){
   }else t.more=has_more;
   t.rows.splice(index,0,...messages.slice(overlap+1));
   paintLog(offsets);
+  t.syncSearch?.(messages);
   if(t.gaps.size)loadEarlier();
 }
 $("older").onclick=$("logGap").onclick=loadEarlier;
@@ -343,6 +345,7 @@ function renderLog(a){
   if(a.closed_at)replace("logArchive",'<div>会话已关闭 · '+stamp(a.closed_at)+'<br>重新打开后继续排队消息和定时器。</div>');
   updateComposer();
   paintLog(offsets,saved?.width!==area.clientWidth);
+  t.syncSearch?.(recent);
   if(t.gaps.size&&!t.error)loadEarlier();
 }
 // Chromium can send a scroll event before the resize notification. In

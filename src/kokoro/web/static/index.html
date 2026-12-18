@@ -12,6 +12,7 @@
 <script defer src="/compare.js"></script>
 <script defer src="/app.js"></script>
 <script defer src="/api.js"></script>
+<script defer src="/history-search.js"></script>
 <script defer src="/sessions.js"></script>
 <script defer src="/collaboration.js"></script>
 <script defer src="/network.js"></script>
@@ -104,14 +105,46 @@
     <div id="terminal"></div>
     <div id="termStatus" role="status" hidden><span></span><button class="primary" id="retry" hidden>重新接入</button></div>
   </section>
-  <div id="scroll" hidden>
-    <div id="logArchive" class="archived" hidden></div>
-    <button id="older" type="button" aria-live="polite" hidden>加载更早记录</button>
-    <div id="messages"></div>
-  </div>
-  <div id="logNav" hidden>
-    <button id="logGap" type="button" aria-live="polite" hidden></button>
-    <button id="latest" type="button" hidden>↓ 返回最新</button>
+  <div id="historyStack">
+    <div id="scroll" hidden>
+      <div id="logArchive" class="archived" hidden></div>
+      <button id="older" type="button" aria-live="polite" hidden>加载更早记录</button>
+      <div id="messages"></div>
+    </div>
+    <div id="logNav" hidden>
+      <button id="historyFind" type="button" aria-controls="historyPane" hidden><svg aria-hidden="true"><use href="#searchIcon"/></svg>搜索记录</button>
+      <button id="logGap" type="button" aria-live="polite" hidden></button>
+      <button id="latest" type="button" hidden>↓ 返回最新</button>
+    </div>
+    <section id="historyPane" aria-label="搜索当前会话记录" hidden>
+      <div class="findHead">
+        <form id="findForm" role="search">
+          <div class="field">
+            <svg aria-hidden="true"><use href="#searchIcon"/></svg>
+            <input id="findText" type="search" placeholder="搜索本会话的提问和答复" aria-label="问答关键词" autocomplete="off" spellcheck="false">
+          </div>
+          <button type="submit" class="primary" id="findSubmit">搜索</button>
+        </form>
+        <div id="findReturn" hidden>
+          <button id="findBack" type="button">‹&nbsp; 返回结果</button>
+          <span id="findLabel"></span>
+        </div>
+        <button id="findClose" type="button">回到原处</button>
+      </div>
+      <div id="findNote" role="status" hidden></div>
+      <div id="findHits" aria-label="搜索结果" tabindex="-1"></div>
+      <div id="findContext" aria-label="命中上下文" tabindex="-1" hidden></div>
+      <div id="findPages" class="findFoot" hidden>
+        <button id="findPrev" type="button">上一页</button>
+        <span id="findCount"></span>
+        <button id="findNext" type="button">下一页</button>
+      </div>
+      <div id="findBrowse" class="findFoot" hidden>
+        <button id="findOlder" type="button">更早记录</button>
+        <button id="findTarget" type="button">回到命中</button>
+        <button id="findNewer" type="button">较新记录</button>
+      </div>
+    </section>
   </div>
   <div id="bottom" hidden>
     <div id="approval"></div>

@@ -91,7 +91,7 @@ h1{font-size:24px;margin:14px 0 8px;letter-spacing:-.6px}
 #logNav button{padding:4px 12px;background:var(--soft);border:1px solid #49436c;border-radius:18px;color:var(--accent);font-size:13px}
 #logNav button:hover{background:#312e49}
 #messages,#bottom{width:min(100%,870px);margin:0 auto;padding:24px 36px}
-#messages .bubble,#messages .response p{font-size:var(--log-size,14px)}
+:is(#messages,#findContext) :is(.bubble,.response p){font-size:var(--log-size,14px)}
 #messages pre{font-size:calc(var(--log-size,14px) - 2px)}
 #messages:has(.intro){margin:auto}
 article{margin:12px 0 32px;word-break:break-word}
@@ -750,5 +750,57 @@ button.nativeChange:hover,button.nativeChange:focus-visible{background:#1c2c45}
   #goalBar>div:first-child{flex-wrap:wrap}
   #goalProgress{grid-template-columns:minmax(0,1fr);gap:6px}
   #goalProgress>section{padding:8px 10px}
-  #goalBar:has(>details[open])~#scroll{min-height:min(20dvh,160px)}
+  #goalBar:has(>details[open])~#historyStack>#scroll{min-height:min(20dvh,160px)}
+}
+#historyStack{display:contents}
+main:has(#historyPane:not([hidden])) #goalBar{display:none}
+#historyStack:has(>#historyPane:not([hidden])){position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
+#historyStack:has(>#historyPane:not([hidden]))>:is(#scroll,#logNav){visibility:hidden}
+#historyStack #historyFind svg{width:15px;height:15px}
+#historyStack #historyFind{flex:none}
+@media(max-width:440px){
+  #historyStack #logNav:has(#logGap:not([hidden])){gap:3px}
+  #historyStack #logNav:has(#logGap:not([hidden])) button{padding-inline:5px;font-size:12px}
+  #historyStack #logNav:has(#logGap:not([hidden])) #historyFind svg{display:none}
+}
+#historyPane{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--bg);min-width:0}
+#historyPane>*{width:min(100%,870px);margin:0 auto;padding-inline:36px;min-width:0}
+#historyPane :is(.findHead,#findForm,#findReturn,.findFoot){display:flex;align-items:center;gap:10px}
+#historyPane .findHead{padding-block:16px 12px}
+#historyPane :is(#findForm,#findReturn,.field){flex:1;min-width:0}
+#historyPane .field{position:relative}
+#historyPane .field svg{position:absolute;left:12px;top:12px;color:var(--muted);pointer-events:none}
+#historyPane #findText{font-size:15px;min-width:0;padding:9px 10px 9px 38px;background:var(--panel)}
+#historyPane :is(.findHead,.findFoot) button{white-space:nowrap;min-height:38px}
+#historyPane :is(#findBack,#findClose,.findFoot button){color:var(--accent);font-size:13px;padding:8px}
+#historyPane #findBack{background:var(--soft);padding-inline:14px}
+#historyPane #findLabel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+#historyPane #findNote{color:var(--muted);font-size:13px;padding-block:5px 10px;overflow-wrap:anywhere}
+#historyPane #findNote[data-error]{color:#ffa5ad}
+#historyPane :is(#findHits,#findContext){flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;outline:none;overflow-anchor:none}
+#historyPane .findHit{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;width:100%;gap:6px 12px;padding:14px 10px;text-align:left;border-top:1px solid var(--line);border-radius:0;line-height:1.7}
+#historyPane .findHit:focus-visible{outline-offset:-2px}
+#historyPane .findHit time{justify-self:end;grid-row:1;grid-column:2;color:var(--muted);font-size:12px;line-height:24px}
+#historyPane .part{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;grid-column:1;overflow-wrap:anywhere;align-items:start}
+#historyPane .part>span{white-space:pre-wrap}
+#historyPane .part b{font-weight:550;font-size:12px;border-radius:6px;line-height:22px;padding-inline:7px;color:var(--accent);background:#302b48}
+#historyPane .part[data-part=answer] b{color:var(--mint);background:#1b3633}
+#historyPane mark{color:#ffe29b;background:#674e22;border-radius:3px;box-decoration-break:clone;overflow-wrap:anywhere}
+#historyPane .findFoot{justify-content:center;border-top:1px solid var(--line);padding-block:5px;gap:18px}
+#historyPane #findCount{color:var(--muted);font-size:12px}
+#historyPane #findContext article{border-left:2px solid transparent;padding:4px 14px}
+#historyPane #findContext article.hit{border-color:var(--accent);background:#b4a5ff08;border-radius:0 12px 12px 0;padding-block:14px}
+#historyPane #findContext .meta{flex-wrap:wrap}
+#historyPane #findContext .response small{white-space:normal}
+@media(max-width:740px){
+  #historyPane>*{padding-inline:14px}
+  #historyPane .findHead{padding-block:10px}
+  #historyPane :is(.findHead,#findForm,#findReturn,.findFoot){gap:5px}
+  #historyPane :is(#findClose,#findBack,#findSubmit,.findFoot button){padding-inline:7px}
+  #historyPane .field svg{width:15px;left:8px}
+  #historyPane #findText{padding-inline:27px 6px;font-size:14px}
+  #historyPane .findHit{display:flex;flex-direction:column;padding:10px 3px;align-items:stretch;gap:4px}
+  #historyPane .findHit time{font-size:11px;line-height:16px;order:-1;padding-left:49px}
+  #historyPane .part{gap:8px}
+  #historyPane #findContext article{padding-inline:8px}
 }

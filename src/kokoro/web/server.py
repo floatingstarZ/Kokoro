@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from kokoro.codex.native_pty import REPLAY_LIMIT, terminal_server
-from kokoro.core.history import history_page
+from kokoro.core.history import history_page, search_history
 from kokoro.core.space import Space
 from kokoro.errors import Conflict, RequestError, SessionMissing
 from kokoro.infra.app_server import AppServerRpcError
@@ -33,7 +33,7 @@ WEB_FILES = {
     "/": HERE / "index.html",
     **{"/" + name: HERE / name for name in (
         "app.js", "api.js", "sessions.js", "collaboration.js", "network.js",
-        "alignment.js", "compare.js", "terminal.js", "style.css",
+        "alignment.js", "compare.js", "terminal.js", "history-search.js", "style.css",
     )},
     **{"/" + name: ASSETS / name for name in ("xterm.css", "xterm.js", "addon-fit.js")},
 }
@@ -239,6 +239,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(dict(version=WEB_VERSION, **self.server.build.check(WEB_FILES)))
             if self.path == "/api" and data.get("action") == "preferences":
                 return self.respond(preference_notes(space))
+            if self.path == "/api" and data.get("action") == "history_search":
+                return self.respond(search_history(space, data.get("sid"), data.get("query"), data.get("start")))
             if self.path == "/api" and data.get("action") == "state":
                 reply = data.get("reply")
                 if reply is not None and (type(reply) is not int or not 0 < reply < 2**53 or not data.get("sid")):
@@ -294,7 +296,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif data.get("action") == "alignment":
                     result = space.alignment.handle(data)
                 elif data.get("action") == "history":
-                    result = history_page(space, data.get("sid"), data.get("before"), data.get("limit", 100))
+                    result = history_page(space, data.get("sid"), data.get("before"), data.get("limit", 100),
+                                          around=data.get("around"), after=data.get("after"))
                 else:
                     key = data.get("request_id")
                     if key and (not isinstance(key, str) or len(key) > 100):
