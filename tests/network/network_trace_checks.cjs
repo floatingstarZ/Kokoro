@@ -380,3 +380,123 @@ test("重查途中摘要变化或退出，迟到的匹配响应都不恢复冲�
   }
   assert.deepEqual(ids,[b.id,b.id,b.id]);
 });
+
+test("摘要变更只提示，手动刷新后区分回信排队、处理开始和处理失败",async t=>{
+  const {state,b,y,z,ids,panel,row,open,shown,refresh}=await fixture(t,360,740,true);
+  const update=panel.locator("#traceUpdate");
+  const retry=()=>panel.getByRole("button",{name:"手动刷新"}).click();
+  const receipt=panel.locator('[data-message="reply-b"]');
+  const execution=b.output;
+  y.reply_to=z.reply_to=null;
+  Object.assign(b,{state:"running",output:""});
+  state.feed=[b];
+  await refresh();
+  assert.match(await row(b).innerText(),/追踪/);
+  await open(b);await shown("等待回信");
+  assert(await update.isHidden());
+  Object.assign(b,{state:"completed",output:execution});
+  Object.assign(y,{reply_to:b.id,state:"queued",started:null,output:""});
+  state.feed=[y,b];
+  await refresh();await refresh();
+  await update.waitFor();
+  assert.match(await update.innerText(),/已变化.*刷新/);
+  assert.deepEqual(ids,[b.id]);
+  assert.equal(await receipt.count(),0);
+  await retry();await receipt.waitFor();
+  assert.match(await receipt.innerText(),/入队 .*09:20:05[\s\S]*负责人处理[\s\S]*排队中[\s\S]*开始 未知[\s\S]*等待开始/);
+  assert(await update.isHidden());
+  Object.assign(y,{state:"running",started:y.ts+1});
+  await refresh();await update.waitFor();
+  assert.equal(ids.length,3);
+  await retry();await receipt.waitFor();
+  assert.match(await receipt.innerText(),/运行中[\s\S]*开始 .*09:20:06[\s\S]*等待结果/);
+  Object.assign(y,{state:"failed",output:"处理失败，缺少校验表"});
+  await refresh();await update.waitFor();
+  await retry();await shown(y.output);
+  assert.match(await receipt.innerText(),/负责人处理[\s\S]*失败/);
+  assert.doesNotMatch(await receipt.innerText(),/已验收|验收通过|等待结果/);
+  assert.deepEqual(ids,[b.id,b.id,y.id,b.id,y.id,b.id,y.id]);
+});
+
+test("缺 SID 不认定处理人，原单离开近期窗口后仍按 ID 反查",async t=>{
+  const {state,b,x,y,z,panel,ids,open,shown,refresh}=await fixture(t);
+  state.feed=[y,x];
+  state.answers.set(y.id,(r,m)=>r.fulfill({json:{...m,target_sid:null}}));
+  await refresh();await open(y);await shown(y.output);await shown(z.body);
+  await shown("原单不在近期列表");
+  const chosen=panel.locator('[data-message="reply-b"]');
+  assert.match(await chosen.innerText(),/身份未核实[\s\S]*接收方处理/);
+  assert.doesNotMatch(await chosen.innerText(),/负责人处理/);
+  await chosen.locator(".traceProof summary").click();
+  assert.match(await chosen.innerText(),/收件方 SID 未知/);
+  assert.match(await panel.locator('[data-message="reply-c"]').innerText(),/负责人处理/);
+  assert.deepEqual(ids,[y.id,b.id,z.id]);
+});
+
+test("详情缺失的一端仍核对摘要 SID，取消后不高亮同方向其他任务的边",async t=>{
+  const {page,state,b,y,z,open,shown,refresh,panel}=await fixture(t,360,740,true);
+  // A new ID avoids an earlier summary pinning the other endpoint.
+  y.id="partial-reply";
+  state.feed=state.feed.map(m=>m.id===y.id?{...m,sender_sid:"another"}:m);
+  state.answers.set(y.id,(r,m)=>r.fulfill({json:{...m,sender_sid:null}}));
+  await refresh();await open(b);await shown(z.body);await shown("回信关联不一致");
+  assert(!(await panel.textContent()).includes(y.output));
+  assert.equal(await page.locator("#orbits path.signal.traced").count(),1);
+  state.answers.set(b.id,(r,m)=>r.fulfill({json:{...m,state:"cancelled",output:""}}));
+  await panel.getByRole("button",{name:"手动刷新"}).click();
+  await panel.locator('[data-message="'+b.id+'"] [data-state="cancelled"]').waitFor();
+  assert.equal(await page.locator("#orbits path.signal.traced").count(),0);
+});
+
+test("查询途中改挂原单或显示后回信 SID 变化，只移除失效的回信",async t=>{
+  const {page,state,a,b,y,z,ids,panel,open,shown,refresh}=await fixture(t,360,740,true);
+  const held=new Promise(resolve=>state.answers.set(y.id,(route,m)=>resolve({route,m})));
+  const original=state.feed;
+  await open(b);
+  const {route,m}=await held;
+  await shown(z.body);
+  state.feed=original.map(r=>r.id===y.id?{...r,reply_to:a.id}:r);
+  await refresh();await shown("回信关联已变化");
+  const done=page.waitForResponse(r=>r.request()===route.request());
+  await route.fulfill({json:m});await (await done).finished();
+  state.feed=original;
+  await refresh();
+  assert(!(await panel.textContent()).includes(y.output));
+  await shown(z.body);await shown(b.id);
+  state.answers.clear();
+  await panel.getByRole("button",{name:"手动刷新"}).click();
+  await shown(y.output);await shown(z.body);
+  state.feed=original.map(r=>r.id===y.id?{...r,target_sid:"another"}:r);
+  await refresh();await shown("消息身份冲突");
+  assert(!(await panel.textContent()).includes(y.output));
+  await shown(z.body);await shown(b.id);
+  assert.deepEqual(ids,[b.id,y.id,z.id,b.id,y.id,z.id]);
+});
+
+test("逆向追踪时原单身份变动，仅保留所选回信的独立证据",async t=>{
+  const {state,b,y,z,ids,panel,open,shown,refresh}=await fixture(t,1440,900,true);
+  await open(y);await shown(z.body);
+  state.feed=state.feed.map(r=>r.id===b.id?{...r,sender_sid:"another"}:r);
+  await refresh();await shown("原单关联或身份已变化");await shown(y.output);
+  const text=await panel.innerText();
+  assert(!text.includes(b.body)&&!text.includes(z.body));
+  assert.match(text,/接收方处理/);
+  assert.doesNotMatch(text,/负责人处理/);
+  assert.deepEqual(ids,[y.id,b.id,z.id]);
+});
+
+test("同 ID 手动刷新后旧失败不覆盖结果，旧请求也不派生查询",async t=>{
+  const {page,state,b,y,z,panel,open,shown,refresh,ids}=await fixture(t,1440,900,true);
+  const held=new Promise(resolve=>state.answers.set(b.id,route=>resolve(route)));
+  await open(b);
+  const first=await held;
+  state.answers.clear();
+  await panel.getByRole("button",{name:"手动刷新"}).click();
+  await shown(y.output);await shown(z.body);
+  const done=page.waitForResponse(r=>r.request()===first.request());
+  await first.fulfill({status:503,json:{error:"前次失败"}});await (await done).finished();
+  await refresh();
+  assert(!((await panel.textContent()).includes("前次失败")));
+  await shown(y.output);
+  assert.deepEqual(ids,[b.id,b.id,y.id,z.id]);
+});

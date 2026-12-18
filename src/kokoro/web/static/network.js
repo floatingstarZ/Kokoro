@@ -534,7 +534,8 @@ function drawNetwork(){
       <span class="postmark">${m.reply_to?"↩ ":"↗ "}${mailKind(m,from,to)}${issue?" · "+issue:""}<code title="${esc(m.id)}">#${esc(tag||"未知")}</code></span>
       <time title="${traceDate(m.ts)?esc(stamp(m.ts)):"未知"}">${traceDate(m.ts)?time(m.ts):"未知"}</time>
       <span class="pair">${issue?"记录名 · ":""}${esc(sender)} <i>→</i> ${esc(target)}</span>
-      <span class="excerpt">${esc(m.preview)}</span><span class="delivery">${esc(label)}</span></button>`;
+      <span class="excerpt">${esc(m.preview)}</span><span class="delivery">${esc(label)}</span>
+      ${m.id?'<span class="traceEntry">追踪 ›</span>':""}</button>`;
   }).join("")||`<div class="netEmpty">${empty}</div>`);
   const windowLabel=data.network?"全图最近 40 条及未结束任务":"最近 20 条记录";
   $("netHint").textContent=root?"组内消息 · 范围为"+windowLabel:windowLabel+" · 点击追踪任务";
@@ -556,7 +557,10 @@ function drawNetwork(){
     action.value=pending.id;
     $("netHint").textContent=action.hidden?"点击追踪任务，按消息 ID 核实身份":"部分消息身份待核实";
   }
-  if(mailTrace)traceRelation(null);
+  if(mailTrace){
+    traceRelation(null);
+    checkTraceUpdate(allMail);
+  }
 }
 function traceRelation(row){
   const route=row?.dataset||(mailTrace?.mail.state!=="cancelled"&&mailTrace?.from&&mailTrace?.to?mailTrace:null);
@@ -781,6 +785,40 @@ function closeMailTrace(back=false){
     $(dueOnly?"dueMail":"allMail").focus({preventScroll:true});
   }
 }
+// Compare with the map's existing feed only. Never fetch details on a state tick.
+function checkTraceUpdate(rows){
+  const snapshot=mailTrace?.snapshot;
+  if(!snapshot)return;
+  const {root,cards,replies,path}=snapshot;
+  let changed=false;
+  for(const m of rows){
+    if(m.reply_to===root&&!replies.has(m.id)||m.id===root&&m.answered&&!replies.size)changed=true;
+    const card=cards.get(m.id);
+    if(!card)continue;
+    const {record,slot}=card;
+    if(record&&record.state!==m.state)changed=true;
+    const conflict=mailRoutes.get(m.id)===null||differentSid(m.sender_sid,record?.sender_sid)||differentSid(m.target_sid,record?.target_sid);
+    if(!conflict&&(m.reply_to===undefined||m.reply_to===(record?record.reply_to??null:root)))continue;
+    // Revoke evidence even if its request is still in flight. If the path
+    // back to the original breaks, only the selected reply stands on its own.
+    if(!slot||path.has(m.id)){
+      const selected=path.get(mailTrace.id);
+      if(!selected||m.id===mailTrace.id)return closeMailTrace();
+      cards.clear();
+      mailTrace.snapshot=null;
+      $("traceUpdate").hidden=true;
+      $("traceSteps").innerHTML=traceNotice(m.id,"原单关联或身份已变化，请手动刷新")+traceRecord(selected,null,true);
+      return;
+    }
+    cards.delete(m.id);
+    slot.innerHTML=traceNotice(m.id,conflict?"回信查询失败 · 消息身份冲突 · 请单独重查该回信":"回信关联已变化，请手动刷新");
+  }
+  const hint=$("traceUpdate");
+  const text=changed?"状态或回信已变化，请手动刷新":
+    !rows.some(m=>m.id===root)?"原单不在近期列表，需手动刷新":"";
+  if(hint.textContent!==text)hint.textContent=text;
+  hint.hidden=!text;
+}
 function traceNotice(id,text){
   return `<div class="traceNotice">${id?`<code>ID ${esc(id)}</code>`:""}${esc(text)}</div>`;
 }
@@ -792,8 +830,10 @@ function absentReply(m){
   if(liveMail(m))return states[m.state]+" · 等待回信";
   return m.state==="completed"?"执行已完成 · 未见回信，原因未知":"投递情况未知 · 未见回信";
 }
-function traceRecord(m,rootId,selected=false,number=""){
-  const reply=!!m.reply_to,direct=reply&&m.reply_to===rootId;
+const knownPeers=m=>validStarId(m.sender_sid)&&validStarId(m.target_sid);
+function traceRecord(m,root,selected=false,number=""){
+  const reply=!!m.reply_to,direct=reply&&m.reply_to===root?.id;
+  const identified=knownPeers(m)&&(!direct||knownPeers(root));
   const from=esc(m.sender||"未知"),to=esc(m.name||"未知");
   const stampOf=t=>traceDate(t)?stamp(t):"未知";
   const text=value=>typeof value==="string"&&value.trim()?resultText(value):"";
@@ -808,34 +848,40 @@ function traceRecord(m,rootId,selected=false,number=""){
       <div class="traceHeading"><b>${reply?"回信"+number:m.return_result?"委托":"消息"}</b><span>${from} → ${to}</span>
         <em>${reply?(selected?"所选回信":""):requested}</em></div>
       <small>入队 ${stampOf(m.ts)}</small><code>ID ${esc(m.id)}</code>
-      ${reply&&rootId&&!direct?`<code>回复 ${esc(m.reply_to)}</code>`:""}
+      ${identified?"":"<small>双方身份未核实 · SID 不完整</small>"}
+      ${reply&&root&&!direct?`<code>回复 ${esc(m.reply_to)}</code>`:""}
       ${text(m.body)||"<small>正文未知</small>"}
     </div>
     <div class="tracePoint" data-state="${esc(m.state)}">
-      <div class="traceHeading"><b>${direct?"负责人处理":reply?"接收方处理":"执行"}</b><span>${to}</span><em>${esc(phase)}</em></div>
+      <div class="traceHeading"><b>${direct&&identified?"负责人处理":reply?"接收方处理":"执行"}</b><span>${to}</span><em>${esc(phase)}</em></div>
       <details class="traceProof">
         <summary title="查看轮次和双方身份">开始 ${stampOf(m.started)}${m.state==="completed"?" · 完成时间未知":""}</summary>
         <code>轮次 ID ${esc(m.turn||"未知")}</code>
-        <code>发件方 SID ${esc(m.sender_sid||"未知")}</code><code>收件方 SID ${esc(m.target_sid||"未知")}</code>
+        <code>发件方 SID ${validStarId(m.sender_sid)?esc(m.sender_sid):"未知"}</code><code>收件方 SID ${validStarId(m.target_sid)?esc(m.target_sid):"未知"}</code>
         ${reply?`<code>回复 ID ${esc(m.reply_to)}</code>`:""}
       </details>
       ${output||`<small>${esc(missing)}</small>`}
       ${direct&&m.state==="completed"?"<small>验收结果未知</small>":""}
     </div></div>`;
 }
-const differentSid=(a,b)=>a&&b&&a!==b;
+const differentSid=(a,b)=>validStarId(a)&&validStarId(b)&&a!==b;
 function checkTraceLink(parent,child){
-  if(child.reply_to!==parent.id||differentSid(parent.sender_sid,child.target_sid)||
-      differentSid(parent.target_sid,child.sender_sid)||
+  // A missing field cannot override a contradictory endpoint already on the map.
+  const sender=m=>validStarId(m.sender_sid)?m.sender_sid:mailRoutes.get(m.id)?.pair[0];
+  const target=m=>validStarId(m.target_sid)?m.target_sid:mailRoutes.get(m.id)?.pair[1];
+  if(child.reply_to!==parent.id||differentSid(sender(parent),target(child))||
+      differentSid(target(parent),sender(child))||
       Array.isArray(parent.replies)&&!parent.replies.includes(child.id))throw Error("回信关联不一致");
 }
 async function loadMailTrace(request){
   mailTrace=request;
+  request.snapshot=null;
+  $("traceUpdate").hidden=true;
   const target=$("traceSteps"),path=new Map();
   const current=()=>mailTrace===request&&!$("network").hidden&&location.hash==="#network";
   // A conflict is retried only by explicitly opening or refreshing this ID.
   const summary=()=>{
-    const matches=data.flow.filter(m=>m.id===request.id);
+    const matches=(data.flow||[]).filter(m=>m.id===request.id);
     return matches.length===1?matches[0]:null;
   };
   request.disputed=mailRoutes.get(request.id)===null;
@@ -856,8 +902,9 @@ async function loadMailTrace(request){
     const row=(data.flow||[]).find(m=>m.id===id);
     if(row&&(row.sender==="user"||row.timer_id))throw Error("不展示非协作来源");
     const m=await resultStatus(id);
-    if(m.sender==="user"||m.timer_id)throw Error("不展示非协作来源");
-    if(row?.reply_to!==undefined&&row.reply_to!==(m.reply_to??null))throw Error("消息关联不一致");
+    const latest=data.flow?.find(r=>r.id===id);
+    if(m.sender==="user"||m.timer_id||latest?.sender==="user"||latest?.timer_id)throw Error("不展示非协作来源");
+    if([row,latest].some(r=>r?.reply_to!==undefined&&r.reply_to!==(m.reply_to??null)))throw Error("消息关联不一致");
     return m;
   };
   target.scrollTop=0;
@@ -878,14 +925,17 @@ async function loadMailTrace(request){
     if(!current())return;
     remember(m);
     if(!current())return;
+    request.mail={...request.mail,state:m.state};
     [request.from,request.to]=mailRoutes.get(m.id)?.pair||[request.from,request.to];
     traceRelation(null);
     root=m;
     // Follow only explicit parent links. A patrol report's source is private.
     while(root.reply_to){
       path.set(root.id,root);
-      if(data.agents.some(a=>a.patrol_sid&&a.sid===(root.sender_sid||request.from)))
-        throw Error("巡检报告不追溯定时输入");
+      const sender=root.sender_sid||mailRoutes.get(root.id)?.pair[0];
+      if(data.agents.some(a=>a.patrol_sid&&a.sid===sender))throw Error("巡检报告不追溯定时输入");
+      if(!validStarId(sender)&&!data.flow?.some(m=>m.id===root.reply_to))
+        throw Error("回信发送方身份未知，无法核实原单来源");
       if(path.size===1)target.innerHTML=traceNotice(root.reply_to,"正在查询原单…")+traceRecord(root,null,true);
       const parent=await read(root.reply_to);
       if(!current())return;
@@ -907,27 +957,34 @@ async function loadMailTrace(request){
   const partial=!list||list.some(id=>!validStarId(id)||id===root.id)||visible.some(m=>!ids.has(m.id))||
     !ids.size&&data.flow?.some(m=>m.id===root.id&&m.answered);
   const note=partial?"回信清单不完整 · 总数未知":ids.size?"":absentReply(root);
+  const cards=new Map([[root.id,{record:root}]]);
+  request.snapshot={root:root.id,cards,replies:ids,path};
   target.innerHTML=traceRecord(root)+(note?traceNotice("",note):"");
   let index=0;
   for(const id of ids){
     const number=!partial&&ids.size>1&&path.size<=1?" "+(++index)+"/"+ids.size:"";
     const slot=document.createElement("div");
     target.append(slot);
-    if(path.has(id)){
-      slot.innerHTML=traceRecord(path.get(id),root.id,id===request.id,number);
+    const card={slot,record:path.get(id)};
+    cards.set(id,card);
+    if(card.record){
+      slot.innerHTML=traceRecord(card.record,root,id===request.id,number);
       continue;
     }
     slot.innerHTML=traceNotice(id,"正在查询回信…");
+    const active=()=>current()&&cards.has(id);
     read(id).then(reply=>{
-      if(!current())return;
+      if(!active())return;
       checkTraceLink(root,reply);
       remember(reply);
-      if(!current())return;
-      slot.innerHTML=traceRecord(reply,root.id,false,number);
+      if(!active())return;
+      card.record=reply;
+      slot.innerHTML=traceRecord(reply,root,false,number);
     }).catch(e=>{
-      if(current())slot.innerHTML=traceNotice(id,"回信查询失败 · "+e.message);
+      if(active())slot.innerHTML=traceNotice(id,"回信查询失败 · "+e.message);
     });
   }
+  checkTraceUpdate(data.flow||[]);
 }
 function openMailTrace(button){
   const {result:id}=button.dataset;

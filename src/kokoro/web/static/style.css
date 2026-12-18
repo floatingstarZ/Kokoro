@@ -546,6 +546,10 @@ body.networkMode>aside,body.networkMode>main{display:none}
 
 /* Task detail stays inside the map. Keep the list mounted for anchor restoration. */
 #network .postmark{min-width:0;overflow-wrap:anywhere}
+#network .letterRow[data-result] .delivery{grid-column:1}
+#network .traceEntry{grid-column:2;justify-self:end;color:#c5baff;font-size:12px}
+#network .letterRow:hover .traceEntry,#network .letterRow:focus-visible .traceEntry{color:var(--teal)}
+#network #traceUpdate{font-size:12px;color:var(--gold);background:#211f29;padding:6px 12px;text-align:center}
 #network .postmark code{font:11px ui-monospace,monospace;color:#a3b3d0;margin-left:6px}
 #network:has(#netTrace:not([hidden])) :is(#traffic,#netScope){display:none}
 #network #netTrace{display:flex;flex-direction:column;min-height:0;flex:1}
