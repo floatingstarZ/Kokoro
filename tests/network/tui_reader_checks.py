@@ -1,19 +1,27 @@
 """Keyboard and history regressions using an isolated Space without a runner or native session."""
 
+import json
 import os
+import sqlite3
 import tempfile
 import threading
 import unittest
+from contextlib import closing, contextmanager
+from http.server import ThreadingHTTPServer
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from rich.cells import cell_len
 from textual.events import Key
+from textual.widgets import Static
 
 from kokoro.core.history import history_page
 from kokoro.core.space import Space
+from kokoro.runtime import space_dir
 from kokoro.tui.dashboard import Dashboard
 from kokoro.tui.reader import Reader, history
+from kokoro.web.launcher import control
+from kokoro.web.server import Handler
 
 
 class ReaderFlow(unittest.IsolatedAsyncioTestCase):
@@ -200,8 +208,8 @@ class ReaderFlow(unittest.IsolatedAsyncioTestCase):
         self.assertNotIsInstance(self.app.screen, Reader)
         self.join.assert_not_called()
 
-    async def test_cancel_loading(self):
-        await self.start()
+    @contextmanager
+    def delayed_read(self):
         gate = threading.Event()
 
         def slow(action, **fields):
@@ -209,14 +217,146 @@ class ReaderFlow(unittest.IsolatedAsyncioTestCase):
                 gate.wait(4)
             return self.api(action, **fields)
 
-        self.app.api = slow
-        try:
+        with patch.object(self.app, "api", slow):
+            try:
+                yield
+            finally:
+                gate.set()
+
+    async def test_cancel_loading(self):
+        await self.start()
+        with self.delayed_read():
             await self.pilot.press("v", "escape", "down")
             self.assertIs(self.app.focused, self.app.rows)
-        finally:
-            gate.set()
         await self.press()
         self.assertEqual(self.app.current["sid"], self.sid)
+
+    async def test_same_cwd_and_anchor_use_only_the_connected_space(self):
+        self.save([(str(i), "验收v2", f"原文{i:03}", f"原答{i:03}") for i in range(1, 106)])
+        http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        http.space, http.access, http.key = self.space, "test", "mock"
+        http.bridge = {"url": "ws://127.0.0.1:0"}
+        self.addCleanup(http.server_close)
+        http.worker = threading.Thread(target=http.serve_forever, args=(0.02,), daemon=True)
+        http.worker.start()
+        self.addCleanup(http.worker.join)
+        self.addCleanup(http.shutdown)
+
+        # A relocated copy retains the same SID, message IDs and original service address.
+        source = space_dir(self.work)
+        (source / "service.json").write_text(json.dumps(dict(port=http.server_port, key=http.key)))
+        self.enterContext(patch.dict(os.environ, KOKORO_SPACES=str(self.work / "copy")))
+        copy = space_dir(self.work)
+        copy.mkdir(parents=True)
+        (copy / "service.json").write_bytes((source / "service.json").read_bytes())
+        with closing(sqlite3.connect(copy / "space.sqlite")) as db:
+            self.space.db.backup(db)
+            with db:
+                db.execute("UPDATE messages SET body='副本独有' WHERE id='1'")
+                db.execute("UPDATE messages SET output='副本末尾' WHERE id='105'")
+        self.app = Dashboard(control(copy)[0], self.work)
+        local = self.enterContext(patch("sqlite3.connect", side_effect=AssertionError("Client opened SQLite")))
+        await self.start((40, 16))
+        await self.press("down", "v")
+        self.assertIn("原答105", self.visible())
+        await self.press("home")
+        self.assertIn("原文001", self.visible())
+        await self.press("slash", *"副本独有", "enter")
+        self.assertIn("无结果", str(self.app.screen.position.content))
+        await self.press("slash", *"原文001", "enter")
+        self.assertIn("命中 1/1", str(self.app.screen.position.content))
+        await self.press("escape")
+        self.assertEqual(self.app.current["sid"], self.sid)
+        local.assert_not_called()
+        self.join.assert_not_called()
+
+    async def test_unavailable_pages_show_search_scope(self):
+        self.save([(str(i), "验收v2", f"原文{i:03}", "") for i in range(1, 106)])
+
+        def legacy(action, **fields):
+            if action == "history":
+                raise ValueError("旧版后台")
+            return self.api(action, **fields)
+
+        self.app.api = legacy
+        await self.start((40, 16))
+        await self.press("down", "v", "home")
+        view = self.app.screen
+        self.assertIn("原文006", self.visible())
+        self.assertIn("仅最近 100 条", str(view.heading.content))
+        self.assertLessEqual(cell_len(str(view.heading.content).split(" / ")[0]), 36)
+        await self.press("slash", *"原文001", "enter")
+        self.assertIn("无结果", str(view.position.content))
+        await self.press("slash", *"原文006", "enter")
+        self.assertIn("命中 1/1", str(view.position.content))
+        self.join.assert_not_called()
+
+    async def test_incomplete_pagination_discards_partial_prefix(self):
+        recent = [{"id": str(n)} for n in range(101, 201)]
+        older = dict(messages=[{"record": "msg:1"}], has_more=True)
+        cycle = dict(messages=[{"record": "msg:101"}], has_more=True)
+        for broken in (None, {}, dict(messages=[], has_more=True), cycle):
+            api = Mock(side_effect=[recent, older, broken, AssertionError("Unexpected page")])
+            self.assertEqual(await history(api, self.sid), (recent, "仅最近 100 条"))
+            self.assertEqual(api.call_count, 3)
+
+        recent[0].pop("id")
+        api = Mock(return_value=recent)
+        self.assertEqual(await history(api, self.sid), (recent, "仅最近 100 条"))
+        api.assert_called_once_with("read", sid=self.sid, limit=100)
+
+    def make_fork(self, parent_sid):
+        with self.space.db:
+            self.space.db.execute(
+                "UPDATE agents SET parent_sid=?, owner_sid=NULL, thread='fork' WHERE sid=?", (parent_sid, self.sid)
+            )
+
+    def labels(self):
+        return "\n".join(str(w.content) for w in self.app.screen.query(Static) if w.display)
+
+    async def test_missing_fork_prefix_with_and_without_own_messages(self):
+        self.make_fork("f" * 32)
+        await self.start((40, 16))
+        await self.press("slash", *"验收v2", "ctrl+r")
+        self.assertIn("继承记录不可用", self.labels())
+        self.assertIn("本支无记录", self.labels())
+        self.assertNotIn("暂无记录", self.labels())
+        await self.press("escape")
+        self.save([("1", "验收v2", "本支甲", ""), ("2", "验收v2", "本支乙", "")])
+        await self.pilot.resize_terminal(80, 24)
+        await self.press("ctrl+r", "slash", *"本支", "enter", "n")
+        self.assertIn("继承记录不可用", self.labels())
+        self.assertIn("本支 2 条", self.labels())
+        self.assertIn("命中 2/2", self.labels())
+        await self.press("slash", *"继承记录", "enter")
+        self.assertIn("无结果", self.labels())
+        await self.press("escape")
+        self.assertEqual(self.app.current["sid"], self.sid)
+        self.join.assert_not_called()
+
+    async def test_complete_fork_with_only_inherited_records(self):
+        self.make_fork(self.root)
+        self.space.archive.inherited["fork"] = [
+            dict(body=f"源文{i}", inherited=True, sender="user", ts=1, state="completed", turn=None, output="")
+            for i in (1, 2)
+        ]
+        await self.start((40, 16))
+        await self.press("down", "v", "slash", *"源文", "enter")
+        self.assertIn("继承", self.visible())
+        self.assertIn("命中 1/2", str(self.app.screen.position.content))
+        self.assertNotIn("继承记录不可用", self.labels())
+        self.join.assert_not_called()
+
+    async def test_pending_search_keeps_next_match(self):
+        self.save([("a", "验收v2", "雪松 雪松", "雪松")])
+        await self.start()
+        with self.delayed_read():
+            self.burst("down", "v", "slash", "雪", "松", "enter", "n")
+            await self.pilot.pause()
+            self.assertTrue(self.app.screen.pending)
+        await self.press()
+        self.assertIn("命中 2/3", str(self.app.screen.position.content))
+        self.join.assert_not_called()
 
     async def test_older_prefix_stays_bound_to_snapshot(self):
         self.save([(str(i), "验收v2", str(i), "") for i in range(110)])
@@ -248,9 +388,8 @@ class ReaderFlow(unittest.IsolatedAsyncioTestCase):
         # Use the last 100 mixed rows as an anchor across identical fork inputs.
         base = [{"body": "重复", "inherited": True, "state": "completed", "turn": None, "output": str(i)}
                 for i in range(215)]
-        with self.space.db:
-            self.space.db.execute("UPDATE agents SET parent_sid=?,thread='demo' WHERE sid=?", (self.root,self.sid))
-        self.space.archive.inherited["demo"] = base
+        self.make_fork(self.root)
+        self.space.archive.inherited["fork"] = base
         self.save([(str(i), "验收v2", str(i), "") for i in range(10)])
         messages, note = await history(self.api, self.sid)
         self.assertFalse(note)

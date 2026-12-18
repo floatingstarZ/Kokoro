@@ -26,29 +26,35 @@ async def history(api, sid):
         raise ValueError("后台未返回会话记录")
     if len(recent) < 100:
         return recent, ""
+    limited = recent, f"仅最近 {len(recent)} 条"
     # The immutable fork prefix ends immediately before this session's own messages.
     if recent[0].get("inherited"):
         before = f"base:{sid}:" + str(sum(bool(m.get("inherited")) for m in recent))
+    elif isinstance(anchor := recent[0].get("id"), str) and anchor:
+        before = "msg:" + anchor
     else:
-        before = "msg:" + recent[0]["id"]
+        return limited
     pages = [recent]
-    while True:
+    seen = set()
+    while isinstance(before, str) and before and before not in seen:
+        seen.add(before)
         try:
             page = await asyncio.to_thread(api, "history", sid=sid, before=before)
         except (OSError, ValueError, HTTPException):
-            return recent, "早期记录不可用 · 仅最近 100 条"
+            return limited
         rows = page.get("messages") if isinstance(page, dict) else None
-        if not isinstance(rows, list) or "has_more" not in page or (
-            page["has_more"] and (not rows or not rows[0].get("record") or rows[0]["record"] == before)
-        ):
-            return recent, "早期记录不完整 · 仅最近 100 条"
+        if not isinstance(rows, list) or not isinstance(page.get("has_more"), bool):
+            return limited
         for row in rows:
+            if not isinstance(row, dict):
+                return limited
             if "answer" in row:
                 row["output"] = row.pop("answer")
         pages.append(rows)
         if not page["has_more"]:
             return [m for chunk in reversed(pages) for m in chunk], ""
-        before = rows[0]["record"]
+        before = rows[0].get("record") if rows else None
+    return limited
 
 
 def transcript(messages, name):
@@ -122,7 +128,7 @@ class Transcript(ScrollView, can_focus=False):
     def move(self, y):
         self.scroll_to(y=y, animate=False, immediate=True)
 
-    def find(self, term):
+    def find(self, term, offset=0):
         self.term = term
         self.hits = []
         if term:
@@ -134,12 +140,15 @@ class Transcript(ScrollView, can_focus=False):
             ]
         self.index = 0
         if self.hits:
-            self.step(0)
+            self.step(offset)
         else:
             self.refresh()
 
     def step(self, delta):
-        if self.hits:
+        if not self.lines and self.term:
+            # Enter and n/N can arrive together before the history request finishes.
+            self.index += delta
+        elif self.hits:
             self.index = (self.index + delta) % len(self.hits)
             self.move(self.row_at(self.hits[self.index]) - self.size.height // 2)
             self.refresh()
@@ -205,11 +214,14 @@ class Reader(ModalScreen):
         self.field = FindInput(placeholder="搜索正文", compact=True)
         self.field.display = False
         self.heading = Static("只读记录 · 正在读取…", id="reader-title", markup=False)
+        self.warning = Static("继承记录不可用", markup=False)
+        self.warning.display = False
         self.position = Static(id="reader-position", markup=False)
         self.keys = Static("Esc 返回", id="reader-keys", markup=False)
 
     def compose(self):
         yield self.heading
+        yield self.warning
         yield self.body
         yield self.field
         yield self.position
@@ -230,15 +242,18 @@ class Reader(ModalScreen):
         if not self.is_current:
             return
         name = self.agent["name"]
-        scope = note or f"{len(messages)} 条"
+        # Only the linked prefix returned by this space belongs to the fork.
+        missing = bool(self.agent.get("parent_sid")) and not any(m.get("inherited") for m in messages)
+        self.warning.display = missing
+        scope = note or (f"本支 {len(messages)} 条" if missing else f"{len(messages)} 条")
         self.heading.update(f"只读记录 · {scope} / {name}")
         if not messages:
-            self.position.update("暂无记录")
+            self.position.update("本支无记录" if missing else "暂无记录")
             return
         self.body.lines = list(transcript(messages, name))
         self.body.wrap_lines()
         if self.body.term:
-            self.body.find(self.body.term)
+            self.body.find(self.body.term, self.body.index)
         self.status()
 
     def on_resize(self):
@@ -269,7 +284,7 @@ class Reader(ModalScreen):
     def check_action(self, action, parameters):
         if action == "back":
             return True
-        return not self.field.display and (bool(self.body.rows) or self.pending and action == "find")
+        return not self.field.display and (bool(self.body.rows) or self.pending and action in ("find", "step"))
 
     def action_find(self):
         self.field.value = self.body.term
