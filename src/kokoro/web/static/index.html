@@ -103,7 +103,15 @@
     <div id="terminal"></div>
     <div id="termStatus" role="status" hidden><span></span><button class="primary" id="retry" hidden>重新接入</button></div>
   </section>
-  <div id="scroll" hidden><div id="messages"></div></div>
+  <div id="scroll" hidden>
+    <div id="logArchive" class="archived" hidden></div>
+    <button id="older" type="button" aria-live="polite" hidden>加载更早记录</button>
+    <div id="messages"></div>
+  </div>
+  <div id="logNav" hidden>
+    <button id="logGap" type="button" aria-live="polite" hidden></button>
+    <button id="latest" type="button" hidden>↓ 返回最新</button>
+  </div>
   <div id="bottom" hidden>
     <div id="approval"></div>
     <form id="composer">

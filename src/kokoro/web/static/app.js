@@ -8,10 +8,11 @@ let data, selected="", seq=0, modalAction, error="", pending=new Map(), timer;
 const cli = new NativeView(()=>view(false));
 const current = () => data?.agents.find(a=>a.sid===selected);
 let inCLI = true;
-let replyFocus=0, replyScroll="", inbox;
+let replyFocus=0, replyScroll="", inbox, transcript;
 function view(native) {
   rememberReading(native);
   if(native)resetGoal();
+  leaveLog();
   replyFocus=0;
   replyScroll="";
   inCLI = native;
@@ -111,30 +112,45 @@ $("stats").onclick=()=>{
 };
 
 const button=(action,text,id)=>'<button type="button" data-action="'+action+'" data-id="'+esc(id)+'">'+text+'</button>';
-function renderMessage(m,name) {
+function renderMessage(m,name,focused,early) {
   const src=m.timer_id?.startsWith("patrol:")?"Goal 巡检":m.timer_id?"触发器"+(m.sender==="user"?"":" · "+m.sender):m.sender==="user"?"你":(m.reply_to?"回信 · ":"来自 ")+m.sender;
   const actions=m.inherited?"":m.state==="running"?button("interrupt","中断",m.id):m.state==="queued"?button("drop","撤回",m.id):m.state==="unknown"?button("review","核对并解除阻塞",m.id):"";
   const brief=m.depth===1&&m.sender==="user"&&m.body.startsWith("【KoKoRo · 首次对齐】");
   const body=brief?'<details><summary>首次对齐 · 查看带入的记录</summary>'+esc(m.body)+'</details>':esc(m.body);
-  const key=m.inherited?`base:${m.source_thread}:${m.turn}:${m.ts}`:"msg:"+m.id;
-  let html='<article data-record="'+esc(key)+'"'+(m.focus?' class="located"':'')+'><div class="question"><div class="bubble">'+body+'</div><div class="meta">'+(m.inherited?'继承 · ':'')+esc(src)+' · '+time(m.ts)+' · '+esc(states[m.state]||m.state)+actions+'</div></div>';
+  const key=m.record;
+  let html='<article data-record="'+esc(key)+'"'+(focused?' class="located"':'')+'><div class="question"><div class="bubble">'+body+'</div><div class="meta">'+(m.inherited?'继承 · ':'')+esc(src)+' · '+time(m.ts)+' · '+esc(states[m.state]||m.state)+actions+'</div></div>';
   if(m.output || m.state==="running" || m.state==="unknown"){
     const fallback=m.state==="unknown"?"连接中断，未确认结果，未自动重发。":"正在处理…";
-    html+='<div class="response">'+avatar(name)+'<div><b>'+esc(name)+'</b>'+(m.focus?' <small>已定位 · 最终回复</small>':'')+'<p>'+esc(m.output||fallback)+'</p><small>'+esc(m.activity)+'</small></div></div>';
+    html+='<div class="response">'+avatar(name)+'<div><b>'+esc(name)+'</b>'+(focused?' <small>已定位 · 最终回复</small>':'')+'<p>'+esc(m.output||fallback)+'</p><small>'+esc(m.activity)+'</small></div></div>';
   }
-  return html+"</article>"+(m.earlier?'<div class="hint">以上为早期回复 · 以下为最近 100 条记录</div>':"");
+  return html+(early?'<div class="historyGap">已定位到较早的回复 · 继续向前翻阅可查看中间记录</div>':"")+"</article>";
 }
 function atBottom(area){
   return area.scrollHeight-area.scrollTop-area.clientHeight<=1;
 }
-// Dropping a tall first turn can clamp scrollTop. Track what's in view even
-// after the reader has scrolled away from the original reply.
+// Any inherited rows in state are a suffix of the immutable fork prefix.
+// The history endpoint uses the same keys, even for identical inputs in one turn.
+function recordWindow(messages,sid){
+  let distance=0;
+  for(let i=messages.length-1;i>=0;i--){
+    const m=messages[i];
+    m.record=m.inherited?"base:"+sid+":"+(++distance):"msg:"+m.id;
+  }
+  return messages.filter(m=>!m.earlier);
+}
 function visibleRecords(area){
-  const viewport=area.getBoundingClientRect(),offsets=new Map();
-  for(const row of $("messages").querySelectorAll("article")){
-    const rect=row.getBoundingClientRect();
+  const viewport=area.getBoundingClientRect(),offsets=new Map(),rows=$("messages").children;
+  // Scrolling a long transcript should only measure the visible rows and a binary search.
+  let lo=0,hi=rows.length;
+  while(lo<hi){
+    const mid=(lo+hi)>>1;
+    if(rows[mid].getBoundingClientRect().bottom<=viewport.top)lo=mid+1;
+    else hi=mid;
+  }
+  for(let i=lo;i<rows.length;i++){
+    const row=rows[i],rect=row.getBoundingClientRect();
     if(rect.top>=viewport.bottom)break;
-    if(rect.bottom<=viewport.top)continue;
+    if(!row.dataset.record)continue;
     const y=rect.top-viewport.top;
     // Avoid accumulating fractional-pixel rounding across successive updates.
     const offset=row._anchorY!==undefined&&Math.abs(row._anchorY-y)<1?row._anchorY:y;
@@ -142,35 +158,171 @@ function visibleRecords(area){
   }
   return offsets;
 }
-// Keep only record keys and viewport coordinates in this tab. A pending
-// switch has no rendered rows yet and must not erase a previous bookmark.
+// A tab retains a transcript only while reading away from the end. Pending
+// selections have no rendered rows yet and must not erase the last bookmark.
 function rememberReading(native=inCLI){
   const area=$("scroll");
   if(!selected)return;
   if(!inCLI&&area.dataset.current===selected&&area.clientHeight){
     const offsets=atBottom(area)?null:visibleRecords(area);
-    readings.set(selected,{native,offsets,width:area.clientWidth,top:area.scrollTop,reply:replyFocus});
+    readings.set(selected,{native,offsets,width:area.clientWidth,top:area.scrollTop,reply:replyFocus,
+      history:offsets?transcript:null});
+    $("latest").hidden=!offsets;
   }else if(readings.has(selected)){
     readings.get(selected).native=native;
   }else if(!native){
     readings.set(selected,{native});
   }
 }
+function locateRecord(key,offset=14){
+  const area=$("scroll"),row=$("messages").querySelector('article[data-record="'+CSS.escape(key)+'"]');
+  if(!row||area.dataset.current!==selected||!area.clientHeight)return false;
+  area.scrollTop+=row.getBoundingClientRect().top-area.getBoundingClientRect().top-offset;
+  row._anchorY=offset;
+  return true;
+}
 function restoreReading(area,offsets,reflow=false){
   // After wrapping changes, prefer a visible heading over the previous
   // turn's trailing lines. A tall turn may be the only visible record.
   const heading=reflow&&[...offsets].find(([,y])=>y>=0&&y<area.clientHeight/2);
-  for(const row of $("messages").querySelectorAll("article")){
-    if(heading&&row.dataset.record!==heading[0])continue;
-    let offset=offsets.get(row.dataset.record);
-    if(offset===undefined)continue;
-    if(reflow)offset=Math.max(0,Math.min(offset,area.clientHeight/2));
-    area.scrollTop+=row.getBoundingClientRect().top-area.getBoundingClientRect().top-offset;
-    row._anchorY=offset;
-    return;
+  for(const [key,y] of offsets){
+    if(heading&&key!==heading[0])continue;
+    if(locateRecord(key,reflow?Math.max(0,Math.min(y,area.clientHeight/2)):y))return;
   }
-  // All visible turns expired. Show the oldest available record.
   area.scrollTop=0;
+}
+function leaveLog(){
+  if(transcript)transcript.request=null;
+  transcript=null;
+  delete $("scroll").dataset.current;
+  $("messages")._version=null;
+  $("messages").replaceChildren();
+  $("logNav").hidden=$("older").hidden=$("logArchive").hidden=true;
+}
+function historyControls(){
+  const {more,request,error,gaps}=transcript,older=$("older"),gap=$("logGap");
+  older.hidden=more==null;
+  older.disabled=!more||!!request||!!gaps.size;
+  let label=more?"加载更早记录":"已到最早记录";
+  if(!gaps.size&&request)label="正在加载…";
+  if(!gaps.size&&error)label="加载失败 · 重试";
+  replace("older",label);
+  gap.hidden=!gaps.size;
+  gap.disabled=!error;
+  replace("logGap",error?"中间记录加载失败 · 重试":"正在补齐中间记录…");
+  gap.title=older.title=error||"";
+}
+// Reuse unchanged articles. Prepending a page or updating a running reply
+// must not replace a reader's selection or close an expanded <details>.
+function paintLog(offsets,reflow=false){
+  const area=$("scroll"),list=$("messages"),a=current(),{rows,focus}=transcript;
+  // A separately located reply is not the start of the contiguous range.
+  // Once its page arrives, keep only the highlighted final answer in place.
+  const early=focus?.earlier&&!rows.some(m=>m.record===focus.record);
+  const ordered=early?[focus,...rows]:rows;
+  const existing=new Map(Array.from(list.children,node=>[node.dataset.record,node]));
+  let next=null;
+  for(let i=ordered.length-1;i>=0;i--){
+    const m=ordered[i].record===focus?.record?focus:ordered[i];
+    let node=existing.get(m.record);
+    if(m===focus||node?._message!==m||node._name!==a.name){
+      const html=renderMessage(m,a.name,m===focus,early&&m===focus);
+      if(node?._html!==html){
+        node?.remove();
+        (next||list).insertAdjacentHTML(next?"beforebegin":"beforeend",html);
+        node=next?next.previousElementSibling:list.lastElementChild;
+        node._html=html;
+      }
+      node._message=m;
+      node._name=a.name;
+    }
+    if(node.nextElementSibling!==next)list.insertBefore(node,next);
+    next=node;
+    existing.delete(m.record);
+  }
+  for(const node of existing.values())node.remove();
+  if(!rows.length)list.innerHTML='<div class="intro">'+avatar(a.name)+'<h1>'+esc(a.name)+'</h1><p>可以直接发任务，或让它联系同一目录的其他 Agent。</p></div>';
+  historyControls();
+  $("latest").hidden=!offsets;
+  if(offsets)restoreReading(area,offsets,reflow);
+  else if(!replyScroll)area.scrollTop=area.scrollHeight;
+  if(replyScroll!=="locate")rememberReading();
+}
+async function loadEarlier(){
+  const t=transcript;
+  if(!t||t.request||(!t.more&&!t.gaps.size))return;
+  t.expanded=true;
+  const before=t.gaps.values().next().value||t.rows[0].record;
+  const request=t.request={action:"history",sid:selected,before};
+  t.error="";
+  historyControls();
+  let page;
+  try{
+    page=await api(request);
+  }catch(e){
+    if(t.request!==request)return;
+    t.request=null;
+    t.error=e.message;
+    return historyControls();
+  }
+  // Leaving the log invalidates the request even if the same SID was reselected.
+  if(t.request!==request)return;
+  t.request=null;
+  const {messages,has_more}=page;
+  const index=t.rows.findIndex(m=>m.record===before);
+  const overlap=index>0?messages.findIndex(m=>m.record===t.rows[index-1].record):-1;
+  if(index<0||(index>0&&overlap<0&&!has_more)){
+    t.error="找不到相邻记录";
+    return historyControls();
+  }
+  // Capture after the await: the reader may have kept scrolling during the request.
+  const area=$("scroll"),offsets=atBottom(area)?null:visibleRecords(area);
+  if(index>0){
+    t.gaps.delete(before);
+    if(overlap<0)t.gaps.add(messages[0].record);
+    // A running reply can finish while an entire window rolls past it.
+    for(let i=overlap,j=index-1;i>=0&&t.rows[j]?.record===messages[i].record;i--,j--){
+      t.rows[j]=messages[i];
+    }
+  }else t.more=has_more;
+  t.rows.splice(index,0,...messages.slice(overlap+1));
+  paintLog(offsets);
+  if(t.gaps.size)loadEarlier();
+}
+$("older").onclick=$("logGap").onclick=loadEarlier;
+$("latest").onclick=()=>{
+  replyScroll="";
+  const area=$("scroll");
+  area.scrollTop=area.scrollHeight;
+  rememberReading();
+};
+function renderLog(a){
+  const area=$("scroll"),saved=replyScroll==="locate"?null:readings.get(selected);
+  const reading=replyScroll!=="locate"&&(replyScroll||!atBottom(area));
+  const offsets=transcript?(reading?visibleRecords(area):null):saved?.offsets;
+  const t=transcript??=saved?.history??{rows:[],gaps:new Set()};
+  const recent=recordWindow(data.messages,selected);
+  t.focus=data.messages.find(m=>m.focus);
+  // Keep the ordinary rolling window bounded. Once a page is requested,
+  // only replace the overlapping tail. Never join disjoint windows silently.
+  const start=t.rows.findLastIndex(m=>m.record===recent[0]?.record);
+  if(!recent.length||!t.rows.length||(!t.expanded&&(!offsets||start>=0))){
+    t.rows=recent;
+    t.more=recent.length===100?true:null;
+  }else if(start>=0){
+    t.rows.splice(start,Infinity,...recent);
+  }else{
+    t.gaps.add(recent[0].record);
+    t.rows.push(...recent);
+  }
+  area.dataset.current=selected;
+  $("messages")._version=data.history_version;
+  $("logNav").hidden=false;
+  $("logArchive").hidden=!a.closed_at;
+  if(a.closed_at)replace("logArchive",'<div>会话已关闭 · '+stamp(a.closed_at)+'<br>重新打开后继续排队消息和定时器。</div>');
+  updateComposer();
+  paintLog(offsets,saved?.width!==area.clientWidth);
+  if(t.gaps.size&&!t.error)loadEarlier();
 }
 // Chromium can send a scroll event before the resize notification. In
 // either order, use the last position measured at the old width first.
@@ -239,26 +391,12 @@ function render(){
   const checks=patrols.map(w=>`<button class="watchTimer" data-sid="${w.patrol_sid}" title="查看 Goal · ${esc(w.patrol_name)}">
     ${icon("clock")}<b>${esc(w.patrol_name)}</b>巡检 · ${time(w.patrol_due)}</button>`).join("");
   replace("timers",checks+data.timers.map(t=>'<div class="timer">'+button("cancel","取消",t.id)+"<b>"+esc(t.name)+"</b><p title=\""+esc(t.body)+"\">"+esc(t.body)+"</p><small>每 "+t.seconds+" 秒 · 剩 "+t.remaining+" 次 · "+(t.paused?"已暂停":time(t.due))+"</small></div>").join("")||'<div class="hint">暂无定时消息</div>');
+  if((!a||inCLI)&&transcript)leaveLog();
   if(!a) return;
   $("logLabel").textContent=a.state==="unknown"?"核对记录":a.queued?"记录 · "+a.queued:"记录";
   if(inCLI){cli.open(a,data.terminal);return;}
   if(cli.term)cli.close();
-  if(data.messages){
-    const area=$("scroll"), same=area.dataset.current===selected;
-    const saved=same||replyScroll==="locate"?null:readings.get(selected);
-    const follow=!replyScroll&&(same?atBottom(area):!saved?.offsets);
-    area.dataset.current=selected;
-    const archived=closed?'<div class="archived">会话已关闭 · '+stamp(a.closed_at)+'<br>重新打开后继续排队消息和定时器。</div>':"";
-    const html=archived+data.messages.map(m=>renderMessage(m,a.name)).join("")||'<div class="intro">'+avatar(a.name)+'<h1>'+esc(a.name)+'</h1><p>可以直接发任务，或让它联系同一目录的其他 Agent。</p></div>';
-    const offsets=same&&!follow&&replyScroll!=="locate"&&$("messages")._html!==html&&visibleRecords(area);
-    replace("messages",html);
-    $("messages")._version=data.history_version;
-    updateComposer();
-    if(follow)area.scrollTop=area.scrollHeight;
-    else if(saved?.offsets)restoreReading(area,saved.offsets,saved.width!==area.clientWidth);
-    else if(offsets)restoreReading(area,offsets);
-    if(!same)rememberReading();
-  }
+  if(data.messages)renderLog(a);
   const req=data.approval;
   replace("approval",req?"<b>需要你审批 · "+esc(req.kind)+"</b><pre>"+esc(JSON.stringify(req.details,null,2))+"</pre>"+button("decline","拒绝",req.token)+button("accept","允许这一次",req.token):"");
   $("prompt").placeholder="给 "+a.name+" 发消息"+(a.state==="running"?"，将在本轮结束后投递":"");
@@ -269,6 +407,7 @@ function render(){
     const bounds=$("scroll").getBoundingClientRect(),position=target.getBoundingClientRect();
     if(!bounds.height||position.top>=bounds.bottom||position.bottom<=bounds.top)return;
     replyScroll="reading";
+    rememberReading();
     readReply();
   }
 }
@@ -284,10 +423,8 @@ function selectAgent(sid,forceOpen=false){
   reveal=true;
   $("console").hidden=true;
   $("views").hidden=true;
-  delete $("scroll").dataset.current;
+  leaveLog();
   $("prompt").value=drafts.get(sid)||"";
-  $("messages")._html=$("messages")._version=null;
-  $("messages").replaceChildren();
   $("bottom").hidden=true;
   $("details").hidden=true;
   $("welcome").hidden=true;
@@ -468,6 +605,7 @@ $("composer").onsubmit=async e=>{
   refresh();
 };
 function routeView(){
+  if(transcript){rememberReading();leaveLog()}
   const network=location.hash==="#network";
   if(location.hash.startsWith("#agent=")){
     const params=new URLSearchParams(location.hash.slice(1));

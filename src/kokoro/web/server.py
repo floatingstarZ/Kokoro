@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from kokoro.codex.native_pty import REPLAY_LIMIT, terminal_server
+from kokoro.core.history import history_page
 from kokoro.core.space import Space
 from kokoro.errors import Conflict, RequestError, SessionMissing
 from kokoro.infra.app_server import AppServerRpcError
@@ -266,6 +267,8 @@ class Handler(BaseHTTPRequestHandler):
                     result = space.peer(self.headers.get("X-Codex-Thread"), data)
                 elif data.get("action") == "alignment":
                     result = space.alignment.handle(data)
+                elif data.get("action") == "history":
+                    result = history_page(space, data.get("sid"), data.get("before"), data.get("limit", 100))
                 else:
                     key = data.get("request_id")
                     if key and (not isinstance(key, str) or len(key) > 100):

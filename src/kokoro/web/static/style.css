@@ -78,7 +78,15 @@ header{height:62px;background:#191a21;border-bottom:1px solid var(--line);paddin
 h1{font-size:24px;margin:14px 0 8px;letter-spacing:-.6px}
 #welcome p,.intro p{color:var(--muted);margin:0 0 22px}
 .intro .avatar{width:56px;height:56px;border-radius:17px;font-size:26px}
-#scroll{overflow:auto;flex:1;display:flex}
+#scroll{overflow:auto;flex:1;display:flex;flex-direction:column;overflow-anchor:none}
+#scroll>div,#scroll>button{flex:none}
+#scroll #logArchive{align-self:center;margin:18px 14px 0}
+#scroll #older{align-self:center;margin:14px auto 0;color:var(--accent);font-size:13px}
+#scroll #older:disabled{opacity:1;color:var(--muted)}
+#scroll .historyGap{text-align:center;color:var(--muted);margin-top:16px;font-size:12px}
+#logNav{display:flex;flex:none;justify-content:center;gap:8px}
+#logNav button{min-height:34px;background:var(--soft);border:1px solid #49436c;border-radius:18px;color:var(--accent);font-size:13px}
+#logNav button:hover{background:#312e49}
 #messages,#bottom{width:min(100%,870px);margin:0 auto;padding:24px 36px}
 #messages:has(.intro){margin:auto}
 article{margin:12px 0 32px;word-break:break-word}
