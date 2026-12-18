@@ -52,6 +52,11 @@ test("记录字号随浏览器保留，放大不丢草稿和阅读位置，窄�
   assert.equal(await page.inputValue("#prompt"),"保留我的草稿");
   const area=page.locator("#scroll");
   assert(await area.evaluate(s=>s.scrollHeight-s.clientHeight-s.scrollTop<=1));
+  for(const height of [726,568]){
+    await page.setViewportSize({width:320,height});
+    await page.evaluate(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok))));
+    assert(await area.evaluate(s=>s.scrollHeight-s.clientHeight-s.scrollTop<=1));
+  }
   const row=page.locator("article[data-record]").nth(9);
   await row.evaluate(el=>el.scrollIntoView());
   await page.locator("#latest").waitFor();
