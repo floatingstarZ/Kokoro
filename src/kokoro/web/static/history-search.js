@@ -151,11 +151,11 @@
     const box=detail.getBoundingClientRect();
     let row=target?.closest("article");
     if(!row){
-      const first=[...detail.children].find(el=>el.getBoundingClientRect().bottom>box.top);
-      const next=first?.nextElementSibling;
-      // Ignore the edge of the next article while its question is still offscreen.
-      row=next&&first.querySelector(".bubble").getBoundingClientRect().bottom<=box.top&&
-        next.querySelector(".bubble").getBoundingClientRect().bottom<=box.bottom?next:first;
+      // A question appearing at the lower edge must not take over from a
+      // long answer. Follow the middle of the view unless scrolled to the end.
+      const middle=box.top+box.height/2;
+      row=atBottom(detail)?detail.lastElementChild:
+        [...detail.children].find(el=>el.getBoundingClientRect().bottom>middle);
     }
     if(row)place={row,mark:target?.matches("mark"),top:detail.scrollTop,
       y:(target||row).getBoundingClientRect().top-box.top};

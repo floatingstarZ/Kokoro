@@ -229,6 +229,41 @@ const range=(a,b)=>Array.from({length:b-a+1},(_,i)=>"msg:a-"+(a+i));
     await target();await click("#findBack");await click("#findClose");
     assert(Math.abs(start-await measure(original,"reader returned"))<=1);
     assert.equal(await p.inputValue("#prompt"),draft);
+
+    // Scroll past an answer hit to read line 34. The next question is just
+    // clipped or just inside the viewport, one wheel pixel apart.
+    const margin=()=>area.evaluate(el=>el.getBoundingClientRect().bottom-
+      el.querySelector("article:last-child .bubble").getBoundingClientRect().bottom);
+    const line=async label=>{
+      const pos=await area.evaluate(el=>{
+        const box=el.getBoundingClientRect(),body=el.querySelector(".hit .response p"),node=body.lastChild;
+        const start=node.data.indexOf("观测点 34"),range=document.createRange();
+        range.setStart(node,start);range.setEnd(node,start+6);
+        const r=range.getBoundingClientRect();
+        return {y:r.top-box.top,visible:r.top>=box.top&&r.bottom<=box.bottom,lines:body.textContent.split("\n").length,
+          hit:el.querySelector(".hit mark").getBoundingClientRect().bottom-box.top};
+      });
+      measurements.push({label,margin:await margin(),...pos});
+      return pos;
+    };
+    for(const edge of ["clipped","full"]){
+      await arrive("dequeue");await arrive("lines:40");await arrive("queue");
+      const i=requests.length;
+      await open();await search("观测点 20");await select("观测点 20");
+      await wheel(-Math.floor(await margin())-(edge==="clipped"?1:0));
+      const gap=await margin(),reading=await line(edge);
+      assert(edge==="clipped"?gap>=-1&&gap<0:gap>=0&&gap<1);
+      assert(reading.visible&&reading.hit<0&&reading.lines===41);
+      for(const op of ["lines:40","complete"]){
+        await arrive(op);
+        const pos=await line(edge+" "+op);
+        assert.equal(pos.lines,81);
+        assert(pos.visible&&Math.abs(pos.y-reading.y)<=1,edge+" "+op+" "+JSON.stringify({reading,pos}));
+      }
+      assert.match(await area.locator(".hit .meta").innerText(),/已完成/);
+      assert.deepEqual(requests.slice(i).filter(r=>r.action!=="state").map(r=>r.action),["history_search","history"]);
+      await click("#findClose");
+    }
     assert.deepEqual(errors,[]);
     await Promise.all(pending);
   }
