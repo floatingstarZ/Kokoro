@@ -455,6 +455,17 @@ function drawNetwork(){
   if(focusSid&&!chosen)resetSelection();
   const allMail=networkMail(byId);
   const mail=allMail.filter(m=>!root||members.has(m.from)&&members.has(m.to));
+  if(mailTrace){
+    const t=mailTrace,m=allMail.find(r=>r.id===t.id);
+    const route=mailRoutes.get(t.id);
+    const changed=sid=>sid&&t.open.has(sid)!==byId.has(sid);
+    const lost=m&&(t.from&&t.from!==route?.pair[0]||t.to&&t.to!==route?.pair[1]);
+    // Until both endpoints are known, even a failed lookup belongs to the old roster.
+    const stale=(!t.from||!t.to)&&(t.open.size!==byId.size||[...t.open].some(changed));
+    if(data.cwd!==t.cwd||expandedSid||showRelations||(route===null)!==t.disputed||lost||stale||changed(t.from)||changed(t.to)||
+       m&&m.reply_to!==t.mail.reply_to||
+       root&&(t.from&&!members.has(byId.get(t.from))||t.to&&!members.has(byId.get(t.to))))closeMailTrace();
+  }
   const answered=new Set(allMail.filter(m=>m.id).map(m=>m.reply_to));
   const due=m=>m.id&&(m.reply_to?["queued","sending"].includes(m.state):
     m.return_result&&liveMail(m)&&!m.answered&&!answered.has(m.id));
@@ -506,19 +517,27 @@ function drawNetwork(){
   const empty=root&&agents.length===1?"暂无可见 Worker，新增后会自动显示":
     (root||chosen)&&allMail.some(m=>m.issue)?"当前范围内尚无已核实的"+(dueOnly?"待回信":"消息"):
     dueOnly?"当前范围内没有待回信":"当前范围内没有协作消息";
+  const suffix=id=>validStarId(id)?id.slice(-6):"";
+  const seen=new Set(),duplicates=new Set();
+  for(const {id} of list){
+    if(seen.has(suffix(id)))duplicates.add(suffix(id));
+    seen.add(suffix(id));
+  }
   replace("traffic",list.map(m=>{
+    const tag=duplicates.has(suffix(m.id))?m.id:suffix(m.id);
     const state=states[m.state]||"未知";
     const {from,to,issue}=m;
     const sender=issue?m.sender||"未知":from.name,target=issue?m.name||"未知":to.name;
     const label=!due(m)?state:m.reply_to?"回信"+state:issue?"待回信 · "+state:sender+" 等待 "+target+" 回信 · "+state;
     const route=!issue&&m.state!=="cancelled"?`data-from="${esc(from.sid)}" data-to="${esc(to.sid)}"`:"";
     return `<button data-result="${esc(m.id)}" ${m.id?"":"disabled"} ${route} class="letterRow ${due(m)?"pending":m.reply_to?"reply":""}${issue?" unverified":""}">
-      <span class="postmark">${m.reply_to?"↩ ":"↗ "}${mailKind(m,from,to)}${issue?" · "+issue:""}</span><time title="${esc(stamp(m.ts))}">${time(m.ts)}</time>
+      <span class="postmark">${m.reply_to?"↩ ":"↗ "}${mailKind(m,from,to)}${issue?" · "+issue:""}<code title="${esc(m.id)}">#${esc(tag||"未知")}</code></span>
+      <time title="${traceDate(m.ts)?esc(stamp(m.ts)):"未知"}">${traceDate(m.ts)?time(m.ts):"未知"}</time>
       <span class="pair">${issue?"记录名 · ":""}${esc(sender)} <i>→</i> ${esc(target)}</span>
       <span class="excerpt">${esc(m.preview)}</span><span class="delivery">${esc(label)}</span></button>`;
   }).join("")||`<div class="netEmpty">${empty}</div>`);
   const windowLabel=data.network?"全图最近 40 条及未结束任务":"最近 20 条记录";
-  $("netHint").textContent=root?"组内消息 · 范围为"+windowLabel:windowLabel+" · 点击查看详情";
+  $("netHint").textContent=root?"组内消息 · 范围为"+windowLabel:windowLabel+" · 点击追踪任务";
   drawRelations(incident.filter(matchesRelation),chosen,root);
   const action=$("verifyMail"),seeking=showRelations?linkKind==="due":dueOnly;
   const pending=allMail.find(m=>(m.issue==="身份待核实"||m.issue==="身份冲突")&&(!seeking||due(m)));
@@ -535,16 +554,18 @@ function drawNetwork(){
     action.dataset.mode=legacy?"legacy":seeking?"globalDue":"global";
     action.textContent=legacy?"核实团队消息":seeking?"查看全图待核实回信":"查看全图待核实消息";
     action.value=pending.id;
-    $("netHint").textContent=action.hidden?"点击消息详情，按消息 ID 核实身份":"部分消息身份待核实";
+    $("netHint").textContent=action.hidden?"点击追踪任务，按消息 ID 核实身份":"部分消息身份待核实";
   }
+  if(mailTrace)traceRelation(null);
 }
 function traceRelation(row){
+  const route=row?.dataset||(mailTrace?.mail.state!=="cancelled"&&mailTrace?.from&&mailTrace?.to?mailTrace:null);
   for(const path of $("orbits").querySelectorAll("path[data-from]")){
-    path.classList.toggle("traced",!!row&&path.classList.contains(row.dataset.kind||"signal")&&
-      row.dataset.from===path.dataset.from&&row.dataset.to===path.dataset.to);
+    path.classList.toggle("traced",!!route&&path.classList.contains(route.kind||"signal")&&
+      route.from===path.dataset.from&&route.to===path.dataset.to);
   }
   for(const node of $("orbits").querySelectorAll(".star")){
-    node.classList.toggle("traced",!!row&&[row.dataset.from,row.dataset.to].includes(node.dataset.star));
+    node.classList.toggle("traced",!!route&&[route.from,route.to].includes(node.dataset.star));
   }
 }
 for(const id of ["traffic","relations"]){
@@ -595,6 +616,7 @@ function selectResult(index,scroll=true){
 }
 starSearch.onfocus=starSearch.onclick=searchStars;
 starSearch.oninput=()=>{
+  closeMailTrace();
   starResults.querySelector('[aria-selected="true"]')?.removeAttribute("aria-selected");
   searchStars();
 };
@@ -615,9 +637,10 @@ starResults.onclick=e=>{
   if(option)locateStar(option.dataset.go);
 };
 function updateReturn(){
-  $("showAll").hidden=!(teamSid||focusSid||linkKind||showRelations||dueOnly||zoom!==1||panX||panY);
+  $("showAll").hidden=!(mailTrace||teamSid||focusSid||linkKind||showRelations||dueOnly||zoom!==1||panX||panY);
 }
 function resetSelection(keepKind=false){
+  closeMailTrace();
   focusSid=expandedSid="";
   if(!keepKind)linkKind="";
   showRelations=false;
@@ -673,6 +696,7 @@ $("relations").onclick=e=>{
 $("network").querySelector(".netKey").onclick=e=>{
   const button=e.target.closest("[data-kind]");
   if(!button)return;
+  closeMailTrace();
   linkKind=button.dataset.kind;
   showRelations=true;
   $("relations").scrollTop=0;
@@ -692,6 +716,7 @@ $("inspector").onclick=e=>{
   if(e.target.id==="focusTeam"||e.target.id==="unfocus")selectStar("");
 };
 for(const id of ["relationTab","allMail","dueMail"])$(id).onclick=()=>{
+  closeMailTrace();
   showRelations=id==="relationTab";
   if(!showRelations)dueOnly=id==="dueMail";
   $("traffic").scrollTop=0;
@@ -723,7 +748,7 @@ $("verifyMail").onclick=async e=>{
     if(current())$("netHint").textContent="核实失败，请重试";
   }finally{button.disabled=false}
 };
-$("traffic").onclick=async e=>{
+$("traffic").onclick=e=>{
   const locate=e.target.closest("[data-locate]");
   if(locate){
     const node=$("orbits").querySelector('[data-native="'+CSS.escape(locate.dataset.locate)+'"]');
@@ -735,44 +760,195 @@ $("traffic").onclick=async e=>{
     return;
   }
   const button=e.target.closest("[data-result]");
-  if(!button)return;
-  // The feed can change while status is in flight. Anchor the request to the dialog.
-  show("消息详情",'<span id="openingMessage">读取中…</span>',"");
-  const source=$("openingMessage");
-  source.dataset.result=button.dataset.result;
-  const key=viewKey,id=button.dataset.result,disputed=mailRoutes.get(id)===null;
-  await openResult(source,"network");
-  if($("resultMain")?.record?.id!==id||!$("dialog").open||key!==viewKey)return;
-  // Clear a conflict only on a new, explicit read matching both current endpoints.
-  if(disputed&&mailRoutes.get(id)===null){
-    const matches=data.flow.filter(m=>m.id===id);
-    if(matches.length===1&&["sender_sid","target_sid"].every(k=>
-      validStarId(matches[0][k])&&matches[0][k]===$("resultMain").record[k])){
-      mailRoutes.delete(id);
-      drawNetwork();
-    }
-  }
-  // The reader checks IDs and loads related cards asynchronously. Reuse
-  // only the records it displays in this dialog, without another request.
-  const seen=new WeakSet();
-  function sync(){
-    const links=$("resultLinks");
-    if(!links||key!==viewKey||!$("dialog").open)return;
-    let changed=false;
-    function take(id,record){
-      if(!record||record.id!==id||!mailRoutes.has(id)||seen.has(record))return;
-      seen.add(record);
-      if(noteRoute(record))changed=true;
-    }
-    take(links.dataset.message,$("resultMain").record);
-    for(const b of links.querySelectorAll("button[data-result]"))take(b.dataset.result,b.nextElementSibling?.record);
-    if(changed)drawNetwork();
-  }
-  const cards=new MutationObserver(sync);
-  cards.observe($("fields"),{childList:true,subtree:true});
-  $("dialog").addEventListener("close",()=>cards.disconnect(),{once:true});
-  sync();
+  if(button)openMailTrace(button);
 };
+
+// Only a click or a manual refresh reads message details. Each request owns
+// its panel, even when the same ID is opened again before an old reply arrives.
+let mailTrace;
+// Unix seconds only, before year 10000. Do not infer a unit for invalid dates.
+const traceDate=t=>Number.isFinite(t)&&t>0&&t<253402300800;
+function closeMailTrace(back=false){
+  if(!mailTrace)return;
+  const anchor=mailTrace;
+  mailTrace=null;
+  $("netTrace").hidden=true;
+  $("traceSteps").replaceChildren();
+  traceRelation(null);
+  updateReturn();
+  if(back&&!restoreResult($("traffic"),anchor)){
+    $("netHint").textContent="原消息已移出当前列表";
+    $(dueOnly?"dueMail":"allMail").focus({preventScroll:true});
+  }
+}
+function traceNotice(id,text){
+  return `<div class="traceNotice">${id?`<code>ID ${esc(id)}</code>`:""}${esc(text)}</div>`;
+}
+function absentReply(m){
+  if(m.return_result===0||m.return_result===false)return "未要求自动回传 · 暂无回信";
+  if(m.state==="cancelled")return "委托已取消 · 未见回信";
+  if(m.state==="failed"||m.state==="interrupted")return "执行"+states[m.state]+" · 未见回信";
+  if(m.return_result!==1&&m.return_result!==true)return "回传要求未知 · 暂无回信";
+  if(liveMail(m))return states[m.state]+" · 等待回信";
+  return m.state==="completed"?"执行已完成 · 未见回信，原因未知":"投递情况未知 · 未见回信";
+}
+function traceRecord(m,rootId,selected=false,number=""){
+  const reply=!!m.reply_to,direct=reply&&m.reply_to===rootId;
+  const from=esc(m.sender||"未知"),to=esc(m.name||"未知");
+  const stampOf=t=>traceDate(t)?stamp(t):"未知";
+  const text=value=>typeof value==="string"&&value.trim()?resultText(value):"";
+  const requested=m.return_result===1||m.return_result===true?"要求回传":
+    m.return_result===0||m.return_result===false?"未要求自动回传":"回传要求未知";
+  const phase=Object.hasOwn(states,m.state)?states[m.state]:"未知";
+  const output=text(m.output);
+  const missing=({queued:"等待开始",sending:"等待投递确认",running:"等待结果",cancelled:"取消原因未知",
+    failed:"失败原因未知",interrupted:"中断原因未知",unknown:"投递情况未知",unconfirmed:"未确认投递结果"})[m.state]||"结果未知";
+  return `<div class="traceRecord${reply?" traceReply":""}" data-message="${esc(m.id)}">
+    <div class="tracePoint">
+      <div class="traceHeading"><b>${reply?"回信"+number:m.return_result?"委托":"消息"}</b><span>${from} → ${to}</span>
+        <em>${reply?(selected?"所选回信":""):requested}</em></div>
+      <small>入队 ${stampOf(m.ts)}</small><code>ID ${esc(m.id)}</code>
+      ${reply&&rootId&&!direct?`<code>回复 ${esc(m.reply_to)}</code>`:""}
+      ${text(m.body)||"<small>正文未知</small>"}
+    </div>
+    <div class="tracePoint" data-state="${esc(m.state)}">
+      <div class="traceHeading"><b>${direct?"负责人处理":reply?"接收方处理":"执行"}</b><span>${to}</span><em>${esc(phase)}</em></div>
+      <details class="traceProof">
+        <summary title="查看轮次和双方身份">开始 ${stampOf(m.started)}${m.state==="completed"?" · 完成时间未知":""}</summary>
+        <code>轮次 ID ${esc(m.turn||"未知")}</code>
+        <code>发件方 SID ${esc(m.sender_sid||"未知")}</code><code>收件方 SID ${esc(m.target_sid||"未知")}</code>
+        ${reply?`<code>回复 ID ${esc(m.reply_to)}</code>`:""}
+      </details>
+      ${output||`<small>${esc(missing)}</small>`}
+      ${direct&&m.state==="completed"?"<small>验收结果未知</small>":""}
+    </div></div>`;
+}
+const differentSid=(a,b)=>a&&b&&a!==b;
+function checkTraceLink(parent,child){
+  if(child.reply_to!==parent.id||differentSid(parent.sender_sid,child.target_sid)||
+      differentSid(parent.target_sid,child.sender_sid)||
+      Array.isArray(parent.replies)&&!parent.replies.includes(child.id))throw Error("回信关联不一致");
+}
+async function loadMailTrace(request){
+  mailTrace=request;
+  const target=$("traceSteps"),path=new Map();
+  const current=()=>mailTrace===request&&!$("network").hidden&&location.hash==="#network";
+  // A conflict is retried only by explicitly opening or refreshing this ID.
+  const summary=()=>{
+    const matches=data.flow.filter(m=>m.id===request.id);
+    return matches.length===1?matches[0]:null;
+  };
+  request.disputed=mailRoutes.get(request.id)===null;
+  const retry=request.disputed&&summary();
+  const remember=record=>{
+    if(!mailRoutes.has(record.id))return;
+    const changed=noteRoute(record);
+    const conflict=mailRoutes.get(record.id)===null;
+    if(conflict&&record.id===request.id){
+      request.disputed=true;
+      request.from=request.to="";
+    }
+    if(changed)drawNetwork();
+    if(conflict)throw Error("消息身份冲突 · 请核对双方 SID 后重查");
+  };
+  const read=async id=>{
+    if(!validStarId(id)||path.has(id))throw Error("原单关联异常");
+    const row=(data.flow||[]).find(m=>m.id===id);
+    if(row&&(row.sender==="user"||row.timer_id))throw Error("不展示非协作来源");
+    const m=await resultStatus(id);
+    if(m.sender==="user"||m.timer_id)throw Error("不展示非协作来源");
+    if(row?.reply_to!==undefined&&row.reply_to!==(m.reply_to??null))throw Error("消息关联不一致");
+    return m;
+  };
+  target.scrollTop=0;
+  target.innerHTML=traceNotice(request.id,"正在查询…");
+  let root;
+  try{
+    const m=await read(request.id);
+    if(!current())return;
+    if(request.mail.reply_to&&request.mail.reply_to!==m.reply_to)throw Error("消息关联不一致");
+    if(retry&&mailRoutes.get(m.id)===null){
+      const now=summary();
+      if(["sender_sid","target_sid"].every(k=>validStarId(retry[k])&&retry[k]===m[k]&&now?.[k]===m[k])){
+        mailRoutes.delete(m.id);
+        request.disputed=false;
+        drawNetwork();
+      }
+    }
+    if(!current())return;
+    remember(m);
+    if(!current())return;
+    [request.from,request.to]=mailRoutes.get(m.id)?.pair||[request.from,request.to];
+    traceRelation(null);
+    root=m;
+    // Follow only explicit parent links. A patrol report's source is private.
+    while(root.reply_to){
+      path.set(root.id,root);
+      if(data.agents.some(a=>a.patrol_sid&&a.sid===(root.sender_sid||request.from)))
+        throw Error("巡检报告不追溯定时输入");
+      if(path.size===1)target.innerHTML=traceNotice(root.reply_to,"正在查询原单…")+traceRecord(root,null,true);
+      const parent=await read(root.reply_to);
+      if(!current())return;
+      checkTraceLink(parent,root);
+      remember(parent);
+      if(!current())return;
+      root=parent;
+    }
+  }catch(e){
+    if(current())target.innerHTML=traceNotice(root?.reply_to||request.id,
+      (root?"原单未知 · ":"查询失败 · ")+e.message)+[...path.values()].reverse().map(m=>traceRecord(m,null,m.id===request.id)).join("");
+    return;
+  }
+  // Preserve the server's order from either entry. A missing list is not an empty list.
+  const list=Array.isArray(root.replies)?root.replies:null;
+  const visible=(data.flow||[]).filter(m=>m.reply_to===root.id&&m.sender!=="user"&&!m.timer_id);
+  const ids=new Set((list||visible.map(m=>m.id)).filter(id=>validStarId(id)&&id!==root.id));
+  for(const id of [...path.keys()].reverse())ids.add(id);
+  const partial=!list||list.some(id=>!validStarId(id)||id===root.id)||visible.some(m=>!ids.has(m.id))||
+    !ids.size&&data.flow?.some(m=>m.id===root.id&&m.answered);
+  const note=partial?"回信清单不完整 · 总数未知":ids.size?"":absentReply(root);
+  target.innerHTML=traceRecord(root)+(note?traceNotice("",note):"");
+  let index=0;
+  for(const id of ids){
+    const number=!partial&&ids.size>1&&path.size<=1?" "+(++index)+"/"+ids.size:"";
+    const slot=document.createElement("div");
+    target.append(slot);
+    if(path.has(id)){
+      slot.innerHTML=traceRecord(path.get(id),root.id,id===request.id,number);
+      continue;
+    }
+    slot.innerHTML=traceNotice(id,"正在查询回信…");
+    read(id).then(reply=>{
+      if(!current())return;
+      checkTraceLink(root,reply);
+      remember(reply);
+      if(!current())return;
+      slot.innerHTML=traceRecord(reply,root.id,false,number);
+    }).catch(e=>{
+      if(current())slot.innerHTML=traceNotice(id,"回信查询失败 · "+e.message);
+    });
+  }
+}
+function openMailTrace(button){
+  const {result:id}=button.dataset;
+  const mail=data.flow.find(m=>m.id===id);
+  if(!mail||!validStarId(id)||mail.timer_id||mail.sender==="user")return;
+  const [from,to]=mailRoutes.get(id)?.pair||[];
+  const open=new Set(data.agents.filter(openStar).map(a=>a.sid));
+  const offset=button.getBoundingClientRect().top-$("traffic").getBoundingClientRect().top;
+  $("netTrace").hidden=false;
+  $("traceBack").focus({preventScroll:true});
+  loadMailTrace({id,from,to,mail,open,offset,cwd:data.cwd});
+  updateReturn();
+  traceRelation(null);
+}
+$("traceBack").onclick=()=>closeMailTrace(true);
+$("traceRefresh").onclick=()=>{if(mailTrace)loadMailTrace({...mailTrace})};
+for(const event of ["hashchange","pagehide"])window.addEventListener(event,()=>closeMailTrace());
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape"&&!e.defaultPrevented&&mailTrace)closeMailTrace(true);
+});
+
 function moveMap(step=0){
   zoom=Math.max(.55,Math.min(expandedSid?16:3,zoom+step));
   $("orbits").setAttribute("transform",`translate(${panX} ${panY}) scale(${zoom})`);

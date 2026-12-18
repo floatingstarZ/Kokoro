@@ -544,6 +544,51 @@ body.networkMode>aside,body.networkMode>main{display:none}
  #network .inbox{border-left:1px solid var(--edge)}
 }
 
+/* Task detail stays inside the map. Keep the list mounted for anchor restoration. */
+#network .postmark{min-width:0;overflow-wrap:anywhere}
+#network .postmark code{font:11px ui-monospace,monospace;color:#a3b3d0;margin-left:6px}
+#network:has(#netTrace:not([hidden])) :is(#traffic,#netScope){display:none}
+#network #netTrace{display:flex;flex-direction:column;min-height:0;flex:1}
+#network .traceBar{display:flex;align-items:center;justify-content:space-between;padding:6px 11px;border-bottom:1px solid var(--edge)}
+#network .traceBar button{color:#c5baff;font-size:13px;padding:7px 9px}
+#network #traceSteps{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;overflow-wrap:anywhere;min-height:0;padding:5px 16px 16px;font-size:13px}
+#network .traceRecord{padding:12px 0 0 6px;--ink:#bfa9ff}
+#network #traceSteps .traceReply{--ink:var(--teal);border-top:1px solid var(--edge)}
+#network .tracePoint{position:relative;padding:0 0 13px 15px}
+#network .tracePoint:first-child{border-left:1px solid #354462}
+#network .tracePoint:before{content:"";position:absolute;top:6px;left:-4px;width:8px;height:8px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 3px #18253e}
+#network .tracePoint[data-state]{--ink:var(--gold)}
+#network .tracePoint[data-state="completed"]{--ink:var(--teal)}
+#network .tracePoint:is([data-state="failed"],[data-state="interrupted"]){--ink:#ff9fae}
+#network .tracePoint:is([data-state="cancelled"],[data-state="unknown"]){--ink:#b0bed4}
+#network .traceHeading{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 7px;color:#c8d4ec}
+#network .traceHeading span{min-width:0;flex:1 1 80px}
+#network .traceHeading b{color:#eef3ff;font-size:14px}
+#network .traceHeading em{font-size:12px;color:var(--ink);margin-left:auto;font-style:normal}
+#network #traceSteps small,#network #traceSteps code{display:block;white-space:normal;color:#a0b1ce;font-size:12px;margin:3px 0}
+#network #traceSteps code{font:11px/1.5 ui-monospace,monospace;user-select:all;word-break:break-all}
+#network #traceSteps summary{color:#d2ddf5;cursor:pointer}
+#network #traceSteps .traceProof summary{color:#a0b1ce;font-size:12px;margin:2px 0}
+#network #traceSteps .traceProof summary:hover{color:#e3eaff}
+#network #traceSteps summary small{display:inline;color:var(--accent)}
+#network .traceNotice{margin:8px 0;padding:10px 12px;background:#1a2336;color:#fbd59a;border-radius:9px}
+@media(max-width:850px) and (min-height:541px),(max-width:549px){
+ #network:has(#netTrace:not([hidden])){grid-template-rows:48px minmax(220px,36fr) minmax(0,64fr)}
+}
+@media(max-width:850px){
+ #network:has(#netTrace:not([hidden])) #inspector:not(:empty){display:flex;align-items:center;gap:6px;padding:6px 10px}
+ #network:has(#netTrace:not([hidden])) #inspector p{display:none}
+ #network:has(#netTrace:not([hidden])) .starActions{gap:4px;margin:0}
+ #network:has(#netTrace:not([hidden])) .starActions:first-child{flex:1;min-width:0}
+ #network:has(#netTrace:not([hidden])) .starActions b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ #network:has(#netTrace:not([hidden])) .starActions button:not(#unfocus){font-size:12px;padding:4px 6px}
+ #network .traceBar{padding:3px 8px}
+ #network #traceSteps{padding:2px 13px 12px;line-height:1.4}
+ #network .traceRecord{padding-top:8px}
+ #network .tracePoint{padding-bottom:8px}
+ #network #traceSteps small,#network #traceSteps code{margin:2px 0}
+}
+
 #align{color:var(--accent);font-size:13px;padding:6px}
 #trial{width:min(590px,94vw);max-height:90dvh;overflow-wrap:anywhere;padding:clamp(16px,4vw,26px)}
 .trialBar,.trialItem{display:flex;align-items:center;gap:10px}

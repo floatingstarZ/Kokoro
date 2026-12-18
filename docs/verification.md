@@ -42,7 +42,7 @@ export NODE_PATH="$PW_ROOT/node_modules"
 | full | `tabs` 驱动 `tabs`、`delete`、`preferences`、`reply`、`reply_window`、`history_scroll`，`reading_resume` 驱动同名脚本 | 多标签页、删除冲突、偏好展示、回信窗口、桌面与窄屏阅读位置 |
 | full | `history_page`、`history_search`、`needs_attention` 及其浏览器脚本 | 翻页、分叉、上下文、审批替换、旧记录核对和重复点击 |
 | full | `goal_summary` 及 Node 的 `goal_progress`、`font`、`refresh` | 验收证据、遗漏状态、字号、原生终端尺寸与多页刷新 |
-| full | Node 的 `star_navigation`、`network_trace` | 团队定位、同名会话、消息去向、回信链与异常数据 |
+| full | `star_summary` 及 Node 的 `star_navigation`、`network_trace` | 团队定位、同名会话、消息去向、回信链与异常数据 |
 | full | `tui_reader`、`tui_goal_control` | 只读记录、分页、查找、创建 Goal 和巡检操作 |
 | full | `tui_pty` | pyte 模拟 80×24 终端，验证按键、选中项、删除冲突和接入 |
 | full | Node 的 `flow`、`flow_trace`、`network`、`subagent`、`compare` | Chromium 里的协作追溯、断线恢复、星图、原生子代理展示和分叉对比。`compare_checks.py` 准备临时数据并启动对应的 Node 测试 |

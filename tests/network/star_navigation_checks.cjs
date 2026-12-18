@@ -340,7 +340,8 @@ test("同名重建不会认领组外历史，核实只使用同 ID 的 SID，改
   assert.equal(await signals(),0);
   await page.locator("#showAll").tap();
   await details.tap();
-  await page.locator("#backRules").tap();
+  await page.locator("#traceSteps [data-message=old]").waitFor();
+  await page.locator("#traceBack").tap();
   assert.match(await details.innerText(),/身份未知/);
   assert.equal(await details.getAttribute("data-from"),null);
   assert.equal(await signals(),0);
@@ -390,11 +391,12 @@ test("消息缺 ID、返回错 ID 或 SID 矛盾都不跳人，已核实的反�
   assert.equal(await route.count(),0);
   assert.match(await page.locator(".letterRow:disabled").innerText(),/缺少消息 ID/);
   await page.locator(".letterRow[data-result=bad]").tap();
-  await page.locator("#error:text-is('消息 ID 不一致')").waitFor();
-  await page.locator("#cancel").tap();
+  await page.locator("#traceSteps .traceNotice:text-is('查询失败 · 消息 ID 不一致')").waitFor();
+  await page.locator("#traceBack").tap();
   assert.equal(await route.count(),0);
   await page.locator(".letterRow[data-result=ok]").tap();
-  await page.locator("#backRules").tap();
+  await page.locator("#traceSteps [data-message=ok]").waitFor();
+  await page.locator("#traceBack").tap();
   assert.equal(await route.count(),1);
   data.flow[2].sender_sid="other";
   await page.clock.fastForward(2000);
@@ -416,8 +418,8 @@ test("已打开详情中的回信也按本条 ID 核实，其他同名消息不�
   await page.locator("#verifyMail").click();
   assert.equal(await page.evaluate(()=>document.activeElement.dataset.result),"task");
   await page.keyboard.press("Enter");
-  await page.locator("#resultReplies button[data-result=reply]").locator("span:text-is('已完成')").waitFor();
-  await page.locator("#backRules").click();
+  await page.locator("#traceSteps [data-message=reply]").locator("em:text-is('已完成')").waitFor();
+  await page.locator("#traceBack").click();
   assert.equal(await page.locator("#orbits path.signal").count(),2);
   assert.equal(await page.locator(".unverified[data-result=other]").count(),1);
   await find(page,"qa");
@@ -506,7 +508,8 @@ test("缺失端点保留已知一端，图例引导只查待回信，撤回证�
   await page.locator("#verifyMail").tap();
   assert.equal(await page.evaluate(()=>document.activeElement.dataset.result),"wait");
   await page.keyboard.press("Enter");
-  await page.locator("#backRules").tap();
+  await page.locator("#traceSteps [data-message=wait]").waitFor();
+  await page.locator("#traceBack").tap();
   await page.locator("#orbits .due[data-from=dev][data-to=qa]").waitFor();
   assert.equal(await page.locator(".letterRow:visible").count(),1);
   data.flow[1]=sent;
@@ -536,7 +539,8 @@ test("详情与摘要冲突撤边，重载仍隔离，重开同 ID 且双方一�
   const signal=page.locator("#orbits .signal"),letter=page.locator(".letterRow");
   async function inspect(){
     await letter.tap();
-    await page.locator("#backRules").tap();
+    await page.locator("#traceSteps [data-message=disputed], #traceSteps .traceNotice:has-text('身份冲突')").waitFor();
+    await page.locator("#traceBack").tap();
   }
   await signal.waitFor();
   await inspect();
