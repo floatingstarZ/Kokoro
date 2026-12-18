@@ -130,8 +130,7 @@ async function resultStatus(id,goal,source){
   if(m.id!==id)throw Error("消息 ID 不一致");
   if(goal){
     checkGoalRecord(m,goal,source);
-    if(m.state==="running"&&data.agents.some(a=>a.sid===m.target_sid&&a.active_id===m.id&&a.state==="waiting"))
-      return {...m,state:"waiting"};
+    if(m.state==="running")return {...m,state:goalJobState(m,data.agents.find(a=>a.sid===m.target_sid))};
   }
   return m;
 }
@@ -172,6 +171,7 @@ async function refreshResult(links,m){
       if($("title").textContent!==title)$("title").textContent=title;
     }
     if(links.goal)links.source=m;
+    if(links.goal?.item)$("resultAcceptance").hidden=false;
     $("resultFailure").textContent="";
     const link=(label,id)=>`<section><button type="button" data-result="${esc(id)}">${label} · <span>查询中…</span><small>${esc(id)}</small></button><div></div></section>`;
     const parent=$("resultParent"),main=$("resultMain");
@@ -202,6 +202,7 @@ async function refreshResult(links,m){
     if(visible()){
       if(links.goal){
         $("title").textContent="团队记录读取失败";
+        if(links.goal.item)$("resultAcceptance").hidden=true;
         replace("resultParent","");
         replace("resultReplies","");
         $("resultMain").replaceChildren();
@@ -237,7 +238,7 @@ async function openResult(button,back,anchor){
     const type=m.timer_id?"触发消息":m.reply_to?"回信":m.sender==="user"?"输入":"委托";
     const trace=back!=="rules"&&(type==="委托"||type==="回信");
     show(resultTitle(m),`<div class="ruleDetail${goal?" goalDetail":""}">
-      ${goal?.item?`<section><strong>${esc(goal.item.title)}</strong><p>验收依据 · ${esc(goal.item.evidence)}</p></section>`:""}
+      ${goal?.item?`<section id="resultAcceptance"><strong>${esc(goal.item.title)}</strong><p>验收依据 · ${esc(goal.item.evidence)}</p></section>`:""}
       ${goal?`<small>${esc(current().name)} · ${stamp(m.ts)}</small>`:""}
       <small>${type} · ${esc(m.id)}</small>
       <div id="resultLinks"><small id="resultFailure" role="alert"></small><div id="resultParent"></div>

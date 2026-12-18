@@ -63,6 +63,7 @@ async function fixture(t,width=1280){
     requests.push({action,id,sid});
     if(action==="state")return route.fulfill({json:{
       agents,cwd:"/mock",timers:[],goal:goals[sid],messages:records.filter(m=>m.target_sid===sid),
+      system:{cpu:[4],memory:{percent:50},time:600,boot:0},
       approval:sid==="approve"?{kind:"模拟审批",details:{},token:"demo"}:null
     }});
     if(action==="team")return route.fulfill({json:team(sid)});
@@ -278,6 +279,156 @@ test("巡检报告按绑定的巡检 SID 追到定时记录，暂停、继续、
   lead.closed_at=null;
   await row("report").waitFor();
   assert.ok(await page.isVisible("#goalCounts"));
+});
+
+for(const width of [1280,390,320])test(`${width}px 同首字同进度 Goal 名称、头像、折叠、菜单与进展各自可点`,async t=>{
+  const {page,agents,open,review,approval,records}=await fixture(t,width);
+  const a=agents.find(a=>a.sid==="a"),b=agents.find(a=>a.sid==="b");
+  a.name="云帆";b.name="云桥";
+  review.state="idle";approval.state="running";
+  records.find(m=>m.id==="lost").state="unconfirmed";
+  await open("a");await page.locator('#goalJobs [data-result="a2"]').waitFor();
+  await open("b");await page.locator('#goalJobs [data-result="b2"]').waitFor();
+  const sidebar=async()=>{if(!await page.isVisible("aside"))await page.click("#toggle")};
+  for(const lead of [a,b]){
+    await sidebar();
+    const row=page.locator(`.agent-row:has(>[data-goal="${lead.sid}"])`);
+    await row.scrollIntoViewIfNeeded();
+    const name=row.locator(".identity b"),fold=row.locator(".fold");
+    assert.equal(await name.innerText(),lead.name);
+    assert.ok(await name.evaluate(b=>b.clientWidth>=b.scrollWidth&&b.clientWidth>0),lead.name);
+    const avatar=await row.locator(".avatar").boundingBox();
+    assert.ok(avatar.x+avatar.width<=(await fold.boundingBox()).x);
+    await page.mouse.click(avatar.x+avatar.width/2,avatar.y+avatar.height/2);
+    await page.locator("#current>b").getByText(lead.name,{exact:true}).waitFor();
+    await sidebar();
+    assert.equal(await fold.getAttribute("aria-expanded"),"true");
+    await fold.click();
+    assert.equal(await fold.getAttribute("aria-expanded"),"false");
+    await row.locator(".more").click();
+    await page.locator("#menu [data-op=details]").waitFor();
+    await page.keyboard.press("Escape");
+    await open(lead.sid);
+    await page.locator(`#goalAccepted [data-result="${lead.sid}1"]`).waitFor();
+  }
+  a.name="云帆"+"很长的名字".repeat(6);approval.state="waiting";
+  await sidebar();
+  await page.locator('[data-goal="a"]').filter({hasText:"阻塞 1"}).waitFor();
+  const name=page.locator('[data-sid="a"].agent .identity b');
+  assert.ok(await name.evaluate(b=>b.clientWidth>=40&&b.scrollWidth>b.clientWidth));
+  await name.click();
+  await page.locator("#current>b").getByText(a.name,{exact:true}).waitFor();
+});
+
+test("320px 长面板跳到分工及返回记录时，顶栏完整可触达",async t=>{
+  const {page,open,row,goals}=await fixture(t,320);
+  goals.a.accepted[0].evidence="长依据".repeat(130);
+  await open("a");
+  await page.click("#goalCounts");
+  const top=async()=>assert.ok((await page.locator("#toggle").boundingBox()).y>=0);
+  await top();
+  await row("a2").click();
+  await page.click("#backRules");
+  await top();
+  await page.click('[data-member="approve"]');
+  await page.locator(".goalLocated").waitFor();
+  await top();
+  await page.click("#toggle");
+  await page.locator("aside").waitFor();
+});
+
+test("唯一待审批成员缺状态时保留排队和其他分工，重试读取状态且恢复后不残留",async t=>{
+  const {page,open,row,review,approval,records,requests}=await fixture(t);
+  review.state="idle";
+  records.find(m=>m.id==="lost").state="unconfirmed";
+  await open("a");
+  await row("approval").filter({hasText:"待审批"}).waitFor();
+  delete approval.state;
+  await page.locator('[data-goal="a"]').filter({hasNotText:"阻塞 1"}).waitFor();
+  await row("a2").waitFor();
+  const text=await page.innerText("#goalJobs");
+  assert.doesNotMatch(text,/阻塞 · 0|未见待审批|在途分工 · 4/);
+  assert.match(text,/状态缺失/);
+  assert.equal(await page.locator('#goalJobs>ul [data-result="approval"]').count(),0);
+  assert.match(await row("queued").innerText(),/排队中/);
+  assert.match(await page.innerText("#goalCounts"),/在途 3 · 阻塞 未知/);
+  await row("approval").click();
+  await page.locator("#title").filter({hasText:"状态未知"}).waitFor();
+  assert.match(await page.innerText("#resultMain"),/制作安装包[\s\S]*状态未知/);
+  await page.click("#backRules");
+  const old=requests.length;
+  approval.state="waiting";
+  await page.click("#goalJobs [data-retry]");
+  await row("approval").filter({hasText:"待审批"}).waitFor();
+  assert.equal(requests[old].action,"state");
+  assert.equal(await page.innerText("#goalCounts"),"在途 3 · 阻塞 1");
+  assert.doesNotMatch(await page.innerText("#goalBar"),/状态缺失|未知/);
+});
+
+test("空对象和损坏验收行不能宣称达成，各入口一致，保留可核查的历史成果",async t=>{
+  const {page,open,agents,goals,row,poll}=await fixture(t);
+  const summary=agents.find(a=>a.sid==="a").goal,g=goals.a,first=g.accepted[0];
+  g.count=summary.count=summary.done=2;
+  const second={id:"old-task",title:"历史成果",evidence:"旧记录可继续查阅"};
+  for(const rows of [[{},{}],[first,{}],[first,{...second,evidence:"  "}],[first,{...second,id:first.id}]]){
+    g.accepted=rows;
+    await Promise.all([poll(),open("a")]);
+    await page.locator("#goalBar").filter({hasText:"团队进展"}).waitFor();
+    for(const sel of ["#goalBar","#current .twinBadge",'[data-goal="a"]']){
+      const value=await page.innerText(sel);
+      assert.doesNotMatch(value,/已达成|2\/2/);
+      assert.match(value,/不完整/);
+    }
+    if(rows[0]===first&&rows[1].id!==first.id)await row(first.id).waitFor();
+  }
+  g.accepted=[first,null];
+  await page.locator("#goalAccepted summary").waitFor();
+  assert.match(await page.innerText("#goalBar"),/验收数据缺失/);
+  assert.doesNotMatch(await page.innerText("#goalBar"),/已达成|2\/2/);
+  await page.click("#goalAccepted summary");
+  await row(first.id).click();
+  await page.locator("#resultMain").filter({hasText:"核对订单"}).waitFor();
+  await page.click("#backRules");
+  assert.match(await page.innerText("#goalAccepted"),/完整 1 条[\s\S]*逐笔核对/);
+  g.accepted=[first,second];
+  await page.locator("#goalBar").filter({hasText:"已达成 2/2"}).waitFor();
+  assert.match(await page.innerText("#goalAccepted"),/历史成果[\s\S]*旧记录可继续查阅/);
+  assert.doesNotMatch(await page.innerText("#goalBar"),/不完整/);
+});
+
+test("记录打开时依据失效不得沿用旧证据，恢复后重新核对原委托",async t=>{
+  const {page,open,goals,row}=await fixture(t);
+  const item=goals.a.accepted[0];
+  await open("a");
+  await row(item.id).click();
+  const dialog=page.locator("#dialog");
+  await dialog.filter({hasText:item.evidence}).waitFor();
+  goals.a.accepted=[{}];
+  await page.locator("#resultFailure").filter({hasText:"关联已变化"}).waitFor();
+  assert.doesNotMatch(await dialog.innerText(),/逐笔核对|核对订单|原始结果/);
+  goals.a.accepted=[item];
+  await page.locator("#resultMain").filter({hasText:"核对订单"}).waitFor();
+  assert.match(await dialog.innerText(),/逐笔核对/);
+});
+
+test("未选择的满额汇总不能单独证明达成，切换后没有残留或额外读取",async t=>{
+  const {page,open,agents,goals,requests}=await fixture(t);
+  const g=goals.a,summary=agents.find(a=>a.sid==="a").goal;
+  summary.done=summary.count=g.count=2;
+  g.accepted=[{},{}];
+  await open("b");
+  await page.locator('#goalJobs [data-result="b2"]').waitFor();
+  const label=page.locator('[data-goal="a"]');
+  assert.doesNotMatch(await label.textContent(),/已达成|2\/2/);
+  assert.match(await label.textContent(),/验收待核实/);
+  assert.equal(requests.some(r=>r.sid==="a"),false);
+  await open("a");
+  await page.locator("#goalBar").filter({hasText:"验收不完整"}).waitFor();
+  assert.match(await label.textContent(),/验收不完整/);
+  await open("b");
+  await page.locator('#goalJobs [data-result="b2"]').waitFor();
+  assert.doesNotMatch(await page.innerText("#goalBar"),/验收不完整|记录缺失/);
+  assert.doesNotMatch(await label.textContent(),/已达成|2\/2/);
 });
 
 test("窄屏展开团队时留出记录空间，跟随最新或保留阅读位置",async t=>{

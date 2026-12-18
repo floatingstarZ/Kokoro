@@ -4,12 +4,13 @@ const visibleDepth=3;
 let reveal=false;
 const sourceSid=a=>a.decision_sid||a.patrol_sid||a.owner_sid||a.parent_sid;
 const sourceIcon=a=>a.decision_sid?"decisionIcon":a.patrol_sid?"clock":a.owner_sid?"workerIcon":"forkIcon";
-function agentRow(a,count,expanded,nested,blocked){
+function agentRow(a,count,expanded,nested,blocked,partial){
   const label=esc(a.name);
   const origin=a.decision_sid?(a.decision_name?"主 Agent · "+a.decision_name:"主 Agent 已移除"):
     a.patrol_sid?(a.patrol_name?"巡检 · "+a.patrol_name:"KoKoRo 已移除"):
     a.owner_sid?(a.owner_name?"负责人 · "+a.owner_name:"负责人已移除"):
     a.parent_sid?(a.parent_name?"分叉自 "+a.parent_name:"来源已移除"):"";
+  const warning=goalBlockCount(blocked,partial);
   const toggle=(expanded?"收起":"展开")+"「"+label+"」的 "+count+" 个子会话";
   return `<div class="agent-row ${selected===a.sid?"active":""}">
     <button class="agent" data-sid="${a.sid}" title="${label}${origin?" · "+esc(origin):""}">${avatar(a.name)}
@@ -19,7 +20,7 @@ function agentRow(a,count,expanded,nested,blocked){
     ${count?`<button class="fold" data-fold="${a.sid}" aria-expanded="${expanded}" aria-label="${toggle}" title="${toggle}">${count}${icon("chevron")}</button>`:""}
     <button class="icon more" data-menu="${a.sid}" title="会话操作" aria-label="会话操作 ${label}">${icon("more")}</button>
     ${a.goal?`<button class="goalJump" data-goal="${esc(a.sid)}" aria-label="查看${label}的团队进展">
-      ${a.goal.paused?"已暂停":"进展"} ${esc(a.goal.done??"–")}/${esc(a.goal.count??"–")}${blocked?`<span>阻塞 ${blocked}</span>`:""}${icon("chevron")}</button>`:""}</div>`;
+      ${goalLabel(a,a.goal.paused?"已暂停 ":"进展 ")}${warning?`<span>阻塞 ${warning}</span>`:""}${icon("chevron")}</button>`:""}</div>`;
 }
 function agentList(){
   const q=$("search").value.trim().toLowerCase();
@@ -39,11 +40,14 @@ function agentList(){
   }
   // A pinned fork raises its whole path. Searching also keeps the path visible.
   for(const node of nodes.values()){
-    if(!node.a.closed_at&&goalIssue(node.a)){
+    if(!node.a.closed_at&&(goalIssue(node.a)||missingGoalState(node.a))){
       // Forks and other decision twins can share this tree, but not the team.
       let n=node;
       while(n.parent&&(n.a.owner_sid||n.a.patrol_sid))n=n.parent;
-      if(n.a.goal)n.blocked=(n.blocked||0)+1;
+      if(n.a.goal){
+        if(missingGoalState(node.a))n.partial=true;
+        else n.blocked=(n.blocked||0)+1;
+      }
     }
     if(!q||node.a.name.toLowerCase().includes(q)){
       for(let n=node;n&&!n.visible;n=n.parent)n.visible=true;
@@ -63,10 +67,10 @@ function agentList(){
     if(!node.parent)(node.a.closed_at?closed:open).push(node);
   }
   function group(list,depth=0){
-    return list.sort((a,b)=>b.pinned-a.pinned).map(({a,children,containsSelection,blocked})=>{
+    return list.sort((a,b)=>b.pinned-a.pinned).map(({a,children,containsSelection,blocked,partial})=>{
       const visible=children.filter(n=>n.visible);
       const expanded=!hidden.has(a.sid);
-      const row=agentRow(a,visible.length,expanded,depth>0 && depth<=visibleDepth,blocked);
+      const row=agentRow(a,visible.length,expanded,depth>0 && depth<=visibleDepth,blocked,partial);
       const branch=visible.length && expanded
         ? `<div class="branches${depth>=visibleDepth?" deep":""}" role="group" aria-label="${esc(a.name)} 的子会话">${group(visible,depth+1)}</div>`:"";
       return `<div class="node${a.decision_sid?" twin":a.patrol_sid?" patrol":a.owner_sid?" worker":""}${containsSelection?" ancestor":""}">${row}${branch}</div>`;
@@ -238,6 +242,34 @@ function create(owner){
 let expandedGoal="";
 const goalMembers=root=>teamMembers(data.agents.filter(a=>!a.closed_at),root);
 const goalIssue=a=>a.state==="unknown"||a.state==="waiting";
+const missingGoalState=a=>!a||!Object.hasOwn(states,a.state)||a.state==="incomplete";
+const goalBlockCount=(n,partial)=>partial?(n?n+"+":"未知"):n;
+// A running message can be waiting for approval. Its target must confirm it.
+function goalJobState(m,target){
+  if(m.state!=="running")return m.state;
+  if(missingGoalState(target))return "incomplete";
+  return target.state==="waiting"&&target.active_id===m.id?"waiting":m.state;
+}
+const goalField=v=>typeof v==="string"&&v.trim()&&(v.length<=500||v.length<=1000&&Array.from(v).length<=500);
+// The snapshot can be partial even when its aggregate looks plausible.
+// Keep intact historical rows without requiring a recent team message.
+function goalRows(g,summary){
+  if(!Array.isArray(g?.accepted)||!Number.isInteger(g.count)||g.count<1||g.count>100||
+      g.count!==summary?.count||g.accepted.length>g.count||g.accepted.length!==summary.done)return null;
+  const complete=g.accepted.filter(i=>["id","title","evidence"].every(k=>goalField(i?.[k])));
+  return complete.filter(i=>!complete.some(j=>j!==i&&(i.id===j.id||i.title===j.title)));
+}
+function goalLabel(a,prefix){
+  const {done,count}=a.goal;
+  if(!Number.isInteger(done)||!Number.isInteger(count)||count<1||count>100||done<0||done>count)
+    return "验收不完整";
+  // Only the selected log includes acceptance rows. An aggregate alone
+  // cannot establish completion, even if its two numbers agree.
+  if(a.sid===selected&&!inCLI){
+    if(goalRows(data.goal,a.goal)?.length!==done)return "验收不完整";
+  }else if(done===count)return "验收待核实";
+  return prefix+done+"/"+count;
+}
 function resetGoal(){
   expandedGoal="";
   $("goalBar").hidden=true;
@@ -262,17 +294,22 @@ function goalUnavailable(reason){
 }
 function renderGoal(g,closed){
   $("goalBar").hidden=false;
-  if(!Array.isArray(g?.accepted)||!Number.isInteger(g.count)||g.count<1||
-      g.accepted.length>g.count||g.accepted.some(i=>!i)||
-      g.accepted.length!==current().goal.done||g.count!==current().goal.count)
-    return goalUnavailable("Goal 验收数据缺失或已变化");
-  const n=g.accepted.length,done=n===g.count;
-  const control=done||closed?"":g.paused?button("goal-resume","继续",""):button("goal-pause","暂停","");
-  const label=done?"已达成":g.paused?"已暂停":"已验收";
-  const items=g.accepted.map(i=>`<li>
-    <span class="goalLine"><strong>${esc(i.title||"缺少成果名")}</strong>
-      ${i.id?`<button data-result="${esc(i.id)}" aria-label="查看${esc(i.title)}的原委托">原委托${icon("chevron")}</button>`:"缺少委托 ID"}</span>
-    <span class="goalEvidence">${esc(i.evidence||"缺少验收依据")}</span></li>`).join("");
+  const summary=current().goal,rows=goalRows(g,summary);
+  if(!rows)return goalUnavailable("Goal 验收数据缺失或已变化");
+  const n=rows.length,partial=n!==summary.done,done=!partial&&n===g.count;
+  const control=partial||done||closed?"":g.paused?button("goal-resume","继续",""):button("goal-pause","暂停","");
+  const label=partial?"验收不完整":(done?"已达成":g.paused?"已暂停":"已验收")+` ${n}/${g.count}`;
+  const reason=g.accepted.some(i=>goalField(i?.title)&&!goalField(i.evidence))?"缺少验收依据":"验收数据缺失、无效或重复";
+  const warning=partial?`<span role="alert">${reason}，仅列出完整记录。<button data-retry="state">重试</button></span>`:"";
+  const items=rows.map(i=>`<li>
+    <span class="goalLine"><strong>${esc(i.title)}</strong>
+      <button data-result="${esc(i.id)}" aria-label="查看${esc(i.title)}的原委托">原委托${icon("chevron")}</button></span>
+    <span class="goalEvidence">${esc(i.evidence)}</span></li>`).join("");
+  // If a whole row is absent, let the user inspect the surviving records
+  // separately from the warning about a potentially torn snapshot.
+  const missing=g.accepted.some(i=>!i||typeof i!=="object"||Array.isArray(i));
+  const list=items?`<ol>${items}</ol>`:partial?"":"暂无已验收成果";
+  const evidence=missing&&n?`<details><summary>查看其余 ${n} 条完整记录</summary>${list}</details>`:list;
   const w=g.patrol&&data.agents.find(a=>a.sid===g.patrol.sid&&a.patrol_sid===selected);
   const busy=w&&(w.queued||w.active_id||["unknown","sending"].includes(w.state));
   const next=!w?"已移除":w.closed_at?"已关闭":!w.patrol_due?"已停止":busy?(w.state==="unknown"?"待核对":w.queued?"巡检排队中":"巡检中"):
@@ -280,14 +317,15 @@ function renderGoal(g,closed){
   const watch=g.patrol?`<div class="watch">
     ${w?`<button data-sid="${w.sid}" title="查看巡检记录">${icon("clock")}${esc(w.name)}</button>`:"目标巡检"}
     <span title="${stamp(w?.patrol_due)}">${next}</span>
-    ${w?.patrol_due&&!busy?button("goal-check","立即巡检",""):""}</div>`:"";
-  replace("goalBar",`<div><b>${icon("decisionIcon")}Goal · ${label} ${n}/${g.count}</b>
-    <progress value="${n}" max="${g.count}"></progress>
+    ${w?.patrol_due&&!busy&&!partial?button("goal-check","立即巡检",""):""}</div>`:"";
+  replace("goalBar",`<div><b>${icon("decisionIcon")}Goal · ${label}</b>
+    ${partial?"":`<progress value="${n}" max="${g.count}"></progress>`}
     <button id="goalCounts" hidden title="跳到分工和阻塞" aria-controls="goalJobs"></button>${control}</div>${watch}
     <details><summary>团队进展 · ${esc(g.objective)}</summary>
     ${g.focus?"<p>重点 · "+esc(g.focus)+"</p>":""}
     <section id="goalProgress">
-      <section id="goalAccepted"><h3>验收依据 · ${n}/${g.count}</h3>${items?"<ol>"+items+"</ol>":"暂无已验收成果"}</section>
+      <section id="goalAccepted"><h3>验收依据 · ${partial?`完整 ${n} 条`:`${n}/${g.count}`}</h3>
+        ${warning}${evidence}</section>
       <section id="goalJobs" aria-live="polite"></section>
     </section>
     ${w?`<small>每 ${g.patrol.minutes} 分钟巡检 · ${g.patrol.search?"按需联网调研":"不联网调研"} · 由 KoKoRo 决策</small>`:""}
@@ -330,18 +368,19 @@ async function loadGoalTeam(){
     if(jobs.some(m=>!m.id||!bySid.has(m.sender_sid)||!bySid.has(m.target_sid)))
       throw Error("在途记录缺少有效的团队关联");
     panel.jobs=jobs;
-    const blocked=[],active=[];
+    const missing=members.filter(missingGoalState);
+    const blocked=[],active=[],uncertain=[];
     const log=(a,id)=>`<button data-member="${esc(a.sid)}" data-message="${esc(id)}" aria-label="查看${esc(a.name)}的会话记录">会话记录</button>`;
     for(const m of jobs){
       const a=bySid.get(m.target_sid),from=bySid.get(m.sender_sid);
-      const approval=a.state==="waiting"&&a.active_id===m.id;
+      const state=goalJobState(m,a);
       const kind=m.reply_to?from.patrol_sid===a.sid&&data.goal.patrol?.sid===from.sid?"巡检报告":"回信":"";
-      const state=approval?"待审批":states[m.state];
-      const issue=approval||m.state==="unknown";
+      const issue=state==="waiting"||state==="unknown";
       const route=from.name+" → "+a.name;
       const who=from.sid===root.sid?a.name:a.sid===root.sid&&kind?from.name:route;
-      (issue?blocked:active).push(`<li><button data-result="${esc(m.id)}" data-state="${m.state}" title="${esc(route+" · "+m.preview)}">
-        <span>${esc(who)}</span><strong>${kind}${state}</strong><span>${esc(m.preview||"查看记录")}</span>${icon("chevron")}
+      const rows=issue?blocked:state==="incomplete"?uncertain:active;
+      rows.push(`<li><button data-result="${esc(m.id)}" data-state="${state}" title="${esc(route+" · "+m.preview)}">
+        <span>${esc(who)}</span><strong>${kind}${states[state]}</strong><span>${esc(m.preview||"查看记录")}</span>${icon("chevron")}
         </button>${issue?log(a,m.id):""}</li>`);
     }
     // A native or user turn can also hold up a member. Never attach that
@@ -351,10 +390,14 @@ async function loadGoalTeam(){
           (a.state==="unknown"?m.state==="unknown":m.id===a.active_id)))continue;
       blocked.push(`<li>${esc(a.name)} · ${states[a.state]} · 未关联组内委托${log(a,a.active_id)}</li>`);
     }
-    const group=(name,rows,empty)=>`<h3>${name} · ${rows.length}</h3>${rows.length?"<ul>"+rows.join("")+"</ul>":empty}`;
-    replace("goalJobs",`<section class="goalBlocked">${group("阻塞",blocked,"未见待审批或待核对的记录")}</section>`+
-      group("在途分工",active,"暂无组内在途委托或回信"));
-    $("goalCounts").textContent=`在途 ${active.length} · 阻塞 ${blocked.length}`;
+    const count=goalBlockCount(blocked.length,missing.length);
+    const list=(rows,empty)=>rows.length?"<ul>"+rows.join("")+"</ul>":missing.length?"":empty;
+    const warning=missing.length?`<section><span role="alert">「${esc(missing.map(a=>a.name).join("」「"))}」状态缺失，部分分工与阻塞未知。
+      <button data-retry="state">重试</button></span>${list(uncertain,"")}</section>`:"";
+    replace("goalJobs",`<section class="goalBlocked"><h3>阻塞 · ${count}</h3>
+      ${list(blocked,"未见待审批或待核对的记录")}</section>${warning}
+      <h3>在途分工 · ${active.length}</h3>${list(active,"暂无组内在途委托或回信")}`);
+    $("goalCounts").textContent=`${missing.length?"已知":""}在途 ${active.length} · 阻塞 ${count}`;
     $("goalCounts").hidden=false;
   }catch(e){
     if(valid())replace("goalJobs",`<span role="alert">团队分工加载失败 · ${esc(e.message)}</span><button data-retry>重试</button>`);
@@ -367,7 +410,7 @@ function checkGoalRecord(m,goal,source){
   const changed=()=>{throw Error("记录缺失或与本 Goal 的关联已变化")};
   if(selected!==sid||!Array.isArray(data.goal?.accepted)||!m.target_sid)return changed();
   if(item){
-    if(!data.goal.accepted.some(i=>i.id===item.id&&i.title===item.title&&i.evidence===item.evidence))return changed();
+    if(!goalRows(data.goal,current()?.goal)?.some(i=>i.id===item.id&&i.title===item.title&&i.evidence===item.evidence))return changed();
     if(m.id===item.id){
       const worker=data.agents.find(a=>a.sid===m.target_sid);
       if(m.sender_sid!==sid||m.reply_to||m.state!=="completed"||!m.return_result||m.rework||
@@ -393,7 +436,7 @@ $("goalBar").onclick=async e=>{
   if(!b||inCLI||!current()?.goal||narrow.matches&&document.body.classList.contains("collapsed"))return;
   if(b.id==="goalCounts")return $("goalJobs").scrollIntoView({block:"start"});
   if(b.hasAttribute("data-retry")){
-    if(!$("goalJobs"))return refresh();
+    if(!$("goalJobs")||b.dataset.retry==="state")return refresh();
     $("goalJobs").request=null;
     return loadGoalTeam();
   }
@@ -411,7 +454,7 @@ $("goalBar").onclick=async e=>{
   }
   if(b.dataset.result){
     const id=b.dataset.result;
-    const item=b.closest("#goalAccepted")&&data.goal.accepted.find(i=>i.id===id);
+    const item=b.closest("#goalAccepted")&&goalRows(data.goal,current().goal)?.find(i=>i.id===id);
     const job=$("goalJobs").jobs?.find(m=>m.id===id);
     const context={sid:selected,id,item,job};
     show("团队记录",'<span id="openingMessage">读取中…</span>',"");

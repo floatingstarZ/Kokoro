@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const esc = x => String(x ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const time = ts => new Date(ts * 1000).toLocaleTimeString('zh-CN',{hour12:false});
-const states = {closed:"已关闭",idle:"空闲",running:"运行中",waiting:"待审批",queued:"排队中",unknown:"待核对",completed:"已完成",cancelled:"已取消",failed:"失败",interrupted:"已中断",unconfirmed:"未确认",sending:"发送中"};
+const states = {closed:"已关闭",idle:"空闲",running:"运行中",waiting:"待审批",queued:"排队中",unknown:"待核对",incomplete:"状态未知",completed:"已完成",cancelled:"已取消",failed:"失败",interrupted:"已中断",unconfirmed:"未确认",sending:"发送中"};
 const drafts = new Map(), readings = new Map(), narrow = matchMedia("(max-width:740px)");
 let data, selected="", seq=0, modalAction, error="", pending=new Map(), timer;
 const cli = new NativeView(()=>view(false));
@@ -79,7 +79,7 @@ function statusLabel(a,header){
   return stateText(a)+(extras.length?" · "+extras.join(" · "):"");
 }
 function status(a,header=false){
-  const badge=a.decision_sid?`<span class="twinBadge">KoKoRo${header&&a.goal?" · "+a.goal.done+"/"+a.goal.count:""}</span>`:
+  const badge=a.decision_sid?`<span class="twinBadge">${header&&a.goal?goalLabel(a,"KoKoRo · "):"KoKoRo"}</span>`:
     a.patrol_sid?'<span class="patrolBadge">'+icon("clock")+'巡检</span>':
     a.owner_sid&&!header?'<span class="workerBadge">Worker</span>':"";
   // Ticks edit text in place. A new start must invalidate replace() even at the same displayed age.

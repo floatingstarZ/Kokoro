@@ -706,11 +706,12 @@ button.nativeChange:hover,button.nativeChange:focus-visible{background:#1c2c45}
 
 /* Goal progress stays in the record view, including the sidebar shortcut. */
 .agent-row:has(>.goalJump){flex-wrap:wrap}
-.agent-row>.goalJump{margin:-3px 4px 5px 42px;gap:4px;color:var(--twin);background:#ff9eba12;font-size:11px;padding:3px 7px}
+.agent-row>.goalJump{flex:1 1 100%;flex-wrap:wrap;min-width:0;justify-content:flex-start;margin:0 4px 5px 42px;gap:4px;color:var(--twin);background:#ff9eba12;font-size:11px;padding:3px 7px}
+.agent-row>.goalJump svg{margin-left:auto}
 .agent-row>.goalJump:hover{background:#ff9eba25}
 .agent-row>.goalJump span{color:var(--patrol)}
 .agent-row>.goalJump svg,#goalProgress button svg{width:13px;height:13px}
-#goalBar:has(>details[open]){max-height:min(58dvh,520px);overscroll-behavior:contain}
+#goalBar:has(>details[open]){max-height:min(58dvh,520px);flex-shrink:1;overscroll-behavior:contain}
 #goalBar #goalCounts{margin-left:0;white-space:nowrap;padding:3px 6px}
 #goalBar #goalCounts:hover{background:#ffffff16}
 #goalBar details>p{font-size:12px;margin:3px 0 0}
@@ -719,6 +720,7 @@ button.nativeChange:hover,button.nativeChange:focus-visible{background:#1c2c45}
 #goalProgress>section{background:#17161d96;border-radius:10px;padding:10px 13px;min-width:0;font-size:12px;color:#c9bfcb}
 #goalProgress h3{font-size:13px;color:var(--twin);margin:0 0 5px;font-weight:600}
 #goalProgress .goalBlocked{margin-bottom:9px}
+#goalProgress [role=alert]{color:var(--patrol)}
 #goalProgress .goalBlocked:has(ul) h3,#goalProgress .goalBlocked strong{color:var(--patrol)}
 #goalProgress ol,#goalProgress ul{padding:0;margin:0;list-style:none}
 #goalProgress li+li{border-top:1px solid #ffffff10;margin-top:5px;padding-top:5px}
