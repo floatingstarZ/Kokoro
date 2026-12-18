@@ -1,6 +1,6 @@
 // Run via history_page_checks.py. Only the native terminal and injected failures are simulated.
 const {chromium}=require("playwright"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
-const [,,url,size]=process.argv,shots=process.env.HISTORY_SHOTS;
+const [,,url,size,scenario]=process.argv,shots=process.env.HISTORY_SHOTS;
 const viewport=size==="narrow"?{width:360,height:740}:{width:1366,height:850};
 const [main,other,fork,closed]=[..."abcd"].map(c=>c.repeat(32));
 const key=i=>"msg:"+i.toString(16).padStart(32,"0");
@@ -56,7 +56,7 @@ const range=(first,last)=>Array.from({length:last-first+1},(_,i)=>key(i+first));
     assert.equal(res.status(),200);
   };
   let fail=false,hold,documents=0;
-  async function delayPage(){
+  async function delayPage(trigger=()=>older.click()){
     const started=Promise.withResolvers(),release=Promise.withResolvers(),done=Promise.withResolvers();
     hold=async r=>{
       const response=await r.fetch();
@@ -65,7 +65,7 @@ const range=(first,last)=>Array.from({length:last-first+1},(_,i)=>key(i+first));
       await r.fulfill({response});
       done.resolve();
     };
-    await older.click();
+    await trigger();
     await started.promise;
     return async()=>{release.resolve();await done.promise;await paint()};
   }
@@ -95,12 +95,100 @@ const range=(first,last)=>Array.from({length:last-first+1},(_,i)=>key(i+first));
   }));
   await p.addInitScript(k=>sessionStorage.setItem("space-key",k),process.env.TAB_KEY);
   const history=()=>requests.filter(q=>q.action==="history");
+  async function firstWindow(){
+    let last=365;
+    const tail=async n=>{
+      last+=n;
+      await p.locator('article:last-child[data-record="'+key(last)+'"]').waitFor();
+      await p.waitForSelector("#logGap",{state:"hidden"});
+    };
+    await top();
+    await p.fill("#prompt","保留长卷草稿");
+    const head=await measure("before first arrival"),node=await p.locator("article").first().elementHandle();
+    assert.equal(head.visible[0][0],key(266));
+    await shot("first-before");
+    await arrive("queue");
+    await tail(1);
+    assert.match(await p.innerText("article:last-child .meta"),/排队中/);
+    await stable(head,"one queued without paging");
+    assert(await node.evaluate(n=>n.isConnected));
+    await shot("first-after");
+
+    await pick(other);
+    await p.waitForSelector("#console");
+    await p.click("#toLog");
+    await count(3);
+    await p.fill("#prompt","另一份草稿");
+    await arrive(3);
+    await pick(main);
+    await tail(3);
+    await stable(head,"three while away");
+    assert.match(await p.innerText('article[data-record="'+key(366)+'"] .meta'),/已完成/);
+    assert.equal(await p.inputValue("#prompt"),"保留长卷草稿");
+    assert.equal(history().length,0);
+
+    // The new window still overlaps but its leading edge passes the middle reader.
+    await p.locator('article[data-record="'+key(315)+'"]').evaluate(el=>el.scrollIntoView({block:"center"}));
+    const middle=await measure("middle");
+    for(const n of [61,99,100,137]){
+      const sent=history().length;
+      await arrive(n);
+      await tail(n);
+      await stable(middle,"middle +"+n);
+      assert.deepEqual(await keys(),range(266,last));
+      assert.equal(history().length-sent,n<100?0:1);
+    }
+    await top();
+    const before=await measure("first manual page");
+    await older.click();
+    await count(last-165);
+    await stable(before,"manual page after arrivals");
+    assert.deepEqual(await keys(),range(166,last));
+    await p.click("#latest");
+    const sent=history().length;
+    for(const n of [1,137]){
+      await arrive(n);
+      await tail(n);
+      assert((await measure("follow +"+n)).gap<=1);
+      assert.deepEqual(await keys(),range(last-99,last));
+    }
+    assert.equal(history().length,sent);
+
+    // A late gap page must not reattach old rows after returning to the live tail.
+    for(const newState of [false,true]){
+      await top();
+      const pending=history().length;
+      const release=await delayPage(()=>arrive(235));
+      last+=235;
+      if(newState){
+        await scroll.hover();
+        await p.mouse.wheel(0,1000000);
+        await p.waitForSelector("#latest",{state:"hidden"});
+        await arrive(137);
+        await tail(137);
+      }else await p.click("#latest");
+      await release();
+      await p.waitForSelector("#logGap",{state:"hidden"});
+      assert.equal(history().length,pending+1);
+      assert.deepEqual(await keys(),range(last-99,last));
+      assert((await measure("late gap after latest, new state "+newState)).gap<=1);
+    }
+    await pick(other);
+    await count(3);
+    assert.equal(await p.inputValue("#prompt"),"另一份草稿");
+    assert.equal(documents,1);
+    assert.deepEqual(errors,[]);
+  }
   try{
     await jump(main);
     await count(100);
     assert.deepEqual(await keys(),range(266,365));
     const initial=await measure("initial");
     assert(initial.gap<=1);
+    if(scenario==="first"){
+      await firstWindow();
+      return;
+    }
     await top();
     const first=await measure("top");
     assert.equal(first.height,initial.height);
@@ -263,10 +351,10 @@ const range=(first,last)=>Array.from({length:last-first+1},(_,i)=>key(i+first));
     assert.deepEqual(errors,[]);
     console.log(size,documents,"document,",history().length,"history requests, OK");
   }catch(e){
-    await shot("failure");
+    await shot(scenario==="first"?"first-failure":"failure");
     throw e;
   }finally{
-    if(shots)fs.writeFileSync(path.join(shots,size+".json"),JSON.stringify({viewport,documents,network,positions,errors},null,2));
+    if(shots)fs.writeFileSync(path.join(shots,size+(scenario==="first"?"-first":"")+".json"),JSON.stringify({viewport,documents,network,positions,errors},null,2));
     await browser.close();
   }
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -224,14 +224,18 @@ const a="结算-对账",b="结算-退款",c="结算-导出",draft="核对蓝桥�
     await p.click("#toLog");
     await p.locator(".located").waitFor({state:"detached"});
     await wheel(-100000);
+    const head=await position(p,"03");
+    assert(head.visible);
     await pick(b);
     await ready(b);
     for(let i=103;i<=107;i++)await incoming("新增 "+i);
     await pick(a);
     await ready(a);
-    assert.match(await p.innerText("#messages article:first-child .bubble"),/第 08 组/);
+    assert.match(await p.innerText("#messages article:first-child .bubble"),/第 03 组/);
+    const resumed=await position(p,"03");
+    assert(resumed.visible&&Math.abs(resumed.y-head.y)<=1,JSON.stringify({head,resumed}));
     assert.equal(await p.locator("#scroll").evaluate(s=>s.scrollTop),0);
-    await shot("expired");
+    await shot("retained");
     await wheel(100000);
     await bottom(p);
     await pick(b);
@@ -253,6 +257,6 @@ const a="结算-对账",b="结算-退款",c="结算-导出",draft="核对蓝桥�
     await ready("结算-旧版");
     assert(!await p.isVisible("#prompt"));
     assert.deepEqual(errors,[]);
-    console.log(size,"explicit reply, expiry, follow, send, archive OK");
+    console.log(size,"explicit reply, retention, follow, send, archive OK");
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

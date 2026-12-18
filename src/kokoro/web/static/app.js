@@ -281,6 +281,7 @@ async function loadEarlier(){
   }
   // Capture after the await: the reader may have kept scrolling during the request.
   const area=$("scroll"),offsets=atBottom(area)?null:visibleRecords(area);
+  if(!offsets&&t.gaps.size)return followLatest();
   if(index>0){
     t.gaps.delete(before);
     if(overlap<0)t.gaps.add(messages[0].record);
@@ -294,12 +295,27 @@ async function loadEarlier(){
   if(t.gaps.size)loadEarlier();
 }
 $("older").onclick=$("logGap").onclick=loadEarlier;
-$("latest").onclick=()=>{
+function resetWindow(t,rows){
+  t.request=null;
+  t.expanded=false;
+  t.error="";
+  t.gaps.clear();
+  t.rows=rows;
+  t.more=rows.length===100?true:null;
+}
+function followLatest(){
   replyScroll="";
+  // A gap is only needed to connect the reader's old position to the tail.
+  // Retire the pending request even if no further state change arrives.
+  if(transcript.gaps.size){
+    resetWindow(transcript,transcript.rows.slice(-100));
+    return paintLog(null);
+  }
   const area=$("scroll");
   area.scrollTop=area.scrollHeight;
   rememberReading();
-};
+}
+$("latest").onclick=followLatest;
 function renderLog(a){
   const area=$("scroll"),saved=replyScroll==="locate"?null:readings.get(selected);
   const reading=replyScroll!=="locate"&&(replyScroll||!atBottom(area));
@@ -307,12 +323,12 @@ function renderLog(a){
   const t=transcript??=saved?.history??{rows:[],gaps:new Set()};
   const recent=recordWindow(data.messages,selected);
   t.focus=data.messages.find(m=>m.focus);
-  // Keep the ordinary rolling window bounded. Once a page is requested,
-  // only replace the overlapping tail. Never join disjoint windows silently.
+  // Overlap alone doesn't protect the first visible row, including a saved
+  // bookmark. Only slide an unexpanded window if that row will survive.
+  const anchor=offsets?.keys().next().value;
   const start=t.rows.findLastIndex(m=>m.record===recent[0]?.record);
-  if(!recent.length||!t.rows.length||(!t.expanded&&(!offsets||start>=0))){
-    t.rows=recent;
-    t.more=recent.length===100?true:null;
+  if(!recent.length||!t.rows.length||!offsets||(!t.expanded&&recent.some(m=>m.record===anchor))){
+    resetWindow(t,recent);
   }else if(start>=0){
     t.rows.splice(start,Infinity,...recent);
   }else{
@@ -341,6 +357,7 @@ function trackReading(){
       if(!atBottom(area)||area.scrollTop<=saved.top)restoreReading(area,saved.offsets,true);
     }else if(area.scrollTop>=saved.top)area.scrollTop=area.scrollHeight;
   }
+  if(transcript?.gaps.size&&atBottom(area))return followLatest();
   rememberReading();
 }
 $("scroll").addEventListener("scroll",trackReading);

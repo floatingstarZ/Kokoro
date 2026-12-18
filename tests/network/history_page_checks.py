@@ -104,7 +104,7 @@ class History(unittest.TestCase):
         with self.assertRaises(SessionMissing):
             history_page(self.space, "missing", "msg:x")
 
-    def browser(self, size):
+    def browser(self, size, case="pages"):
         http = WebServer(("127.0.0.1", 0), Handler)
         self.addCleanup(http.server_close)
         self.addCleanup(http.terminal.shutdown)
@@ -115,6 +115,10 @@ class History(unittest.TestCase):
 
         def send(data, **kwargs):
             self.assertEqual((data["action"], data["sid"]), ("send", MAIN))
+            if data["text"] == "queue":
+                with s.db:
+                    s.enqueue(f"{366:032x}", "长卷", "user", "排队核对清单", None, 0)
+                return {}
             if data["text"] == "live":
                 mid = f"{365:032x}"
                 with s.db:
@@ -122,20 +126,27 @@ class History(unittest.TestCase):
                     s.live["turn-" + mid] = dict(output="正在核对第 365 组", activity="读取清单")
                 return {}
             n = int(data["text"])
-            self.assertIn(n, (1, 100, 112, 235))
+            self.assertIn(n, (1, 3, 61, 99, 100, 112, 137, 235))
             old = s.one("SELECT count(*) FROM messages WHERE name='长卷'")[0]
             with s.db:
                 if s.live:
                     s.live.clear()
                     s.db.execute("UPDATE messages SET state='completed',output='第 365 组完成' WHERE state='running'")
+                s.db.execute("UPDATE messages SET state='completed',output='已核对' WHERE state='queued'")
                 insert(s, MAIN, old + 1, old + n)
             return {}
 
         s.action = send
         threading.Thread(target=http.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(http.shutdown)
-        subprocess.run(["node", Path(__file__).with_suffix(".cjs"), f"http://127.0.0.1:{http.server_port}", size],
+        subprocess.run(["node", Path(__file__).with_suffix(".cjs"), f"http://127.0.0.1:{http.server_port}", size, case],
                        env=dict(os.environ, TAB_KEY=http.access), check=True, timeout=100)
+
+    def test_first_window_desktop(self):
+        self.browser("desktop", "first")
+
+    def test_first_window_narrow(self):
+        self.browser("narrow", "first")
 
     def test_desktop(self):
         self.browser("desktop")

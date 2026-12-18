@@ -40,9 +40,10 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),path
     await c.click("#toLog");
     await complete(c,100);
     const log=()=>popup(()=>c.locator("button.agent").filter({hasText:"dev"}).click({modifiers:["ControlOrMeta"]}));
-    const expired=await log();
-    await expired.locator("#scroll").evaluate(s=>s.scrollTop=1100);
-    assert.deepEqual((await measure(expired)).visible.map(x=>x[0]),["long-head"]);
+    const tall=await log();
+    await tall.locator("#scroll").evaluate(s=>s.scrollTop=1100);
+    const firstPart=(await measure(tall)).visible;
+    assert.deepEqual(firstPart.map(x=>x[0]),["long-head"]);
     const ordinary=await log();
     await ordinary.setViewportSize({width:320,height:630});
     await ordinary.locator("#scroll").evaluate(s=>s.scrollTop=s.scrollHeight-s.clientHeight-930);
@@ -71,12 +72,12 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),path
         await Promise.all(readers.map(p=>p.waitForSelector('article:last-child .bubble:text-is("ordinary-101")')));
         await record("incoming");
       }
-      await Promise.all([...readers,c,expired].map(p=>complete(p,n)));
+      await Promise.all([...readers,c,tall].map(p=>complete(p,n)));
       await record(String(n));
       assert((await measure(c)).gap<=1);
       if(n===101){
-        console.log("oldest removed",JSON.stringify(await measure(expired)));
-        await shot(expired,"history-expired");
+        console.log("oldest retained",JSON.stringify(await measure(tall)));
+        await shot(tall,"history-tall");
       }
     }
     await a.reload();
@@ -88,7 +89,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),path
     await b.locator("#scroll").evaluate(s=>s.scrollTop=s.scrollHeight);
     await b.fill("#prompt","ordinary-104");
     await b.click("#send");
-    await Promise.all([b,expired].map(p=>complete(p,104)));
+    await Promise.all([b,tall].map(p=>complete(p,104)));
     const followed=await measure(b);
     console.log("bottom follow",JSON.stringify(followed));
     assert(followed.gap<=1&&followed.visible.some(([q,part])=>q==="ordinary-104"&&part==="response"));
@@ -101,7 +102,9 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict"),path
         now.visible.forEach((x,j)=>assert(Math.abs(x[2]-first.visible[j][2])<=1));
       }
     }
-    assert.equal((await measure(expired)).visible[0][0],"ordinary-5");
+    const lastPart=(await measure(tall)).visible;
+    assert.deepEqual(lastPart.map(x=>x.slice(0,2)),firstPart.map(x=>x.slice(0,2)));
+    assert(Math.abs(lastPart[0][2]-firstPart[0][2])<=1);
     assert.deepEqual(errors,[]);
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
