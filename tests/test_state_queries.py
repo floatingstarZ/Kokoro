@@ -170,12 +170,15 @@ class StateQueries(unittest.TestCase):
         with s.db:
             s.db.executemany("""INSERT INTO messages(id,name,sender,ts,state,body) VALUES(?,'甲','乙',5,?,'消息')""",
                              ((str(i), "queued" if i == 0 else "completed") for i in range(43)))
-            s.db.execute("UPDATE messages SET reply_to='0' WHERE id='42'")
+            s.db.execute("UPDATE messages SET sender_sid=?,target_sid='old',reply_to='0' WHERE id='42'", (self.sid,))
             s.db.execute("INSERT INTO messages(id,name,sender,state) VALUES('u','甲','user','queued')")
             s.db.execute("INSERT INTO messages(id,name,sender,timer_id,state) VALUES('t','甲','乙','test','queued')")
         flow = state(panel="network")["flow"]
         self.assertEqual([m["id"] for m in flow], [str(i) for i in range(42, 2, -1)] + ["0"])
         self.assertTrue(flow[-1]["answered"])
+        # Never infer an old endpoint from the current holder of its name.
+        self.assertEqual((flow[0]["sender_sid"], flow[0]["target_sid"]), (self.sid, "old"))
+        self.assertIsNone(flow[-1]["sender_sid"])
         self.assertEqual(len(state(name="甲", flow=True)["flow"]), 20)
         self.assertEqual(state(name="甲")["messages"][-1]["id"], "t")
         self.assertEqual(state(sid="missing", status=404)["code"], "session_missing")

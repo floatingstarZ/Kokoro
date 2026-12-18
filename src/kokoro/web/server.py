@@ -272,7 +272,8 @@ class Handler(BaseHTTPRequestHandler):
                               SELECT rowid FROM messages WHERE sender!='user' AND timer_id IS NULL
                               ORDER BY rowid DESC LIMIT 40
                             )
-                            SELECT id,name,sender,ts,state,reply_to,return_result,substr(body,1,90) AS preview,
+                            SELECT id,name,sender,sender_sid,target_sid,ts,state,reply_to,return_result,
+                              substr(body,1,90) AS preview,
                               EXISTS(SELECT 1 FROM messages r WHERE r.reply_to=m.id) AS answered
                             FROM messages m WHERE m.rowid IN (
                               SELECT rowid FROM recent UNION

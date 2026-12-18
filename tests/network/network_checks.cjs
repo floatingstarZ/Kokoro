@@ -10,7 +10,7 @@ async function fixture(t,prepare){
   const page=await browser.newPage();
   page.setDefaultTimeout(4500);
   const errors=[],requests=[];
-  const task={id:"a",sender:"开发",name:"复核",preview:"<b>核对</b>",state:"running",return_result:1,ts:1};
+  const task={id:"a",sender_sid:"1",target_sid:"2",sender:"开发",name:"复核",preview:"<b>核对</b>",state:"running",return_result:1,ts:1};
   const data={cwd:"/test",agents:[
     {sid:"1",name:"开发",state:"idle"},
     {sid:"2",name:"复核",state:"running",owner_sid:"1",owner_name:"开发"},
@@ -46,7 +46,7 @@ test("星图只读，区分归属、分叉、待回信和提前回信",async t=>
   assert.equal(await count(".packet"),1);
   await page.locator("#dueMail").click();
   await page.getByText("开发 等待 复核 回信 · 运行中").waitFor();
-  data.flow.unshift({id:"b",sender:"复核",name:"开发",preview:"已核对",state:"queued",reply_to:"a",ts:2});
+  data.flow.unshift({id:"b",sender_sid:"2",target_sid:"1",sender:"复核",name:"开发",preview:"已核对",state:"queued",reply_to:"a",ts:2});
   await page.getByText("回信排队中").waitFor();
   assert.equal(await count(".letterRow"),1);
   data.flow[0].state="cancelled";
@@ -100,9 +100,9 @@ test("聚焦团队只沿归属向下，消息两端均在组内，查看成员�
       {sid:"6",name:"上级",state:"idle"}
     );
     data.flow.push(
-      {...task,id:"internal",sender:"复核",name:"校验",state:"completed"},
-      {...task,id:"out",name:"分支"},
-      {...task,id:"in",sender:"上级",name:"开发"}
+      {...task,id:"internal",sender_sid:"2",target_sid:"5",sender:"复核",name:"校验",state:"completed"},
+      {...task,id:"out",target_sid:"3",name:"分支"},
+      {...task,id:"in",sender_sid:"6",target_sid:"1",sender:"上级",name:"开发"}
     );
   });
   await page.locator('[data-star="1"] .core').click();
@@ -149,7 +149,7 @@ test("聚焦团队实时纳入新 Worker，解除归属移出整支，根关闭�
   await page.getByRole("button",{name:"聚焦团队"}).click();
   assert.deepEqual(await stars(page),["1","2"]);
   data.agents.push({sid:"5",name:"校验",state:"idle",owner_sid:"2",owner_name:"复核"});
-  data.flow.unshift({...task,id:"new",sender:"复核",name:"校验"});
+  data.flow.unshift({...task,id:"new",sender_sid:"2",target_sid:"5",sender:"复核",name:"校验"});
   await page.locator('.letterRow[data-result="new"]').waitFor();
   assert.deepEqual(await letters(page),["a","new"]);
   await page.locator('[data-star="5"] .core').click();
