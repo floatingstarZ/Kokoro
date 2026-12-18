@@ -4,7 +4,7 @@ const assert=require("node:assert/strict");
 const path=require("node:path");
 const {chromium}=require("playwright");
 
-async function atlas(t,agents,flow=[],width=1280,height=800){
+async function atlas(t,agents,flow=[],width=1280,height=800,lookup){
   const browser=await chromium.launch();
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width,height},hasTouch:true,reducedMotion:"reduce"});
@@ -15,7 +15,9 @@ async function atlas(t,agents,flow=[],width=1280,height=800){
   await page.route("**/*",route=>{
     const file=new URL(route.request().url()).pathname.slice(1)||"index.html";
     if(file==="api"){
-      requests.push(route.request().postDataJSON());
+      const body=route.request().postDataJSON();
+      requests.push(body);
+      if(lookup&&body.action!=="state")return route.fulfill({json:lookup(body)});
       if(data.offline)return route.abort();
       return route.fulfill({json:data});
     }
@@ -25,7 +27,8 @@ async function atlas(t,agents,flow=[],width=1280,height=800){
   });
   t.after(()=>{
     assert.deepEqual(errors,[]);
-    assert(requests.every(b=>b.action==="state"&&b.panel==="network"&&b.flow&&!b.sid&&!b.subagents));
+    assert(requests.every(b=>b.action==="state"?b.panel==="network"&&b.flow&&!b.sid&&!b.subagents:
+      lookup&&["status","team"].includes(b.action)));
   });
   // Freeze the application's timer to distinguish local navigation from a poll.
   await page.clock.install({time:new Date("2025-03-01T10:00:00Z")});
@@ -141,6 +144,25 @@ test("同前后缀的团队和成员编号同时可辨，59 个直属 Worker 都
   assert.equal(requests.length,1);
 });
 
+test("不同批次的长名不能缩成同一组简称，弧线留在画布内",async t=>{
+  const roles=["协调员","中继","档案校验","输入边界","输出边界","极长名称极长名称北斗七","南侧-Archive","南侧-Archive2"];
+  const agents=Array.from({length:56},(_,i)=>{
+    const group="甲乙丙丁"[Math.floor(i/14)],role=roles[i%14];
+    const name=role?"远航数据一致性与可用性验证专组"+group+"组"+role:"队员"+(i%14)+group;
+    return {sid:"p"+i,name,state:"idle",parent_sid:i?"p0":null};
+  });
+  const {page}=await atlas(t,agents,[],320,568);
+  for(const [w,h] of [[320,568],[360,740],[1440,900]]){
+    await page.setViewportSize({width:w,height:h});
+    await page.waitForFunction(()=>Math.abs($("atlas").viewBox.baseVal.width-$("atlas").clientWidth)<1);
+    assert.equal(new Set(await page.locator(".starName").allTextContents()).size,56);
+    assert(await page.locator("#orbits path[data-to]").evaluateAll(paths=>paths.length===55&&paths.every(p=>{
+      const r=p.getBoundingClientRect(),b=p.ownerSVGElement.getBoundingClientRect();
+      return r.left>=b.left&&r.right<=b.right&&r.top>=b.top&&r.bottom<=b.bottom;
+    })));
+  }
+});
+
 function crew(){
   return [
     {sid:"lead",name:"规划",state:"idle"},
@@ -153,14 +175,17 @@ function crew(){
     {sid:"closed",name:"归档",state:"closed",closed_at:1}
   ];
 }
-const mail=(sender,name,id,extra={})=>({id,sender,name,state:"completed",ts:1,preview:"模拟",...extra});
+const mail=(sender_sid,target_sid,id,extra={})=>{
+  const name=sid=>crew().find(a=>a.sid===sid)?.name||sid;
+  return {id,sender_sid,target_sid,sender:name(sender_sid),name:name(target_sid),state:"completed",ts:1,preview:"模拟",...extra};
+};
 
 test("每种关系都有方向，复合边、反向消息与待回信可分别定位",async t=>{
   const {page,requests}=await atlas(t,crew(),[
-    mail("统筹","开发","old"),mail("统筹","开发","ask",{return_result:1,state:"running"}),
-    mail("开发","统筹","reverse"),mail("巡检","统筹","report",{reply_to:"check"}),
-    mail("统筹","并行","void",{state:"cancelled"}),mail("外组","开发","timer",{timer_id:"t"}),
-    mail("user","开发","direct")
+    mail("hub","dev","old"),mail("hub","dev","ask",{return_result:1,state:"running"}),
+    mail("dev","hub","reverse"),mail("watch","hub","report",{reply_to:"check"}),
+    mail("hub","fork","void",{state:"cancelled"}),mail("other","dev","timer",{timer_id:"t"}),
+    mail("user","dev","direct")
   ]);
   const pair=page.locator('#orbits>path[data-from=hub][data-to=dev]');
   assert.equal(await pair.count(),3);
@@ -190,7 +215,9 @@ test("每种关系都有方向，复合边、反向消息与待回信可分别�
   assert.match(await hop(page,"due","hub").innerText(),/← .*待回信/);
   await filter(page,"ownership");
   assert.match(await hop(page,"ownership","hub").innerText(),/← 负责人/);
+  await page.mouse.move(0,0);
   await hop(page,"ownership","qa").focus();
+  assert.equal(await page.locator("#orbits .ownership.traced[data-from=dev][data-to=qa]").count(),1);
   await page.keyboard.press("Enter");
   await centered(page,"qa");
   // Tap just beside the incoming curve, away from either star.
@@ -215,7 +242,7 @@ test("每种关系都有方向，复合边、反向消息与待回信可分别�
 
 test("聚焦与刷新按 SID 跟随成员，团队外关系显式切出，不混入团队消息",async t=>{
   const {page,data,requests}=await atlas(t,crew(),[
-    mail("开发","校验","internal"),mail("外组","校验","external")
+    mail("dev","qa","internal"),mail("other","qa","external")
   ],360,740);
   await find(page,"统筹");
   await page.locator("#focusTeam").tap();
@@ -253,9 +280,11 @@ test("缺失端点标未知，循环归属可退出，团队内搜索可主动�
   const agents=crew();
   agents.push({sid:"lost",name:"悬空",state:"idle",owner_sid:"missing",owner_name:"外组"});
   agents.find(a=>a.sid==="hub").owner_sid="qa";
-  const {page,data,requests}=await atlas(t,agents,[mail("归档","悬空","gone")]);
+  const {page,data,requests}=await atlas(t,agents,[mail("closed","lost","gone",{name:"悬空"})]);
   await find(page,"悬空");
-  assert.equal(await page.locator("#relations button:disabled").count(),2);
+  assert.equal(await page.locator("#relations button:disabled").count(),1);
+  assert.match(await page.locator("#traffic .letterRow").textContent(),/身份未知/);
+  assert.equal(await page.locator("#orbits .signal").count(),0);
   assert.match(await page.locator("#inspector").innerText(),/负责人 未知/);
   assert.equal(await page.locator("#orbits [data-to=lost]").count(),0);
   await find(page,"统筹");
@@ -281,6 +310,137 @@ test("缺失端点标未知，循环归属可退出，团队内搜索可主动�
   await star(page,"dev").waitFor();
   assert.equal(await page.locator("#mapTitle").innerText(),"协作星图");
   assert.equal(requests.length,3);
+});
+
+test("同名重建不会认领组外历史，核实只使用同 ID 的 SID，改名跟随原人",async t=>{
+  const agents=crew();
+  agents.push({sid:"new",name:"临时核验",state:"idle",owner_sid:"hub"});
+  const old={id:"old",sender:"临时核验",name:"开发",ts:1,state:"completed",preview:"历史"};
+  const fresh={...old,id:"fresh",state:"running",return_result:1,preview:"新任务"};
+  const team={members:agents.filter(a=>["hub","new","dev"].includes(a.sid)),messages:[]};
+  const {page,data,requests}=await atlas(t,agents,[old],320,568,q=>q.action==="team"?team:
+    {...old,sender_sid:"retired",target_sid:"dev",replies:[]});
+  const ids=()=>page.locator(".letterRow").evaluateAll(rows=>rows.map(e=>e.dataset.result));
+  const signals=()=>page.locator("#orbits .signal").count();
+  const check=page.locator("#verifyMail");
+  const details=page.locator("#traffic [data-result=old]");
+  assert.match(await details.innerText(),/身份待核实/);
+  assert.equal(await signals(),0);
+  await find(page,"开发");
+  assert.equal(await hop(page,"signal","new").count(),0);
+  await find(page,"new");
+  assert.deepEqual(await ids(),[]);
+  assert.equal(requests.length,1);
+  await check.tap();
+  await find(page,"hub");
+  await page.locator("#focusTeam").tap();
+  await check.tap();
+  await page.locator("#verifyMail:enabled").waitFor();
+  assert.deepEqual(await ids(),[]);
+  assert.equal(await signals(),0);
+  await page.locator("#showAll").tap();
+  await details.tap();
+  await page.locator("#backRules").tap();
+  assert.match(await details.innerText(),/身份未知/);
+  assert.equal(await details.getAttribute("data-from"),null);
+  assert.equal(await signals(),0);
+  assert.deepEqual(requests.map(q=>q.action),["state","team","status"]);
+  await page.reload();
+  await star(page,"new").waitFor();
+  assert.match(await details.innerText(),/身份未知/);
+  await find(page,"hub");
+  await page.locator("#focusTeam").tap();
+  assert.deepEqual(await ids(),[]);
+  assert.equal(await signals(),0);
+  data.flow.unshift(fresh);
+  team.messages.push({id:fresh.id,sender_sid:"new",target_sid:"dev"});
+  await page.clock.fastForward(2000);
+  await page.waitForFunction(()=>data.flow.length===2);
+  assert.deepEqual(await ids(),[]);
+  await check.tap();
+  await page.locator("#orbits .signal.due[data-from=new][data-to=dev]").waitFor();
+  assert.deepEqual(await ids(),["fresh"]);
+  assert.equal(await page.locator("#dueCount").innerText(),"1");
+  await find(page,"dev");
+  const incoming=hop(page,"due","new");
+  assert.doesNotMatch(await incoming.innerText(),/2 条/);
+  await incoming.tap();
+  await centered(page,"new");
+  agents.at(-1).name="换名";
+  await page.clock.fastForward(2000);
+  await page.locator("#inspector b:text-is('换名')").waitFor();
+  assert.match(await page.locator("#traffic .pair").textContent(),/换名/);
+  agents.at(-1).closed_at=1;
+  agents.push({sid:"third",name:"临时核验",owner_sid:"hub",state:"idle"});
+  await page.clock.fastForward(2000);
+  await star(page,"third").waitFor();
+  assert.deepEqual(await ids(),[]);
+  assert.equal(await signals(),0);
+  assert.equal(await page.locator("#dueCount").innerText(),"0");
+  assert.deepEqual(requests.filter(q=>q.action!=="state").map(q=>[q.action,q.sid||q.id]),
+    [["team","hub"],["status","old"],["team","hub"]]);
+});
+
+test("消息缺 ID、返回错 ID 或 SID 矛盾都不跳人，已核实的反向消息保留",async t=>{
+  const unknown={sender:"开发",name:"校验",state:"completed",ts:1};
+  const flow=[unknown,{...unknown,id:"bad"},{...unknown,id:"ok"},mail("qa","dev","reverse")];
+  const {page,requests,data}=await atlas(t,crew(),flow,360,740,q=>
+    mail("dev","qa",q.id==="bad"?"wrong":q.id,{replies:[]}));
+  const route=page.locator("#orbits .signal[data-from=dev][data-to=qa]");
+  assert.equal(await route.count(),0);
+  assert.match(await page.locator(".letterRow:disabled").innerText(),/缺少消息 ID/);
+  await page.locator(".letterRow[data-result=bad]").tap();
+  await page.locator("#error:text-is('消息 ID 不一致')").waitFor();
+  await page.locator("#cancel").tap();
+  assert.equal(await route.count(),0);
+  await page.locator(".letterRow[data-result=ok]").tap();
+  await page.locator("#backRules").tap();
+  assert.equal(await route.count(),1);
+  data.flow[2].sender_sid="other";
+  await page.clock.fastForward(2000);
+  await page.locator(".letterRow[data-result=ok]",{hasText:"身份冲突"}).waitFor();
+  assert.equal(await route.count(),0);
+  assert.equal(await page.locator("#orbits .signal[data-from=qa][data-to=dev]").count(),1);
+  await find(page,"dev");
+  assert.deepEqual(await page.locator(".letterRow").evaluateAll(rows=>rows.map(e=>e.dataset.result)),["reverse"]);
+  assert.deepEqual(requests.map(q=>q.action),["state","status","status","state"]);
+});
+
+test("已打开详情中的回信也按本条 ID 核实，其他同名消息不随同归人",async t=>{
+  const original=mail("dev","qa","task",{return_result:1,replies:["reply"]});
+  const reply=mail("qa","dev","reply",{reply_to:"task",replies:[]});
+  const summary=({sender_sid,target_sid,replies,...m})=>m;
+  const {page,requests}=await atlas(t,crew(),[mail("closed","dev","retired"),summary(original),
+    summary(reply),summary({...reply,id:"other"})],360,740,q=>q.id==="task"?original:reply);
+  await find(page,"dev");
+  await page.locator("#verifyMail").click();
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.result),"task");
+  await page.keyboard.press("Enter");
+  await page.locator("#resultReplies button[data-result=reply]").locator("span:text-is('已完成')").waitFor();
+  await page.locator("#backRules").click();
+  assert.equal(await page.locator("#orbits path.signal").count(),2);
+  assert.equal(await page.locator(".unverified[data-result=other]").count(),1);
+  await find(page,"qa");
+  assert.deepEqual(await page.locator(".letterRow").evaluateAll(rows=>rows.map(e=>e.dataset.result)),["task","reply"]);
+  assert.deepEqual(requests.map(q=>q.id||q.action),["state","task","reply"]);
+});
+
+test("完整 SID 优先于置顶同名者，键盘及触摸均可选另一位",async t=>{
+  const sid="abcdef0123456789".repeat(2),alias="0123456789abcdef".repeat(2);
+  const {page,requests}=await atlas(t,[{sid:alias,name:sid,state:"idle",pinned:true},
+    {sid,name:"东区记录",state:"running"}],[],320,568);
+  const input=page.locator("#starSearch"),options=page.locator("#starResults [role=option]");
+  await input.fill(" "+sid.toUpperCase()+" ");
+  assert.match(await options.first().innerText(),/完整 SID/);
+  assert.match(await options.last().innerText(),/名称匹配/);
+  assert.deepEqual(await options.locator("code").allTextContents(),[sid,alias]);
+  assert(await page.locator("#starResults").evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await input.press("Enter");
+  await centered(page,sid);
+  await input.fill(sid);
+  await options.last().tap();
+  await centered(page,alias);
+  assert.equal(requests.length,1);
 });
 
 test("本地操作不冒充重连，繁忙状态只按原周期刷新，定位不随状态跳动",async t=>{
