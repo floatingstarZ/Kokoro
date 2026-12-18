@@ -42,7 +42,7 @@ function openTab(sid,reply=0){
   if(!tab){
     const msg="请允许此站点打开新标签页后重试。";
     if($("dialog").open)$("error").textContent=msg;
-    else notice(msg);
+    else {notice(msg);data.state_version=null}
     return;
   }
   tab.opener=null;
@@ -67,7 +67,7 @@ function stateText(a){
   if(a.state==="idle" && a.terminal==="exited")return "终端已退出";
   return states[a.state]||a.state;
 }
-function status(a,header=false){
+function statusLabel(a,header){
   const extras=[];
   if(a.started)extras.push(durationSince(a.started));
   if(a.queued)extras.push(a.queued+" 条排队");
@@ -76,10 +76,14 @@ function status(a,header=false){
     if(a.terminal==="background")extras.push("后台");
   }
   if(a.naming&&header)extras.push("主 Agent 取名中");
+  return stateText(a)+(extras.length?" · "+extras.join(" · "):"");
+}
+function status(a,header=false){
   const badge=a.decision_sid?`<span class="twinBadge">KoKoRo${header&&a.goal?" · "+a.goal.done+"/"+a.goal.count:""}</span>`:
     a.patrol_sid?'<span class="patrolBadge">'+icon("clock")+'巡检</span>':
     a.owner_sid&&!header?'<span class="workerBadge">Worker</span>':"";
-  return `<small>${badge}<i class="dot ${esc(a.state)}"></i>${esc(stateText(a))}${extras.length?" · "+extras.join(" · "):""}</small>`;
+  const clock=a.started?` data-running="${esc(a.sid)}"`:"";
+  return `<small${clock}>${badge}<i class="dot ${esc(a.state)}"></i>${esc(statusLabel(a,header))}</small>`;
 }
 const bytes=n=>n>=1e12?(n/1e12).toFixed(2)+" TB":n>=1e9?(n/1e9).toFixed(1)+" GB":Math.round(n/1e6)+" MB";
 function sparkline(samples){
@@ -435,7 +439,10 @@ function choose(sid,forceOpen=false){
   selectAgent(sid,forceOpen);
   return refresh().then(()=>cli.focus());
 }
-async function refresh(){
+// Only a scheduled read may reuse this tab's last snapshot. User actions,
+// navigation, returning to the foreground and recovery all need a fresh render.
+let networkWidth;
+async function refresh(poll=false){
   clearTimeout(timer);
   const n=++seq;
   let retry=true;
@@ -443,18 +450,34 @@ async function refresh(){
     const network=!$("network").hidden;
     const panel=network?"network":!$("dialog").open?"":
       $("terminalPanel")?"terminals":$("sharedPanel")?.dataset.tab||"";
+    const reuse=poll&&replyScroll!=="locate"&&(!network||networkWidth===innerWidth);
     const next=await api({action:"state",panel,flow:network||panel==="flow",sid:network||inCLI?null:selected,
+      state_version:reuse&&data?.state_version||null,
       reply_version:network?undefined:inbox?.version||null,reply:!network&&!inCLI&&replyFocus||undefined,
       subagents:network&&expandedSid||undefined,history_version:inCLI?null:$("messages")._version});
     if(n!==seq)return;
+    const links=$("resultLinks");
+    if(links?.dataset.message)refreshResult(links);
+    if(next.unchanged){
+      // Samples, elapsed times and local PTY readiness can still change.
+      data.system=next.system;
+      if(network)return;
+      renderStats(data.system);
+      if(panel==="terminals")renderTerminals();
+      // Preserve the single text node after the badges and status dot.
+      for(const el of document.querySelectorAll("small[data-running]")){
+        const agent=data.agents.find(a=>a.sid===el.dataset.running);
+        const value=statusLabel(agent,el.parentElement===$("current"));
+        if(el.lastChild.nodeValue!==value)el.lastChild.nodeValue=value;
+      }
+      return;
+    }
     data=next;
     if(readings.size){
       const live=new Set(data.agents.map(a=>a.sid));
       for(const sid of readings.keys())if(!live.has(sid))readings.delete(sid);
     }
-    const links=$("resultLinks");
-    if(links?.dataset.message)refreshResult(links);
-    if(network)return drawNetwork();
+    if(network){networkWidth=innerWidth;return drawNetwork()}
     if(selected&&!current()){cli.close();inCLI=true}
     if(!selected && data.agents.length){
       const old=sessionStorage.getItem("agent:"+data.cwd);
@@ -480,9 +503,11 @@ async function refresh(){
     }
   }catch(e){
     if(n!==seq)return;
+    if(data)data.state_version=null;
     if(selected && !inCLI && e.code==="session_missing"){inCLI=true;return refresh()}
     // Polling reads state only. Never replay a submitted action after a disconnect.
-    retry=e.name==="NetworkError"||e.status>=500;
+    // A truncated JSON body can fail after the 200 headers have arrived.
+    retry=e.name==="NetworkError"||e.status===200||e.status>=500;
     if(!$("network").hidden){
       $("netLive").textContent=retry?"离线 · 正在重连":e.message;
       $("netLive").className="lost";
@@ -497,7 +522,7 @@ async function refresh(){
   } finally {
     if(n===seq && retry && !document.hidden){
       const busy=data?.agents.some(a=>!a.closed_at && (a.active_id || a.queued));
-      timer=setTimeout(refresh,busy || $("dialog").open ? 800 : 2000);
+      timer=setTimeout(refresh,busy || $("dialog").open ? 800 : 2000,true);
     }
   }
 }

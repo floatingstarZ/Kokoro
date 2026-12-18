@@ -2,6 +2,7 @@
 
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -52,6 +53,32 @@ def board_file(space):
             return path
     except (OSError, RuntimeError):
         return None
+
+
+def state_response(instance, request, state, system):
+    """Compare the complete view after the Space lock, including non-SQL state."""
+    # The next read will have different cursors. Don't hash a one-off history or inbox.
+    if ("state_version" not in request or "items" in state.get("replies", {})
+            or (state["history_version"] and state["messages"] is not None)):
+        state["system"] = system
+        return state
+
+    # Encode once, outside the lock. The large agent index is mostly ASCII,
+    # while messages, rules and other free text stay in UTF-8.
+    agents = json.dumps(state.pop("agents"), separators=(",", ":")).encode()
+    details = json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode()
+    params = request.copy()
+    previous = params.pop("state_version")
+    stamp = hashlib.sha256(json.dumps([instance, params], sort_keys=True).encode())
+    stamp.update(agents)
+    stamp.update(details)
+    version = stamp.hexdigest()
+    if previous == version:
+        return dict(unchanged=True, system=system)
+
+    # Join the two nonempty objects and the array without re-encoding the snapshot.
+    extra = json.dumps(dict(state_version=version, system=system), ensure_ascii=False).encode()
+    return b"".join((memoryview(details)[:-1], b',"agents":', agents, b",", extra[1:]))
 
 
 def preference_notes(space):
@@ -260,8 +287,7 @@ class Handler(BaseHTTPRequestHandler):
                 result["supports_web_version"] = True
                 result["terminal"] = self.server.bridge
                 result["board"] = self.server.board_url if board_file(space) else None
-                result["system"] = self.server.stats.latest
-                return self.respond(result)
+                return self.respond(state_response(space.instance, data, result, self.server.stats.latest))
             with space.lock:
                 if self.path == "/peer":
                     result = space.peer(self.headers.get("X-Codex-Thread"), data)
