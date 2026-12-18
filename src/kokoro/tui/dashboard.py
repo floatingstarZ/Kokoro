@@ -60,6 +60,25 @@ def line(*cells):
     return result
 
 
+def shortcut_lines(keys, width):
+    """Keep each key with its label within the three-line help area."""
+    groups = re.split("  +", keys)
+    for gap, compact in (("   ", False), (" ", False), (" ", True)):
+        lines = [""]
+        used = 0
+        for group in groups:
+            label = group.replace(" ", "") if compact else group
+            columns = cell_len(label.replace("[b]", "").replace("[/]", ""))
+            if used and used + len(gap) + columns > width - 4:
+                lines.append("")
+                used = 0
+            lines[-1] += (gap if used else "") + label
+            used += (len(gap) if used else 0) + columns
+        if len(lines) <= 3:
+            break
+    return "\n".join(lines)
+
+
 def agent_tree(agents, folded, selected, matches=None):
     """Yield visible rows in Web order, keeping open and closed branches separate."""
     by_id = {a["sid"]: a for a in agents}
@@ -152,35 +171,58 @@ class Dialog(ModalScreen):
         self.dismiss(None)
 
 
-class SearchInput(Input):
+class QueryInput(Input):
     # Handle edits and result navigation in the same queue as printable keys.
     # Otherwise a later character can overtake a key bubbling up to the app.
     actions = {b.key: b.action for b in Binding.make_bindings(Input.BINDINGS)}
+    navigation = {"enter", "escape"}
 
     async def on_key(self, event):
-        if event.key not in ("up", "down", "enter", "escape"):
-            if not self.display or event.key not in self.actions:
-                return
-            event.stop()
+        if not self.display or not self.screen.is_current:
+            # A burst may include n/N after Enter. Only pass it to the
+            # reading screen, never to the dashboard's management shortcuts.
             event.prevent_default()
-            await self.run_action(self.actions[event.key])
+            if not self.screen.is_current or not self.screen.is_modal:
+                event.stop()
+            return
+        key = event.key
+        if key not in self.navigation and key not in self.actions:
             return
         event.stop()
         event.prevent_default()
-        if not self.display:
-            return
-        if event.key == "escape":
+        if key in self.navigation:
+            self.navigate(key)
+        else:
+            await self.run_action(self.actions[key])
+
+
+class SearchInput(QueryInput):
+    navigation = QueryInput.navigation | {"up", "down", "ctrl+r"}
+
+    def navigate(self, key):
+        if key == "escape":
             self.app.end_search(cancel=True)
             self.app.draw()
             return
         self.app.sync_search()
         rows = self.app.rows
-        if event.key == "up":
+        if key == "up":
             rows.action_cursor_up()
-        elif event.key == "down":
+        elif key == "down":
             rows.action_cursor_down()
+        elif key == "ctrl+r":
+            self.app.action_reader()
         elif rows.highlighted_option:
             self.app.open_agent(rows.highlighted_option.id)
+
+
+class DashboardRows(OptionList):
+    # Process cursor movement before a following priority shortcut (v or /)
+    # even when SSH delivers all three keystrokes in one read.
+    BINDINGS = [
+        Binding(b.key, b.action, show=False, priority=True)
+        for b in Binding.make_bindings(OptionList.BINDINGS) if b.key != "enter"
+    ]
 
 
 class Dashboard(App):
@@ -194,6 +236,7 @@ class Dashboard(App):
         ("left", "branch('left')", "收起或上级"),
         ("right", "branch('right')", "展开或下级"),
         ("backspace", "branch('parent')", "返回来源"),
+        Binding("v", "reader", "查看记录", priority=True),
         ("w", "team", "团队观察台"),
         ("escape", "restore_tree", "返回原树"),
         ("n", "create", "新建"),
@@ -218,6 +261,7 @@ class Dashboard(App):
         self.branches = set()
         self.saved_tree = None
         self.team_screen = None
+        self.reader_screen = None
         self.online = False
         self.lock = asyncio.Lock()
 
@@ -227,7 +271,7 @@ class Dashboard(App):
         yield Tabs(Tab("会话", id="agents"), Tab("定时消息", id="timers"))
         yield self.search
         yield Static(id="columns")
-        yield OptionList(id="rows")
+        yield DashboardRows(id="rows")
         yield Static(id="empty")
         yield Static(id="detail", markup=False)
         yield Static(id="keys")
@@ -268,15 +312,32 @@ class Dashboard(App):
 
     def check_action(self, action, parameters):
         # Even if focus moves, query text must never run dashboard commands.
+        if self.screen is self.team_screen or self.screen is self.reader_screen:
+            return False
         if self.search.display:
             return action == "switch"
-        if self.screen is self.team_screen:
-            return False
         if action == "restore_tree":
             return self.page == "agents" and self.saved_tree is not None and not isinstance(self.screen, ModalScreen)
-        if action in ("search", "team"):
+        if action in ("search", "team", "reader"):
             return self.page == "agents" and not isinstance(self.screen, ModalScreen)
         return True
+
+    def action_reader(self):
+        from kokoro.tui.reader import Reader
+
+        option = self.rows.highlighted_option
+        if not option or option.disabled or not self.online or self.page != "agents":
+            return
+        self.selected["agents"] = option.id
+
+        def done(_):
+            self.reader_screen = None
+            self.selected["agents"] = option.id
+            self.draw()
+            self.poll()
+
+        self.reader_screen = Reader(self.current)
+        return self.push_screen(self.reader_screen, done)
 
     def action_team(self):
         from kokoro.tui.team import Team
@@ -515,10 +576,10 @@ class Dashboard(App):
         narrow = self.size.width < 55
         if self.search.display:
             command = "重新打开" if item and item["closed_at"] else "接入"
-            hint = f"↑↓ 选择   Enter {command}   Esc 取消"
+            hint = f"↑↓ 选择   Ctrl+R 记录   Enter {command}   Esc 取消"
             detail = item["name"] if item else "正在按名称搜索"
             if item and item["terminal"] == "attached":
-                detail = "进入后将接管输入 · " + detail
+                detail = "Enter 将接管输入 · " + detail
             elif not item and self.search_lost:
                 detail = "原会话已不在结果中，请用 ↑↓ 重新选择或修改搜索词"
                 hint = "↑↓ 重新选择   Esc 取消"
@@ -539,7 +600,7 @@ class Dashboard(App):
                     hint = nav + "   " + hint
                 info = ["终端" + TERMINALS[item["terminal"]]]
                 if item["terminal"] == "attached":
-                    info.append("进入后将接管输入")
+                    info.append("Enter 将接管输入")
                 if not item["closed_at"]:
                     info.append("Ctrl+Q 返回列表")
                 if item.get("decision_sid"):
@@ -581,9 +642,12 @@ class Dashboard(App):
             if self.page == "agents":
                 if self.saved_tree:
                     search += "[b]Esc[/] 返回原树   "
-                search += "[b]/[/] 搜索   [b]w[/] 团队观察台   "
+                team = "团队" if self.size.width < 40 else "团队观察台"
+                search += f"[b]/[/] 搜索   [b]v[/] 记录   [b]w[/] {team}   "
             keys = f"{search}[b]Tab[/] 切换   [b]q[/] 退出   {hint}"
-        if self.size.width < 36:
+        if self.page == "agents":
+            keys = shortcut_lines(keys, self.size.width)
+        elif self.size.width < 36:
             keys = " ".join(group.replace(" ", "") for group in re.split("  +", keys))
         elif narrow:
             keys = " ".join(keys.split())
