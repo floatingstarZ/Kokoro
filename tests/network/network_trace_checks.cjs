@@ -634,3 +634,21 @@ test("窄屏移出列表的返回提示跨刷新保留，切换列表、重新�
     assert.doesNotMatch(await hint.innerText(),/原消息已移出|原生事件/);
   }
 });
+
+test("同向两条任务或回信，摘要已取消所选条目则保留另一条边并取消追踪高亮",async t=>{
+  const {page,state,b,y,open,shown,refresh,back,ids}=await fixture(t,320,568,true);
+  for(const m of [y,b]){
+    m.state="queued";
+    await refresh();
+    await open(m);await shown("排队中");
+    const line=page.locator('#orbits path.signal[data-from="'+m.sender_sid+'"][data-to="'+m.target_sid+'"]');
+    assert(await line.evaluate(el=>el.classList.contains("traced")));
+    const requests=ids.slice();
+    m.state="cancelled";
+    await refresh();
+    assert.equal(await line.count(),1);
+    assert.equal(await page.locator("#orbits path.signal.traced").count(),0);
+    assert.deepEqual(ids,requests);
+    await back();
+  }
+});

@@ -568,7 +568,10 @@ function drawNetwork(){
   }
 }
 function traceRelation(row){
-  const route=row?.dataset||(mailTrace?.mail.state!=="cancelled"&&mailTrace?.from&&mailTrace?.to?mailTrace:null);
+  // A line may still exist for a different task in the same direction.
+  const active=mailTrace?.from&&mailTrace.to&&mailTrace.mail.state!=="cancelled"&&
+    data.flow?.some(m=>m.id===mailTrace.id&&m.state!=="cancelled");
+  const route=row?.dataset||(active?mailTrace:null);
   for(const path of $("orbits").querySelectorAll("path[data-from]")){
     path.classList.toggle("traced",!!route&&path.classList.contains(route.kind||"signal")&&
       route.from===path.dataset.from&&route.to===path.dataset.to);
