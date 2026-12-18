@@ -588,3 +588,50 @@ button.nativeChange:hover,button.nativeChange:focus-visible{background:#1c2c45}
   #fields:has(.twinMode)>label input,#goalFields>label>*{margin-top:3px;padding:7px 9px}
   .watchOptions{margin-top:8px;padding:8px;gap:4px}
 }
+
+/* Goal progress stays in the record view, including the sidebar shortcut. */
+.agent-row:has(>.goalJump){flex-wrap:wrap}
+.agent-row>.goalJump{margin:-3px 4px 5px 42px;gap:4px;color:var(--twin);background:#ff9eba12;font-size:11px;padding:3px 7px}
+.agent-row>.goalJump:hover{background:#ff9eba25}
+.agent-row>.goalJump span{color:var(--patrol)}
+.agent-row>.goalJump svg,#goalProgress button svg{width:13px;height:13px}
+#goalBar:has(>details[open]){max-height:min(58dvh,520px);overscroll-behavior:contain}
+#goalBar #goalCounts{margin-left:0;white-space:nowrap;padding:3px 6px}
+#goalBar #goalCounts:hover{background:#ffffff16}
+#goalBar details>p{font-size:12px;margin:3px 0 0}
+#goalBar details>small{white-space:normal}
+#goalProgress{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:10px;margin:9px 0}
+#goalProgress>section{background:#17161d96;border-radius:10px;padding:10px 13px;min-width:0;font-size:12px;color:#c9bfcb}
+#goalProgress h3{font-size:13px;color:var(--twin);margin:0 0 5px;font-weight:600}
+#goalProgress .goalBlocked{margin-bottom:9px}
+#goalProgress .goalBlocked:has(ul) h3,#goalProgress .goalBlocked strong{color:var(--patrol)}
+#goalProgress ol,#goalProgress ul{padding:0;margin:0;list-style:none}
+#goalProgress li+li{border-top:1px solid #ffffff10;margin-top:5px;padding-top:5px}
+#goalProgress .goalLine{display:flex;align-items:center;color:#edebf1;font-size:13px;gap:7px}
+#goalProgress .goalLine strong{font-weight:550}
+#goalProgress .goalEvidence{display:block;white-space:pre-wrap;margin-top:1px}
+#goalProgress button{gap:3px;flex:none;padding:3px 6px;min-height:24px;color:var(--accent);border-radius:6px}
+#goalProgress button:hover{background:#ffffff14}
+#goalJobs li{display:flex;align-items:center;gap:6px}
+#goalJobs li+li{margin-top:2px;padding-top:2px}
+#goalJobs button[data-result]{min-width:0;flex:1;gap:7px;justify-content:flex-start;background:transparent;text-align:left;padding:4px 0}
+#goalJobs button[data-result]:hover{color:#e0d9ff}
+#goalJobs button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#goalJobs button span:first-child{color:#edebf1;flex:none;max-width:32%;font-weight:550;font-size:13px}
+#goalJobs button span:last-of-type{flex:1}
+#goalJobs strong{font-weight:500;flex:none}
+#goalJobs>ul [data-state=running] strong{color:var(--mint)}
+#goalJobs button[data-member]{color:var(--patrol)}
+#messages article.goalLocated{outline:2px solid var(--patrol);outline-offset:5px;border-radius:9px}
+#dialog:has(.goalDetail){width:min(530px,95vw);padding:clamp(14px,4vw,24px);overflow-wrap:anywhere}
+#dialog .goalDetail{max-height:61dvh}
+#dialog .goalDetail>section{padding:10px 12px;color:var(--twin);background:#ff9eba0d;border-radius:10px;margin-bottom:12px}
+#dialog .goalDetail>section p{color:#e4d9e0;margin:4px 0 0;font-size:13px}
+#dialog .goalDetail small{white-space:normal}
+@media(max-width:880px){
+  #goalBar:has(#goalCounts:not([hidden])) progress{display:none}
+  #goalBar>div:first-child{flex-wrap:wrap}
+  #goalProgress{grid-template-columns:minmax(0,1fr);gap:6px}
+  #goalProgress>section{padding:8px 10px}
+  #goalBar:has(>details[open]){max-height:62dvh}
+}

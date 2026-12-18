@@ -11,6 +11,7 @@ let inCLI = true;
 let replyFocus=0, replyScroll="", inbox;
 function view(native) {
   rememberReading(native);
+  if(native)resetGoal();
   replyFocus=0;
   replyScroll="";
   inCLI = native;
@@ -74,7 +75,7 @@ function status(a,header=false){
     if(a.terminal==="background")extras.push("后台");
   }
   if(a.naming&&header)extras.push("主 Agent 取名中");
-  const badge=a.decision_sid?`<span class="twinBadge">KoKoRo${a.goal?" · "+a.goal.done+"/"+a.goal.count:""}</span>`:
+  const badge=a.decision_sid?`<span class="twinBadge">KoKoRo${header&&a.goal?" · "+a.goal.done+"/"+a.goal.count:""}</span>`:
     a.patrol_sid?'<span class="patrolBadge">'+icon("clock")+'巡检</span>':
     a.owner_sid&&!header?'<span class="workerBadge">Worker</span>':"";
   return `<small>${badge}<i class="dot ${esc(a.state)}"></i>${esc(stateText(a))}${extras.length?" · "+extras.join(" · "):""}</small>`;
@@ -227,8 +228,8 @@ function render(){
   $("console").hidden=!a||!inCLI;
   $("scroll").hidden=!a||inCLI;
   $("bottom").hidden=!a||inCLI||closed;
-  $("goalBar").hidden=!data.goal||inCLI;
-  if(data.goal)renderGoal(data.goal,closed);
+  if(!inCLI&&a?.goal)renderGoal(data.goal,closed);
+  else resetGoal();
   const parent=a?.decision_name||a?.patrol_name||a?.owner_name||a?.parent_name;
   const source=parent
     ? `<button class="parentLink${a.decision_sid?" twinLink":a.patrol_sid?" patrolLink":a.owner_sid?" owner":""}" data-sid="${sourceSid(a)}" title="${a.decision_sid?"主 Agent":a.patrol_sid?"巡检对象":a.owner_sid?"负责人":"回到来源"} · ${esc(parent)}">${icon(sourceIcon(a))}<span>${esc(parent)}</span>${icon("chevron")}</button>`:"";
@@ -273,6 +274,7 @@ function render(){
 }
 function selectAgent(sid,forceOpen=false){
   rememberReading();
+  resetGoal();
   const saved=readings.get(sid);
   if(selected!==sid)cli.close();
   selected=sid;
@@ -353,6 +355,7 @@ async function refresh(){
     if($("terminalPanel"))replace("terminalPanel",esc(e.message));
     $("connection").className="dot offline";
     $("connectionText").textContent=retry?"重新连接中":"刷新失败";
+    if(!inCLI&&current()?.goal)goalUnavailable("Goal 加载失败");
     notice(e.message+(retry?"，正在重试。":""));
   } finally {
     if(n===seq && retry && !document.hidden){
@@ -403,6 +406,7 @@ document.addEventListener("click",async e=>{
     return;
   }
   if(el.dataset.menu)return openMenu(el);
+  if(el.dataset.goal)return showGoal(el.dataset.goal);
   if(sid){
     if(e.ctrlKey||e.metaKey)return openTab(sid);
     if(el.classList.contains("parentLink"))$("search").value="";

@@ -4,7 +4,7 @@ const visibleDepth=3;
 let reveal=false;
 const sourceSid=a=>a.decision_sid||a.patrol_sid||a.owner_sid||a.parent_sid;
 const sourceIcon=a=>a.decision_sid?"decisionIcon":a.patrol_sid?"clock":a.owner_sid?"workerIcon":"forkIcon";
-function agentRow(a,count,expanded,nested){
+function agentRow(a,count,expanded,nested,blocked){
   const label=esc(a.name);
   const origin=a.decision_sid?(a.decision_name?"主 Agent · "+a.decision_name:"主 Agent 已移除"):
     a.patrol_sid?(a.patrol_name?"巡检 · "+a.patrol_name:"KoKoRo 已移除"):
@@ -17,7 +17,9 @@ function agentRow(a,count,expanded,nested){
       ${!nested&&origin?`<span class="origin">${icon(sourceIcon(a))}${esc(origin)}</span>`:""}</span></button>
     ${a.pinned?'<span class="pinmark">'+icon("pin")+'</span>':""}
     ${count?`<button class="fold" data-fold="${a.sid}" aria-expanded="${expanded}" aria-label="${toggle}" title="${toggle}">${count}${icon("chevron")}</button>`:""}
-    <button class="icon more" data-menu="${a.sid}" title="会话操作" aria-label="会话操作 ${label}">${icon("more")}</button></div>`;
+    <button class="icon more" data-menu="${a.sid}" title="会话操作" aria-label="会话操作 ${label}">${icon("more")}</button>
+    ${a.goal?`<button class="goalJump" data-goal="${esc(a.sid)}" aria-label="查看${label}的团队进展">
+      ${a.goal.paused?"已暂停":"进展"} ${esc(a.goal.done??"–")}/${esc(a.goal.count??"–")}${blocked?`<span>阻塞 ${blocked}</span>`:""}${icon("chevron")}</button>`:""}</div>`;
 }
 function agentList(){
   const q=$("search").value.trim().toLowerCase();
@@ -37,6 +39,12 @@ function agentList(){
   }
   // A pinned fork raises its whole path. Searching also keeps the path visible.
   for(const node of nodes.values()){
+    if(!node.a.closed_at&&goalIssue(node.a)){
+      // Forks and other decision twins can share this tree, but not the team.
+      let n=node;
+      while(n.parent&&(n.a.owner_sid||n.a.patrol_sid))n=n.parent;
+      if(n.a.goal)n.blocked=(n.blocked||0)+1;
+    }
     if(!q||node.a.name.toLowerCase().includes(q)){
       for(let n=node;n&&!n.visible;n=n.parent)n.visible=true;
     }
@@ -55,10 +63,10 @@ function agentList(){
     if(!node.parent)(node.a.closed_at?closed:open).push(node);
   }
   function group(list,depth=0){
-    return list.sort((a,b)=>b.pinned-a.pinned).map(({a,children,containsSelection})=>{
+    return list.sort((a,b)=>b.pinned-a.pinned).map(({a,children,containsSelection,blocked})=>{
       const visible=children.filter(n=>n.visible);
       const expanded=!hidden.has(a.sid);
-      const row=agentRow(a,visible.length,expanded,depth>0 && depth<=visibleDepth);
+      const row=agentRow(a,visible.length,expanded,depth>0 && depth<=visibleDepth,blocked);
       const branch=visible.length && expanded
         ? `<div class="branches${depth>=visibleDepth?" deep":""}" role="group" aria-label="${esc(a.name)} 的子会话">${group(visible,depth+1)}</div>`:"";
       return `<div class="node${a.decision_sid?" twin":a.patrol_sid?" patrol":a.owner_sid?" worker":""}${containsSelection?" ancestor":""}">${row}${branch}</div>`;
@@ -227,11 +235,44 @@ function create(owner){
     await choose(a.sid);
   });
 }
+let expandedGoal="";
+const goalMembers=root=>teamMembers(data.agents.filter(a=>!a.closed_at),root);
+const goalIssue=a=>a.state==="unknown"||a.state==="waiting";
+function resetGoal(){
+  expandedGoal="";
+  $("goalBar").hidden=true;
+  replace("goalBar","");
+}
+function showGoal(sid){
+  if(!data.agents.some(a=>a.sid===sid&&a.goal))return notice("此 Goal 已移除。");
+  if(selected!==sid||inCLI){
+    if(selected===sid)cli.close();
+    selectAgent(sid);
+    inCLI=false;
+  }
+  if(narrow.matches)document.body.classList.remove("collapsed");
+  expandedGoal=sid;
+  $("goalBar").scrollTop=0;
+  return refresh();
+}
+function goalUnavailable(reason){
+  $("goalBar").hidden=false;
+  replace("goalBar",`<div role="alert">${reason}<button data-retry>重试</button></div>`);
+  if($("dialog").open&&$("resultLinks")?.goal)$("resultFailure").textContent=reason+"，记录可能已过期。";
+}
 function renderGoal(g,closed){
+  $("goalBar").hidden=false;
+  if(!Array.isArray(g?.accepted)||!Number.isInteger(g.count)||g.count<1||
+      g.accepted.length>g.count||g.accepted.some(i=>!i)||
+      g.accepted.length!==current().goal.done||g.count!==current().goal.count)
+    return goalUnavailable("Goal 验收数据缺失或已变化");
   const n=g.accepted.length,done=n===g.count;
   const control=done||closed?"":g.paused?button("goal-resume","继续",""):button("goal-pause","暂停","");
   const label=done?"已达成":g.paused?"已暂停":"已验收";
-  const items=g.accepted.map(i=>`<li><strong>${esc(i.title)}</strong> · ${esc(i.evidence)}</li>`).join("");
+  const items=g.accepted.map(i=>`<li>
+    <span class="goalLine"><strong>${esc(i.title||"缺少成果名")}</strong>
+      ${i.id?`<button data-result="${esc(i.id)}" aria-label="查看${esc(i.title)}的原委托">原委托${icon("chevron")}</button>`:"缺少委托 ID"}</span>
+    <span class="goalEvidence">${esc(i.evidence||"缺少验收依据")}</span></li>`).join("");
   const w=g.patrol&&data.agents.find(a=>a.sid===g.patrol.sid&&a.patrol_sid===selected);
   const busy=w&&(w.queued||w.active_id||["unknown","sending"].includes(w.state));
   const next=!w?"已移除":w.closed_at?"已关闭":!w.patrol_due?"已停止":busy?(w.state==="unknown"?"待核对":w.queued?"巡检排队中":"巡检中"):
@@ -241,12 +282,144 @@ function renderGoal(g,closed){
     <span title="${stamp(w?.patrol_due)}">${next}</span>
     ${w?.patrol_due&&!busy?button("goal-check","立即巡检",""):""}</div>`:"";
   replace("goalBar",`<div><b>${icon("decisionIcon")}Goal · ${label} ${n}/${g.count}</b>
-    <progress value="${n}" max="${g.count}"></progress>${control}</div>${watch}
-    <details><summary>${esc(g.objective)}</summary>
-    ${g.focus?"<p>重点 · "+esc(g.focus)+"</p>":""}${items?"<ol>"+items+"</ol>":""}
-    ${w?`<p>每 ${g.patrol.minutes} 分钟巡检 · ${g.patrol.search?"按需联网调研":"不联网调研"} · 由 KoKoRo 决策</p>`:""}
+    <progress value="${n}" max="${g.count}"></progress>
+    <button id="goalCounts" hidden title="跳到分工和阻塞" aria-controls="goalJobs"></button>${control}</div>${watch}
+    <details><summary>团队进展 · ${esc(g.objective)}</summary>
+    ${g.focus?"<p>重点 · "+esc(g.focus)+"</p>":""}
+    <section id="goalProgress">
+      <section id="goalAccepted"><h3>验收依据 · ${n}/${g.count}</h3>${items?"<ol>"+items+"</ol>":"暂无已验收成果"}</section>
+      <section id="goalJobs" aria-live="polite"></section>
+    </section>
+    ${w?`<small>每 ${g.patrol.minutes} 分钟巡检 · ${g.patrol.search?"按需联网调研":"不联网调研"} · 由 KoKoRo 决策</small>`:""}
     ${control?"<small>暂停后停止新派工，已派任务会继续。</small>":""}</details>`);
+  const details=$("goalBar").querySelector("details");
+  details.open=expandedGoal===selected;
+  details.ontoggle=()=>{
+    if(!details.isConnected)return;
+    expandedGoal=details.open?selected:"";
+    if(details.open)loadGoalTeam();
+    else clearGoalTeam("");
+  };
+  if(details.open)loadGoalTeam();
 }
+function clearGoalTeam(message){
+  $("goalJobs").request=null;
+  $("goalCounts").hidden=true;
+  replace("goalJobs",message);
+}
+
+// Reuse the team snapshot. Only changes to the open team's membership or work
+// invalidate it; elapsed times and activity elsewhere do not issue requests.
+async function loadGoalTeam(){
+  const panel=$("goalJobs"),root=current();
+  if(root.closed_at)return clearGoalTeam("Goal 已关闭，无法读取在途分工。已派任务可能仍在执行。");
+  const members=goalMembers(root);
+  const bySid=new Map(members.map(a=>[a.sid,a]));
+  const key=JSON.stringify(members.map(a=>[a.sid,a.name,a.owner_sid,a.patrol_sid,a.state,a.active_id,a.queued,a.updated]));
+  if(panel.request?.key===key)return;
+  clearGoalTeam("正在读取团队分工…");
+  const request=panel.request={key};
+  const valid=()=>panel.isConnected&&panel.request===request&&expandedGoal===root.sid&&!inCLI;
+  try{
+    const team=await api({action:"team",sid:root.sid});
+    if(!valid())return;
+    if(!Array.isArray(team.messages)||!Array.isArray(team.members)||new Set(team.members.map(a=>a.sid)).size!==members.length||
+        team.members.some(m=>!bySid.has(m.sid)||bySid.get(m.sid).owner_sid!==m.owner_sid||bySid.get(m.sid).patrol_sid!==m.patrol_sid))
+      throw Error("团队数据缺失或关联已变化");
+    const jobs=team.messages.filter(m=>["queued","sending","running","unknown"].includes(m.state));
+    if(jobs.some(m=>!m.id||!bySid.has(m.sender_sid)||!bySid.has(m.target_sid)))
+      throw Error("在途记录缺少有效的团队关联");
+    panel.jobs=jobs;
+    const blocked=[],active=[];
+    const log=(a,id)=>`<button data-member="${esc(a.sid)}" data-message="${esc(id)}" aria-label="查看${esc(a.name)}的会话记录">会话记录</button>`;
+    for(const m of jobs){
+      const a=bySid.get(m.target_sid),from=bySid.get(m.sender_sid);
+      const approval=a.state==="waiting"&&a.active_id===m.id;
+      const kind=m.reply_to?from.patrol_sid===a.sid&&data.goal.patrol?.sid===from.sid?"巡检报告":"回信":"";
+      const state=approval?"待审批":states[m.state];
+      const issue=approval||m.state==="unknown";
+      const route=from.name+" → "+a.name;
+      const who=from.sid===root.sid?a.name:a.sid===root.sid&&kind?from.name:route;
+      (issue?blocked:active).push(`<li><button data-result="${esc(m.id)}" data-state="${m.state}" title="${esc(route+" · "+m.preview)}">
+        <span>${esc(who)}</span><strong>${kind}${state}</strong><span>${esc(m.preview||"查看记录")}</span>${icon("chevron")}
+        </button>${issue?log(a,m.id):""}</li>`);
+    }
+    // A native or user turn can also hold up a member. Never attach that
+    // session-level warning to an arbitrary queued assignment.
+    for(const a of members){
+      if(!goalIssue(a)||jobs.some(m=>m.target_sid===a.sid&&
+          (a.state==="unknown"?m.state==="unknown":m.id===a.active_id)))continue;
+      blocked.push(`<li>${esc(a.name)} · ${states[a.state]} · 未关联组内委托${log(a,a.active_id)}</li>`);
+    }
+    const group=(name,rows,empty)=>`<h3>${name} · ${rows.length}</h3>${rows.length?"<ul>"+rows.join("")+"</ul>":empty}`;
+    replace("goalJobs",`<section class="goalBlocked">${group("阻塞",blocked,"未见待审批或待核对的记录")}</section>`+
+      group("在途分工",active,"暂无组内在途委托或回信"));
+    $("goalCounts").textContent=`在途 ${active.length} · 阻塞 ${blocked.length}`;
+    $("goalCounts").hidden=false;
+  }catch(e){
+    if(valid())replace("goalJobs",`<span role="alert">团队分工加载失败 · ${esc(e.message)}</span><button data-retry>重试</button>`);
+  }
+}
+// Acceptance stores the original task ID, even after it leaves the recent
+// window. Check both ends again on every linked record and after refreshes.
+function checkGoalRecord(m,goal,source){
+  const {sid,item,job}=goal;
+  const changed=()=>{throw Error("记录缺失或与本 Goal 的关联已变化")};
+  if(selected!==sid||!Array.isArray(data.goal?.accepted)||!m.target_sid)return changed();
+  if(item){
+    if(!data.goal.accepted.some(i=>i.id===item.id&&i.title===item.title&&i.evidence===item.evidence))return changed();
+    if(m.id===item.id){
+      const worker=data.agents.find(a=>a.sid===m.target_sid);
+      if(m.sender_sid!==sid||m.reply_to||m.state!=="completed"||!m.return_result||m.rework||
+          !worker||worker.sid===sid||worker.patrol_sid||worker.owner_sid&&worker.owner_sid!==sid)return changed();
+    }
+  }else{
+    const team=goalMembers(current());
+    if(!job||current().closed_at||!team.some(a=>a.sid===job.sender_sid)||!team.some(a=>a.sid===job.target_sid))return changed();
+  }
+  const ref=source||job;
+  if(!ref)return;
+  if(m.id===ref.id){
+    if(m.sender_sid!==ref.sender_sid||m.target_sid!==ref.target_sid||m.reply_to!==ref.reply_to)return changed();
+  }else{
+    const [task,reply]=m.reply_to===ref.id?[ref,m]:[m,ref];
+    const patrol=task.timer_id==="patrol:"+reply.sender_sid&&data.goal.patrol?.sid===reply.sender_sid&&reply.target_sid===sid;
+    if(reply.reply_to!==task.id||!task.replies?.includes(reply.id)||task.target_sid!==reply.sender_sid||
+        (!patrol&&task.sender_sid!==reply.target_sid))return changed();
+  }
+}
+$("goalBar").onclick=async e=>{
+  const b=e.target.closest("button");
+  if(!b||inCLI||!current()?.goal||narrow.matches&&document.body.classList.contains("collapsed"))return;
+  if(b.id==="goalCounts")return $("goalJobs").scrollIntoView({block:"start"});
+  if(b.hasAttribute("data-retry")){
+    if(!$("goalJobs"))return refresh();
+    $("goalJobs").request=null;
+    return loadGoalTeam();
+  }
+  if(b.dataset.member){
+    const {member,message}=b.dataset;
+    selectAgent(member);
+    inCLI=false;
+    replyFocus=0;
+    await refresh();
+    if(selected!==member||inCLI||!message)return;
+    const row=$("messages").querySelector(`[data-record="msg:${CSS.escape(message)}"]`);
+    if(!row)return notice("这条消息已不在最近记录中，请从团队进展查看原委托。");
+    row.scrollIntoView({block:"center"});
+    row.classList.add("goalLocated");
+  }
+  if(b.dataset.result){
+    const id=b.dataset.result;
+    const item=b.closest("#goalAccepted")&&data.goal.accepted.find(i=>i.id===id);
+    const job=$("goalJobs").jobs?.find(m=>m.id===id);
+    const context={sid:selected,id,item,job};
+    show("团队记录",'<span id="openingMessage">读取中…</span>',"");
+    const source=$("openingMessage");
+    source.dataset.result=id;
+    openResult(source,"goal",context);
+  }
+};
 function createDecision(source){
   const request_id=crypto.randomUUID();
   show("创建 KoKoRo",`<div class="twinIntro">

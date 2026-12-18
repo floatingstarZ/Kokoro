@@ -125,9 +125,14 @@ $("preferencesBtn").onclick=()=>{
 $("rulesBtn").onclick=()=>openShared("rules");
 const resultTitle=m=>m.name+" · "+(states[m.state]||m.state);
 const resultOutput=m=>m.output||"暂无最终答复";
-async function resultStatus(id){
+async function resultStatus(id,goal,source){
   const m=await api({action:"status",id});
   if(m.id!==id)throw Error("消息 ID 不一致");
+  if(goal){
+    checkGoalRecord(m,goal,source);
+    if(m.state==="running"&&data.agents.some(a=>a.sid===m.target_sid&&a.active_id===m.id&&a.state==="waiting"))
+      return {...m,state:"waiting"};
+  }
   return m;
 }
 // Show both ends of long reports, including conclusions at the bottom.
@@ -161,11 +166,12 @@ async function refreshResult(links,m){
   links.loading=true;
   try{
     if(!m){
-      m=await resultStatus(links.dataset.message);
+      m=await resultStatus(links.dataset.message,links.goal,links.source);
       if(!visible())return;
       const title=resultTitle(m);
       if($("title").textContent!==title)$("title").textContent=title;
     }
+    if(links.goal)links.source=m;
     $("resultFailure").textContent="";
     const link=(label,id)=>`<section><button type="button" data-result="${esc(id)}">${label} · <span>查询中…</span><small>${esc(id)}</small></button><div></div></section>`;
     const parent=$("resultParent"),main=$("resultMain");
@@ -177,7 +183,7 @@ async function refreshResult(links,m){
       const status=b.querySelector("span"),card=b.nextElementSibling;
       const original=parent.contains(b),id=b.dataset.result;
       try{
-        const r=await resultStatus(id);
+        const r=await resultStatus(id,links.goal,m);
         if(!visible())return;
         if(original ? r.replies&&!r.replies.includes(m.id) : r.reply_to!==m.id)throw Error("关联已变化");
         const state=states[r.state]||r.state;
@@ -193,7 +199,16 @@ async function refreshResult(links,m){
       }
     }));
   }catch(e){
-    if(visible())$("resultFailure").textContent="回信查询失败 · "+e.message;
+    if(visible()){
+      if(links.goal){
+        $("title").textContent="团队记录读取失败";
+        replace("resultParent","");
+        replace("resultReplies","");
+        $("resultMain").replaceChildren();
+        $("resultMain").record=null;
+      }
+      $("resultFailure").textContent="回信查询失败 · "+e.message;
+    }
   }finally{links.loading=false}
 }
 // Keep the entry row, even after following links or receiving new messages.
@@ -216,22 +231,31 @@ async function openResult(button,back,anchor){
   button.disabled=true;
   $("error").textContent="";
   try{
-    const m=await resultStatus(button.dataset.result);
+    const goal=back==="goal"?anchor:null;
+    const m=await resultStatus(button.dataset.result,goal,button.closest("#resultLinks")?.source);
     if(!valid())return;
     const type=m.timer_id?"触发消息":m.reply_to?"回信":m.sender==="user"?"输入":"委托";
     const trace=back!=="rules"&&(type==="委托"||type==="回信");
-    show(resultTitle(m),`<div class="ruleDetail">
+    show(resultTitle(m),`<div class="ruleDetail${goal?" goalDetail":""}">
+      ${goal?.item?`<section><strong>${esc(goal.item.title)}</strong><p>验收依据 · ${esc(goal.item.evidence)}</p></section>`:""}
+      ${goal?`<small>${esc(current().name)} · ${stamp(m.ts)}</small>`:""}
       <small>${type} · ${esc(m.id)}</small>
       <div id="resultLinks"><small id="resultFailure" role="alert"></small><div id="resultParent"></div>
         <div id="resultMain">${trace?"":`<p>${esc(m.body)}</p><small>执行结果</small><p id="resultOutput">${esc(resultOutput(m))}</p>`}</div>
         <div id="resultReplies"></div></div>
-      </div><button type="button" id="backRules">← 返回${back==="network"?"星图":back==="rules"?"触发器":"协作"}</button>`,"");
+      </div><button type="button" id="backRules">← 返回${goal?"团队进展":back==="network"?"星图":back==="rules"?"触发器":"协作"}</button>`,"");
     $("backRules").onclick=()=>{
+      if(goal){
+        dialog.close();
+        if(selected===goal.sid)$("goalProgress")?.querySelector(`[data-result="${CSS.escape(goal.id)}"]`)?.focus();
+        return;
+      }
       if(back!=="network")return openShared(back,anchor);
       $("dialog").close();
       if(anchor)restoreResult($("traffic"),anchor);
     };
     const links=$("resultLinks");
+    if(goal)links.goal=goal;
     if(trace)links.dataset.message=m.id;
     links.onclick=e=>{
       const b=e.target.closest("button");
@@ -239,7 +263,10 @@ async function openResult(button,back,anchor){
     };
     refreshResult(links,m);
   }catch(err){
-    if(valid())$("error").textContent=err.message;
+    if(valid()){
+      if(button.id==="openingMessage")button.textContent="无法读取这条记录";
+      $("error").textContent=err.message;
+    }
   }finally{button.disabled=false}
 }
 function openShared(tab,anchor){
