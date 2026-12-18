@@ -17,7 +17,7 @@ from textual.widgets.option_list import Option
 from websockets.exceptions import WebSocketException
 
 from kokoro.tui.attach import api_client, join
-from kokoro.tui.goals import GoalDetails, GoalForm, goal_status
+from kokoro.tui.goals import GoalDetails, GoalForm, goal_progress, goal_status
 
 STATES = {
     "idle": ("空闲", "#83debc"),
@@ -498,7 +498,7 @@ class Dashboard(App):
                     label += f"  ({forks})"
                 if row.get("decision_sid"):
                     g = row.get("goal")
-                    progress = f" {g['done']}/{g['count']}" if g else ""
+                    progress = goal_progress(g)
                     label = f"KoKoRo{progress} · {label}"
                     if not path:
                         label += " ← " + (row.get("decision_name") or "主 Agent 已移除")
@@ -632,7 +632,7 @@ class Dashboard(App):
                 if item.get("decision_sid"):
                     role = "KoKoRo"
                     if goal := item.get("goal"):
-                        role = f"{item['name']} · {goal_status(item)} {goal['done']}/{goal['count']}"
+                        role = f"{item['name']} · {goal_status(item)}{goal_progress(goal)}"
                     info.insert(0, role + " · 主 Agent " + (item.get("decision_name") or "已移除"))
                 twins = [a["name"] for a in self.data["agents"] if a.get("decision_sid") == item["sid"]]
                 if twins:

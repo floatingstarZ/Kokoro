@@ -313,6 +313,23 @@ class GoalControl(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(self.app.screen.query_one(VerticalScroll).scroll_y, 0)
         self.assertEqual(self.writes, [])
 
+    async def test_incomplete_goal_cannot_look_done_or_issue_commands(self):
+        sid, _ = await self.open_goal()
+        goal = self.goal(sid)
+        for items in [[{}], []]:
+            with self.s.db:
+                self.s.db.execute("UPDATE agents SET goal=? WHERE sid=?",
+                                  (json.dumps(dict(goal, accepted=items)), sid))
+            self.app.screen.poll()
+            await self.press()
+            if items:
+                self.assertIn("待核实", self.text("goal-progress"))
+                self.assertFalse(self.app.screen.actions)
+                self.assertFalse(self.text("goal-evidence"))
+            else:
+                self.assertIn("0/1", self.text("goal-progress"))
+                self.assertIn("goal-pause", self.app.screen.actions)
+
     async def test_closed_removed_and_replaced(self):
         sid, wid = await self.open_goal()
         name = self.s.by_sid(wid)["name"]

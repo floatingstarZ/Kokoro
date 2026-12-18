@@ -13,10 +13,18 @@ from textual.widgets import Button, Checkbox, Input, Static
 from kokoro.tui.attach import ApiError
 
 
+def goal_progress(goal):
+    if not goal:
+        return ""
+    return " 待核实" if goal.get("incomplete") else f" {goal['done']}/{goal['count']}"
+
+
 def goal_status(agent):
     goal = agent["goal"]
     if agent["closed_at"]:
         return "已关闭"
+    if goal.get("incomplete"):
+        return "验收数据"
     if goal["done"] >= goal["count"]:
         return "已达成"
     return "已暂停" if goal["paused"] else "推进中"
@@ -317,6 +325,14 @@ class GoalDetails(ModalScreen):
         return f"巡检  {watcher['name']} · {label}\n每 {watch['minutes']} 分钟 · {search}"
 
     def draw(self, data, lead, changed):
+        if lead["goal"].get("incomplete"):
+            self.actions.clear()
+            for field in ("info", "patrol", "evidence"):
+                self.query_one("#goal-" + field, Static).update("")
+            self.query_one("#goal-progress", Static).update("Goal · 验收数据待核实")
+            self.query_one("#goal-status", Static).update("记录缺失、无效或重复，暂不能操作。")
+            self.query_one("#goal-keys", Static).update("Esc 返回")
+            return
         g = self.goal
         done = len(g["accepted"])
         complete = done >= g["count"]
