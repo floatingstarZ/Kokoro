@@ -161,16 +161,6 @@ def _replay(args: argparse.Namespace) -> int:
     return 0
 
 
-def _session_prompt(args: argparse.Namespace) -> str:
-    if args.prompt_file:
-        return args.prompt_file.read_text(encoding="utf-8")
-    if args.prompt is not None:
-        return args.prompt
-    if not sys.stdin.isatty():
-        return sys.stdin.read()
-    raise SystemExit("provide --prompt, --prompt-file, or stdin")
-
-
 def _session_controller(args: argparse.Namespace):
     from .infra.app_server import AppServerClient, AppServerConfig
     from .infra.session_store import SessionStore
@@ -193,7 +183,7 @@ def _session(args: argparse.Namespace) -> int:
             result = controller.create(workspace=args.workspace, model=args.model, session_id=args.session_id, request_id=args.request_id, capture_id=args.capture_id, ephemeral=args.ephemeral)
         elif args.session_command == "send":
             options = {key: value for key, value in {"model": args.model, "effort": args.effort}.items() if value is not None}
-            result = controller.send(args.session_id, _session_prompt(args), request_id=args.request_id, wait=args.wait, timeout_sec=args.timeout_sec, **options)
+            result = controller.send(args.session_id, _prompt(args), request_id=args.request_id, wait=args.wait, timeout_sec=args.timeout_sec, **options)
         elif args.session_command == "read":
             result = controller.read(args.session_id, include_turns=args.include_turns, resume=args.resume)
         elif args.session_command == "resume":
