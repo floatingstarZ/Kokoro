@@ -81,111 +81,6 @@ def state_response(instance, request, state, system):
     return b"".join((memoryview(details)[:-1], b',"agents":', agents, b",", extra[1:]))
 
 
-def approval_turns(space):
-    # The Codex client answers by request id. Ambiguous routes must fail closed.
-    requests = space.approvals.values()
-    if any(len({r[field] for r in requests}) != len(requests) for field in ("id", "token")):
-        raise Conflict("审批请求标识冲突，请重新核实")
-    return {r["turn"]: r for r in space.rows(
-        "SELECT id,name,target_sid,turn FROM messages WHERE state='running'")}
-
-
-def approval_task(agent, approval, running):
-    """The request, active turn and stable session must agree at read AND write time."""
-    details = approval["details"]
-    turn = details.get("turnId")
-    task = running.get(turn)
-    if (not agent or agent["closed_at"] or not agent["thread"] or not turn or not task or task["name"] != agent["name"]
-            or task["target_sid"] not in (None, agent["sid"]) or details.get("threadId") != agent["thread"]):
-        raise Conflict("审批与原任务的会话不一致，请重新核实")
-    return task
-
-
-def check_attention_write(space, request):
-    """Called under the same Space lock as action(), including close/reopen and rename."""
-    sid = request.get("sid")
-    agent = space.by_sid(sid) if sid else space.agent(request.get("name"))
-    if request["action"] == "approval":
-        approval = space.approvals.get(agent["name"])
-        if approval:
-            approval_task(agent, approval, approval_turns(space))
-        return  # action() still checks the exact request token.
-    row = space.one("SELECT target_sid FROM messages WHERE name=? AND id=? AND state='unknown'",
-                    agent["name"], request.get("id"))
-    # Retain the legacy no-op for a missing record. New confirmations also bind
-    # the displayed identity and whether releasing this queue would take effect now.
-    if not row:
-        return
-    if row["target_sid"] not in (None, agent["sid"]):
-        raise Conflict("待核对记录与会话不一致，请重新核实")
-    if "expected_closed_at" in request and (not sid or request.get("name") != agent["name"]
-                                            or request["expected_closed_at"] != agent["closed_at"]):
-        raise Conflict("会话名称或开闭状态已变化，请重新核实后再确认")
-
-
-def attention_items(space, state, request):
-    """Under the snapshot lock, collect actionable records, including older and closed ones."""
-    # Indexed by state. Only an open list needs a snippet, never an entire conversation.
-    blocked = space.rows("""
-        SELECT name,target_sid,id,ts,CASE WHEN ? THEN substr(body,1,65) END AS preview
-        FROM messages WHERE state='unknown' ORDER BY rowid
-    """, request.get("panel") == "attention")
-    if not blocked and not space.approvals:
-        return []
-    agents = {a["name"]: a for a in state["agents"]}
-    items = []
-    messages = state["messages"]
-
-    def add(sid, key, approval=None):
-        kind = "approval" if approval else "review"
-        mid = approval["message_id"] if approval else key
-        item = dict(sid=sid, kind=kind, id=key)
-        detail = request.get("attention_item") == item
-        if approval:
-            item["method"] = approval["kind"]
-        focus = request.get("approval_key" if approval else "review_id")
-        earlier = (key == focus and sid == request.get("sid") and not request.get("reply")
-                   and messages is not None and not any(m.get("id") == mid and not m.get("inherited") for m in messages))
-        if detail or earlier:
-            # Both paths use the verified primary key. Ordinary history stays at 100.
-            record = dict(space.one("""SELECT id,name,sender,body,ts,state,timer_id,reply_to,depth,turn,
-                                       CASE WHEN state='unknown' THEN output END AS output
-                                       FROM messages WHERE id=?""", mid))
-            if earlier:
-                messages.insert(0, dict(record, earlier=True))
-            if detail:
-                item["detail"] = dict(record=record)
-                if approval:
-                    item["detail"]["approval"] = approval
-        items.append(item)
-        return item
-
-    if space.approvals:
-        running = approval_turns(space)
-        state["approval"] = None
-        for name, approval in space.approvals.items():
-            agent = agents.get(name)
-            if agent and agent["closed_at"]:
-                continue
-            task = approval_task(agent, approval, running)
-            # Track replacement even within the same turn, without sharing the action token.
-            key = digest(approval["token"].encode())[:24]
-            req = dict(approval, key=key, message_id=task["id"])
-            add(agent["sid"], key, req)
-            if state["selected"] == name:
-                state["approval"] = req
-    for row in blocked:
-        agent = agents.get(row["name"])
-        # Native turns have no target_sid. A conflicting stored identity is not an empty list.
-        if not agent or row["target_sid"] not in (None, agent["sid"]):
-            raise Conflict("待核对记录与会话不一致，请重新核实")
-        item = add(agent["sid"], row["id"])
-        item["ts"] = row["ts"]
-        if row["preview"] is not None:
-            item["preview"] = row["preview"]
-    return items
-
-
 def preference_notes(space):
     """Read only per-Agent notes, on demand and outside the Space lock."""
     notes = []
@@ -352,15 +247,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise RequestError("请从最新回复打开对应会话")
                 with space.state_view(
                     data.get("name"), sid=data.get("sid"), panel=data.get("panel"),
-                    history_version=data.get("history_version"), reply=reply,
+                    history_version=data.get("history_version"), reply=reply, attention_request=data,
                 ) as result:
-                    try:
-                        if data.get("attention") is True:
-                            result["attention"] = attention_items(space, result, data)
-                        elif result["approval"]:
-                            approval_task(space.agent(result["selected"]), result["approval"], approval_turns(space))
-                    except Conflict as exc:
-                        result.update(approval=None, attention=None, attention_error=str(exc))
                     if "reply_version" in data:
                         result["replies"] = space.replies.summary(data["reply_version"])
                     if data.get("panel") == "terminals":
@@ -415,8 +303,6 @@ class Handler(BaseHTTPRequestHandler):
                     key = data.get("request_id")
                     if key and (not isinstance(key, str) or len(key) > 100):
                         raise RequestError("请求 ID 无效")
-                    if data.get("action") in ("review", "approval"):
-                        check_attention_write(space, data)
                     result = space.action(data, key=key)
             self.respond(result)
         except RequestError as exc:

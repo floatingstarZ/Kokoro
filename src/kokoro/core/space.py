@@ -14,9 +14,10 @@ from pathlib import Path
 
 from kokoro.codex.capture import Capture
 from kokoro.codex.client import Codex
-from kokoro.core import decision, delivery, patrol, rework
+from kokoro.core import attention, decision, delivery, patrol, rework
 from kokoro.core.alignment import Alignment
 from kokoro.core.archive import Archive
+from kokoro.core.history import apply_live, inherited_prefix
 from kokoro.core.replies import Replies
 from kokoro.core.sessions import Sessions
 from kokoro.core.subagents import NativeStars
@@ -81,7 +82,8 @@ class Space:
         self.turn_finished = threading.Condition(self.lock)
         self.instance = uid()
         self._agent_cache = (None, None)
-        self.db = sqlite3.connect(root / "space.sqlite", check_same_thread=False)
+        self.database = root / "space.sqlite"
+        self.db = sqlite3.connect(self.database, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
             PRAGMA journal_mode=WAL;
@@ -106,40 +108,27 @@ class Space:
             CREATE INDEX IF NOT EXISTS by_active_timer ON timers(name) WHERE remaining>0;
         """)
         # Additive migration for existing Spaces. Preserve SIDs, turns and timer receipts.
-        for table, column, kind in (
-            ("agents", "parent_sid", "TEXT"),
-            ("agents", "owner_sid", "TEXT"),
-            ("agents", "decision_sid", "TEXT"),
-            ("agents", "goal", "TEXT"),
-            ("agents", "patrol_sid", "TEXT"),
-            ("agents", "patrol_due", "REAL"),
-            ("agents", "naming_id", "TEXT"),
-            ("agents", "closed_at", "REAL"),
-            ("agents", "pinned", "INTEGER DEFAULT 0"),
-            ("messages", "rework", "TEXT"),
-            ("messages", "decision", "TEXT"),
-            ("messages", "started", "REAL"),
-            ("messages", "sender_sid", "TEXT"),
-            ("messages", "target_sid", "TEXT"),
-            ("messages", "reply_to", "TEXT"),
-            ("messages", "return_result", "INTEGER DEFAULT 0"),
-            ("definitions", "baseline", "TEXT"),
-            ("definitions", "last_run", "TEXT"),
-        ):
-            if not any(c["name"] == column for c in self.db.execute(f"PRAGMA table_info({table})")):
-                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
-        self.db.execute(
-            "CREATE INDEX IF NOT EXISTS by_reply ON messages(reply_to) WHERE reply_to IS NOT NULL"
-        )
-        self.db.execute("CREATE INDEX IF NOT EXISTS by_rework ON messages(rework) WHERE rework IS NOT NULL")
-        self.db.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS by_decision ON messages(decision) WHERE decision IS NOT NULL"
-        )
-        self.db.execute(
-            "CREATE INDEX IF NOT EXISTS by_route ON messages(sender_sid,target_sid) WHERE sender_sid IS NOT NULL"
-        )
-        self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_patrol ON agents(patrol_sid) WHERE patrol_sid IS NOT NULL")
-        self.db.execute("CREATE INDEX IF NOT EXISTS patrol_clock ON agents(patrol_due) WHERE patrol_due IS NOT NULL")
+        migrations = {
+            "agents": dict(parent_sid="TEXT", owner_sid="TEXT", decision_sid="TEXT", goal="TEXT",
+                           patrol_sid="TEXT", patrol_due="REAL", naming_id="TEXT", closed_at="REAL",
+                           pinned="INTEGER DEFAULT 0"),
+            "messages": dict(rework="TEXT", decision="TEXT", started="REAL", sender_sid="TEXT",
+                             target_sid="TEXT", reply_to="TEXT", return_result="INTEGER DEFAULT 0"),
+            "definitions": dict(baseline="TEXT", last_run="TEXT"),
+        }
+        for table, columns in migrations.items():
+            existing = {c["name"] for c in self.db.execute(f"PRAGMA table_info({table})")}
+            for column, kind in columns.items():
+                if column not in existing:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        self.db.executescript("""
+            CREATE INDEX IF NOT EXISTS by_reply ON messages(reply_to) WHERE reply_to IS NOT NULL;
+            CREATE INDEX IF NOT EXISTS by_rework ON messages(rework) WHERE rework IS NOT NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS by_decision ON messages(decision) WHERE decision IS NOT NULL;
+            CREATE INDEX IF NOT EXISTS by_route ON messages(sender_sid,target_sid) WHERE sender_sid IS NOT NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS one_patrol ON agents(patrol_sid) WHERE patrol_sid IS NOT NULL;
+            CREATE INDEX IF NOT EXISTS patrol_clock ON agents(patrol_due) WHERE patrol_due IS NOT NULL;
+        """)
         self.client = None
         self.loaded = set()
         self.approvals = {}
@@ -306,15 +295,21 @@ class Space:
             (SELECT count(*) FROM timers t JOIN definitions d ON t.id=d.id WHERE t.name=a.name AND t.remaining>0 AND d.enabled=1) timer_count
             FROM agents a ORDER BY a.pinned DESC,a.rowid""")
 
-    def agents(self):
-        return self._agent_status(self._agent_rows())
+    def _pending(self, preview=False):
+        # One indexed pass for busy agents, running slots, approvals and uncertain deliveries.
+        # Read body snippets only for the open attention panel, keeping reviews in rowid order.
+        return self.db.execute("""
+            SELECT name,state,id,turn,target_sid,ts,coalesce(started,ts) started,
+                   CASE WHEN ? AND state='unknown' THEN substr(body,1,65) END AS preview
+            FROM messages INDEXED BY by_state WHERE state IN ('running','sending','unknown')
+            ORDER BY state,rowid
+        """, (preview,)).fetchall()
 
-    def _agent_status(self, rows):
-        busy = {
-            m["name"]: m
-            for m in self.rows("""SELECT name,state,id,turn,coalesce(started,ts) started
-              FROM messages WHERE state IN ('unknown','running','sending')""")
-        }
+    def agents(self):
+        return self._agent_status(self._agent_rows(), self._pending())
+
+    def _agent_status(self, rows, pending):
+        busy = {m["name"]: m for m in pending}
         names = {a["sid"]: a["name"] for a in rows}
         for row in rows:
             row["parent_name"] = names.get(row["parent_sid"])
@@ -325,15 +320,12 @@ class Space:
                 row["goal"] = _goal_summary(json.loads(row["goal"]))
             name = row["name"]
             tty = self.terminals.get(name)
-            row["terminal"] = (
-                "none"
-                if not tty
-                else "exited"
-                if tty.process.poll() is not None
-                else "attached"
-                if tty.viewer
-                else "background"
-            )
+            if not tty:
+                row["terminal"] = "none"
+            elif tty.process.poll() is not None:
+                row["terminal"] = "exited"
+            else:
+                row["terminal"] = "attached" if tty.viewer else "background"
             active = busy.get(name)
             row["active_id"] = active["id"] if active and active["state"] == "running" else None
             row["started"] = active["started"] if row["active_id"] else None
@@ -362,11 +354,10 @@ class Space:
     def _history(self, agent, limit):
         name = agent["name"]
         rows = self.rows("SELECT * FROM messages WHERE name=? ORDER BY rowid DESC LIMIT ?", name, limit)
-        for row in rows:
-            if row["turn"] in self.live:
-                row.update({k: v for k, v in self.live[row["turn"]].items() if k != "final"})
-        if agent["parent_sid"] and len(rows) < limit:
-            base = self.archive.inherited.get(agent["thread"], [])
+        if self.live:
+            for row in rows:
+                apply_live(row, self.live)
+        if len(rows) < limit and (base := inherited_prefix(self, agent)):
             return [dict(m, name=name) for m in base[len(rows)-limit:]] + rows[::-1]
         return rows[::-1]
 
@@ -375,7 +366,7 @@ class Space:
             return result
 
     @contextmanager
-    def state_view(self, name, *, sid=None, panel=None, history_version=None, reply=None):
+    def state_view(self, name, *, sid=None, panel=None, history_version=None, reply=None, attention_request=None):
         """Keep selection, history and optional Web panels on one SQLite read snapshot."""
         with self.lock:
             # Never cache uncommitted rows or end a caller's transaction.
@@ -390,14 +381,18 @@ class Space:
                     name = selected["name"]
                 else:
                     selected = self.agent(name) if name else None
-                yield self._snapshot(name, selected, revision, panel, history_version, reply)
+                pending = self._pending(panel == "attention")
+                state = self._snapshot(name, selected, revision, panel, history_version, reply, pending)
+                if attention_request is not None:
+                    attention.annotate(self, state, selected, pending, attention_request)
+                yield state
             finally:
                 if own:
                     self.db.rollback()
 
-    def _snapshot(self, name, selected, revision, panel, history_version, reply):
+    def _overview(self, pending, revision=None):
         if revision is None:
-            agents = self.agents()
+            rows = self._agent_rows()
         else:
             # Only reuse raw SQLite scalars. Each response gets its own dictionaries
             # and fresh live state, including approvals, terminals and turn deltas.
@@ -408,7 +403,22 @@ class Space:
                     self.replies.version = uid()
                 rows = self._agent_rows()
                 self._agent_cache = revision, rows
-            agents = self._agent_status([row.copy() for row in rows])
+            rows = [row.copy() for row in rows]
+        running = {m["name"] for m in pending if m["name"] is not None and m["state"] in ("running", "sending")}
+        return dict(
+            agents=self._agent_status(rows, pending),
+            timers=self.schedules(),
+            agent_limit=self.agent_limit,
+            running_count=len(running),
+            shared=str(self.archive.root),
+            supports_workers=True,
+            supports_decisions=True,
+            supports_patrol=True,
+        )
+
+    def _snapshot(self, name, selected, revision, panel, history_version, reply, pending):
+        overview = self._overview(pending, revision)
+        agents = overview["agents"]
         # Native prefixes can outlive an intermediate agent and its parent SID link.
         for agent in agents:
             base = self.archive.inherited.get(agent["thread"])
@@ -417,33 +427,26 @@ class Space:
         version = None
         messages = []
         if name:
-            if revision and not any(a["name"] == name and a["active_id"] for a in agents):
+            if revision and not any(m["name"] == name and m["state"] == "running" for m in pending):
                 version = f"{self.instance}:{revision[0]}:{revision[1]}:{name}:{reply}"
             messages = None if version and version == history_version else self._history(selected, 100)
             if reply and messages is not None:
                 self.replies.locate(name, reply, messages)
         return dict(
             cwd=str(self.cwd),
-            agents=agents,
+            **overview,
             selected=name,
             goal=json.loads(selected["goal"] or "null") if selected else None,
             history_version=version,
             messages=messages,
-            timers=self.schedules(),
             approval=self.approvals.get(name),
             session_actions=True,
-            agent_limit=self.agent_limit,
-            running_count=self.running_count(),
             web_version=WEB_VERSION,
             supports_compare=True,
-            supports_workers=True,
-            supports_decisions=True,
-            supports_patrol=True,
             alignment=True,
             rule_editor=True,
             triggers=self.triggers.last,
             capture=bool(self.capture),
-            shared=str(self.archive.root),
             activity={
                 name: {k: state.get(k) for k in ("model", "usage", "statistics")}
                 for name, state in self.archive.last.items()
@@ -452,10 +455,10 @@ class Space:
             warning=self.warning or " · ".join(f"{k} {v}" for k, v in self.archive.errors.items()),
         )
 
-    def brief(self, row):
+    def brief(self, row, agent=None):
         # Do not relay partial output or intermediate tool commentary to another agent.
         turn_id = row["turn"]
-        log = self.archive.rollouts.get(self.agent(row["name"])["thread"])
+        log = self.archive.rollouts.get((agent or self.agent(row["name"]))["thread"])
         turn = log.conversation.turns.get(turn_id) if log else None
         if row["state"] == "running":
             row["output"] = ""
@@ -507,19 +510,7 @@ class Space:
     def action(self, data, sender="user", depth=0, key=None, reply_to=None):
         op, name = data.get("action"), data.get("name")
         if op == "list":
-            return dict(
-                self=sender,
-                agent_limit=self.agent_limit,
-                running_count=self.running_count(),
-                shared=str(self.archive.root),
-                agents=self.agents(),
-                timers=self.schedules(),
-                supports_return_result=True,
-                supports_workers=True,
-                supports_team=True,
-                supports_decisions=True,
-                supports_patrol=True,
-            )
+            return dict(self._overview(self._pending()), self=sender, supports_return_result=True, supports_team=True)
         if op == "team" and sender == "user":
             return self.team(data.get("sid"), data.get("selected"), data.get("detail"))
         if op in ("goal-pause", "goal-resume") and sender == "user":
@@ -563,9 +554,10 @@ class Space:
             with self.db:
                 rework.revoke(self, worker["sid"])
                 self.db.execute("UPDATE agents SET owner_sid=NULL WHERE sid=?", (worker["sid"],))
-                self.archive.bind(self.agent(name))
+                released = self.agent(name)
+                self.archive.bind(released)
             self.archive.emit("worker.released", name)
-            return dict(self.agent(name))
+            return dict(released)
         if sender == "user" and op in ("pin", "close", "reopen"):
             return self.sessions.manage(data)
         if sender == "user" and op == "compare_forks":
@@ -584,11 +576,13 @@ class Space:
             if row["name"] != name:
                 raise Conflict("名称已更新，请重新打开重命名窗口")
             return self.sessions.rename(row["sid"], data.get("new_name"))
-        if sender == "user" and data.get("sid"):
-            name = self.by_sid(data["sid"])["name"]
+        target = self.by_sid(data["sid"]) if sender == "user" and data.get("sid") else None
+        if target:
+            name = target["name"]
         if op == "read":
-            rows = self.history(name, max(1, min(100, int(data.get("limit", 5)))))
-            return [self.brief(r) for r in rows]
+            target = target or self.agent(name)
+            rows = self._history(target, max(1, min(100, int(data.get("limit", 5)))))
+            return [self.brief(row, target) for row in rows]
         if op == "status":
             msg = self.one("SELECT * FROM messages WHERE id=?", data.get("id"))
             if not msg:
@@ -616,7 +610,7 @@ class Space:
             self.archive.emit("trigger.cancelled", sender, trigger=tid)
             self.triggers.status()
             return dict(cancelled=tid)
-        target = self.agent(name)
+        target = target or self.agent(name)
         if op == "send" and data.get("worker") and target["owner_sid"] != self.agent(sender)["sid"]:
             raise RequestError("该会话不是你的 Worker，请用 workers 核对")
         if op in ("send", "timer"):
@@ -626,11 +620,7 @@ class Space:
             if sender != "user" and op == "send" and name == sender:
                 raise RequestError("不允许直接给自己投递消息")
             auto = data.get("return_result", False)
-            if (
-                type(auto) is not bool
-                or auto
-                and (sender == "user" or op != "send" or reply_to)
-            ):
+            if type(auto) is not bool or (auto and (sender == "user" or op != "send" or reply_to)):
                 raise RequestError("仅普通 Agent 委托可请求回传结果")
             key = key or uid()
             token = data.get("request_id") if sender != "user" else None
@@ -685,19 +675,16 @@ class Space:
             approval = self.approvals.get(name)
             if not approval or approval["token"] != data.get("token"):
                 raise Conflict("审批已失效")
+            attention.approval_task(target, approval, attention.approval_turns(self))
             self.client.answer(
                 approval["id"], {"decision": "accept" if data.get("allow") is True else "decline"}
             )
             self.approvals.pop(name)
         elif op == "interrupt":
-            msg = self.one(
-                "SELECT * FROM messages WHERE name=? AND id=? AND state='running'", name, data["id"]
-            )
+            msg = self.one("SELECT turn FROM messages WHERE name=? AND id=? AND state='running'", name, data["id"])
             if not msg:
                 raise Conflict("任务已结束")
-            self.client.request(
-                "turn/interrupt", dict(threadId=self.agent(name)["thread"], turnId=msg["turn"])
-            )
+            self.client.request("turn/interrupt", dict(threadId=target["thread"], turnId=msg["turn"]))
         elif op == "drop":
             with self.db:
                 self.db.execute(
@@ -705,6 +692,14 @@ class Space:
                     (name, data["id"]),
                 )
         elif op == "review":
+            row = self.one("SELECT target_sid FROM messages WHERE name=? AND id=? AND state='unknown'",
+                           name, data["id"])
+            if not row:
+                return {}  # Already resolved, including retries from older clients.
+            attention.check_review(target, row)
+            if "expected_closed_at" in data and (not data.get("sid") or data.get("name") != name
+                                                  or data["expected_closed_at"] != target["closed_at"]):
+                raise Conflict("会话名称或开闭状态已变化，请重新核实后再确认")
             with self.db:
                 self.db.execute(
                     "UPDATE messages SET state='unconfirmed' WHERE name=? AND id=? AND state='unknown'",

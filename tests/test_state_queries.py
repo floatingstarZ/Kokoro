@@ -77,6 +77,21 @@ class StateQueries(unittest.TestCase):
         self.assertEqual(updated["messages"][0]["output"], "新结果")
         self.assertEqual(s.action(dict(action="list"))["agents"], s.agents())
 
+    def test_read_does_not_query_agent_for_each_message(self):
+        with self.s.db:
+            self.s.db.executemany("INSERT INTO messages(id,name,ts,state) VALUES(?,'甲',?,'completed')",
+                                  ((str(i), i) for i in range(100)))
+        queries = []
+        self.s.db.set_trace_callback(queries.append)
+        try:
+            for limit in (1, 100):
+                queries.clear()
+                rows = self.s.action(dict(action="read", name="甲", limit=limit), sender="乙")
+                self.assertEqual(len(rows), limit)
+                self.assertLessEqual(len(queries), 2)
+        finally:
+            self.s.db.set_trace_callback(None)
+
     def test_order_limit_pin_and_early_reply(self):
         s = self.s
         with s.db:

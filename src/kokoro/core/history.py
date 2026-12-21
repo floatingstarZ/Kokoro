@@ -3,17 +3,25 @@
 import re
 import sqlite3
 from contextlib import closing
-from pathlib import Path
 
 from kokoro.errors import Conflict, RequestError
+
+
+def apply_live(row, live):
+    """Apply local turn deltas without leaking final-only replies into the transcript."""
+    if delta := live.get(row["turn"]):
+        row.update({k: v for k, v in delta.items() if k != "final"})
+
+
+def inherited_prefix(space, agent):
+    return space.archive.inherited.get(agent["thread"], ()) if agent["parent_sid"] else ()
 
 
 def _scope(space, sid):
     if not isinstance(sid, str) or not sid or re.search(r"[\ud800-\udfff]", sid):
         raise RequestError("请选择会话")
     agent = space.by_sid(sid)
-    base = space.archive.inherited.get(agent["thread"], ()) if agent["parent_sid"] else ()
-    return agent, base
+    return agent, inherited_prefix(space, agent)
 
 
 def _anchor(db, agent, base, record):
@@ -52,14 +60,18 @@ def history_page(space, sid, before, limit=100, *, around=None, after=None):
     def inherited(lo, hi):
         return [dict(base[i], name=name, record=f"base:{sid}:{len(base)-i}") for i in range(lo, hi)]
 
-    older = limit if before is not None else limit // 2 if around is not None else 0
+    older = limit if before is not None else limit // 2
+    if after is not None:
+        older = 0
     rows = []
     if after is None and rowid is not None:
         rows = space.rows("""
             SELECT m.*, r.answer FROM messages m LEFT JOIN replies r ON r.message=m.id
             WHERE m.name=? AND m.rowid<? ORDER BY m.rowid DESC LIMIT ?
         """, name, rowid, older + 1)
-    start = max(0, end - max(0, older - len(rows)))
+    # Fill any space left before the local rows with a suffix of the fork's prefix.
+    missing = max(0, older - len(rows))
+    start = max(0, end - missing)
     page = dict(messages=inherited(start, end) + rows[:older][::-1],
                 has_more=after is not None or len(rows) > older or start > 0)
     if before is None:
@@ -77,12 +89,10 @@ def history_page(space, sid, before, limit=100, *, around=None, after=None):
         page["messages"].extend(tail[:newer])
     for row in page["messages"]:
         if not row.get("inherited"):
-            # Keep the full Web transcript and the optional final-only TUI reply distinct.
             if row.get("answer") is None:
                 row.pop("answer", None)
             row["record"] = "msg:" + row["id"]
-            if row["turn"] in space.live:
-                row.update({k: v for k, v in space.live[row["turn"]].items() if k != "final"})
+            apply_live(row, space.live)
     return page
 
 
@@ -128,15 +138,14 @@ def _records(db, agent, base, live, start):
 
 
 def search_history(space, sid, query, start=None):
-    if not isinstance(query, str) or not 0 < len(query.strip()) <= 160 or re.search(r"[\ud800-\udfff]", query):
+    query = query.strip() if isinstance(query, str) else ""
+    if not 0 < len(query) <= 160 or re.search(r"[\ud800-\udfff]", query):
         raise RequestError("请输入 1 至 160 个字符")
-    needle = query.strip().casefold()
+    needle = query.casefold()
     hits, more = [], None
     # Pin a WAL snapshot together with the visible deltas. Do not hold the
     # Space lock during a possibly long scan, or materialize the full log.
-    with space.lock:
-        path = Path(space.one("PRAGMA database_list")["file"])
-    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+    with closing(sqlite3.connect(space.database.as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         with space.lock:
             agent, base = _scope(space, sid)
