@@ -154,3 +154,5 @@ v0.11.0 从 `22535d5` 起支持在侧栏[跨 Agent 查看最新回复](v0.11.0/g
 2026-12-21 · [Android 跨网络原型与 USB 配对](v0.14.0/README.md#2026-12-21--android-跨网络原型)
 
 2026-12-21 · [Android App 与设备管理](v0.14.0/README.md#2026-12-21--android-app-与电脑设备管理) · [安装、配对和访问控制](../android/README.md)
+
+2026-12-21 · [飞书私聊与任务回传](feishu.md) · [手机直连与固定入口](../android/README.md#方式一--kokoro-直连) · [集成验证与限制](v0.14.0/README.md#联合验证)
