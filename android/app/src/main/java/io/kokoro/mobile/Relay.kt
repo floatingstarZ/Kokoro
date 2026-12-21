@@ -10,8 +10,11 @@ import okio.Buffer
 import okio.ByteString
 import org.json.JSONObject
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
-/** MQTT 3.1.1 clean session, one subscription, QoS 0 only. All callbacks run on worker. */
+internal val phoneEndpoint = Regex("wss://[a-zA-Z0-9.-]{1,253}(:[0-9]{1,5})?/(link|mqtt)")
+
+/** Direct binary frames or MQTT 3.1.1 over WSS. All callbacks run on worker. */
 internal class Relay(
     private val worker: Handler,
     config: JSONObject,
@@ -23,14 +26,18 @@ internal class Relay(
     private val channel = config.getString("channel")
     private val user = config.optString("user")
     private val password = config.optString("password")
-    private var socket: WebSocket? = client.newWebSocket(
-        Request.Builder().url(config.getString("endpoint"))
-            .header("Sec-WebSocket-Protocol", "mqtt").build(), this
-    )
+    private val endpoint = config.getString("endpoint")
+    private val direct = endpoint.endsWith("/link")
+    private val request = Request.Builder().url(endpoint).apply {
+        if (direct) header("Authorization", "Bearer $channel")
+        else header("Sec-WebSocket-Protocol", "mqtt")
+    }.build()
+    private var socket: WebSocket? = (if (direct) directClient else client).newWebSocket(request, this)
     private var pingPending = false
 
     private companion object {
         val client = OkHttpClient.Builder().followRedirects(false).build()
+        val directClient = client.newBuilder().pingInterval(20, TimeUnit.SECONDS).build()
         const val MAX_PACKET = 4 * 1024 * 1024
     }
 
@@ -54,7 +61,9 @@ internal class Relay(
 
     override fun onOpen(webSocket: WebSocket, response: Response) {
         worker.post {
-            if (socket != null) send(0x10) {
+            if (socket == null) return@post
+            if (direct) return@post ready()
+            send(0x10) {
                 field("MQTT")
                 writeByte(4)
                 writeByte(if (user.isEmpty()) 2 else if (password.isEmpty()) 130 else 194)
@@ -68,9 +77,13 @@ internal class Relay(
         }
     }
 
-    fun publish(payload: ByteString) = send(0x30) {
-        field("$channel/in")
-        write(payload)
+    fun publish(payload: ByteString) {
+        if (direct) {
+            if (socket?.send(payload) != true) failed("连接已断开")
+        } else send(0x30) {
+            field("$channel/in")
+            write(payload)
+        }
     }
 
     override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
@@ -78,6 +91,7 @@ internal class Relay(
             if (socket == null) return@post
             try {
                 require(bytes.size <= MAX_PACKET)
+                if (direct) return@post receive(bytes)
                 incoming.write(bytes)
                 while (socket != null && readPacket()) continue
             } catch (_: Exception) {

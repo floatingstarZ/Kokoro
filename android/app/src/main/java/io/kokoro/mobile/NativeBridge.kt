@@ -46,7 +46,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
                 val call = prepare(id, body)
                 if (paired) relay?.publish(call.packet)
                 else if (relay == null) {
-                    require(settings.getString("endpoint").matches(Regex("wss://[a-zA-Z0-9.-]+(:[0-9]+)?/mqtt")))
+                    require(settings.getString("endpoint").matches(phoneEndpoint))
                     relay = Relay(worker, settings, ::handshake, ::receive, ::disconnect)
                 }
             } catch (_: Exception) {

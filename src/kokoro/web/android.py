@@ -2,6 +2,7 @@
 import argparse
 import base64
 import fcntl
+import hmac
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+from urllib.parse import urlsplit
 
 from kokoro.runtime import machine_dir, space_dir
 from kokoro.tui.attach import api_client
@@ -47,6 +49,8 @@ class Devices:
         link = DeviceLink(self.handle, [base64.b64decode(k) for k in config["keys"]])
         link.channel = config["channel"]
         self.link = link
+        if config["endpoint"].endswith("/link"):
+            return
         try:
             self.client = self.dial(link, **self.relay)
         except SystemExit as exc:
@@ -63,6 +67,12 @@ class Devices:
             return dict(name=self.device.get("name", ""), status=self.device["status"],
                         last_seen=self.last_seen, write=self.device.get("write", False),
                         qr=self.qr if time.monotonic() < self.deadline else "")
+
+    def current_link(self):
+        with self.lock:
+            if self.device["status"] == "unpaired" and time.monotonic() >= self.deadline:
+                return None
+            return self.link
 
     def action(self, action):
         with self.lock:
@@ -168,16 +178,62 @@ def relay_config(path):
     return cfg
 
 
+def direct_config(endpoint):
+    if not re.fullmatch(r"wss://[a-zA-Z0-9.-]{1,253}(?::[0-9]{1,5})?/link", endpoint):
+        raise ValueError("手机直连地址须为 wss://域名/link")
+    if urlsplit(endpoint).port == 0:
+        raise ValueError("直连端口无效")
+    return {"endpoint": endpoint}
+
+
+def start_direct(manager, port):
+    """Only encrypted phone frames reach this listener. TLS terminates at the proxy."""
+    from websockets.exceptions import ConnectionClosed
+    from websockets.sync.server import serve
+
+    def authorize(ws, request):
+        link = manager.current_link()
+        if request.path != "/link" or request.headers.get_all("Origin") or link is None:
+            return ws.respond(404, "Not found")
+        auth = request.headers.get_all("Authorization")
+        if len(auth) != 1 or not hmac.compare_digest(auth[0].encode(), b"Bearer " + link.channel.encode()):
+            return ws.respond(403, "Forbidden")
+        ws.link = link
+
+    def handle(ws):
+        try:
+            while True:
+                packet = ws.recv(timeout=60)
+                if not isinstance(packet, bytes):
+                    return ws.close(1003)
+                # Devices.handle checks link identity and permissions under its lock.
+                answer = ws.link.exchange(packet)
+                if answer is None or manager.current_link() is not ws.link:
+                    return ws.close(1008)
+                ws.send(packet[:12] + answer)
+        except (ConnectionClosed, TimeoutError):
+            pass
+
+    server = serve(handle, "127.0.0.1", port, process_request=authorize, compression=None,
+                   max_size=100_000, max_queue=4, open_timeout=5, close_timeout=2, server_header=None)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
 def main():
     from kokoro.web.phone_admin import start_admin
     p = argparse.ArgumentParser(description=__doc__)
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--relay", type=Path, help="Private WSS MQTT profile")
+    source.add_argument("--direct", metavar="WSS_URL", help="Public WSS URL ending in /link")
+    p.add_argument("--port", type=int, help="Loopback port for --direct (default 18781)")
     source.add_argument("--trial", action="store_true", help="Temporary public broker, non-sensitive testing only")
     p.add_argument("-C", type=Path, default=Path.cwd())
     p.add_argument("--temporary", action="store_true", help="Forget device on exit and stop after eight hours")
     p.add_argument("--usb", action="store_true", help="Provision the debug APK on one trusted Android device")
     args = p.parse_args()
+    if args.port is not None and (not args.direct or not 1 <= args.port <= 65535):
+        p.error("--port 仅用于 --direct，范围 1–65535")
     os.umask(0o077)
     cwd = args.C.resolve()
     root = space_dir(cwd)
@@ -192,9 +248,13 @@ def main():
         except BlockingIOError:
             p.error("设备管理已在运行")
         temporary = args.temporary or args.trial
+        direct = None
         try:
+            relay = direct_config(args.direct) if args.direct is not None else relay_config(args.relay)
             manager = Devices(":memory:" if temporary else directory / "devices.sqlite",
-                              relay_config(args.relay), api_client(address, cwd))
+                              relay, api_client(address, cwd))
+            if args.direct:
+                direct = start_direct(manager, args.port or 18781)
         except (ValueError, OSError) as exc:
             p.error(str(exc))
         server = start_admin(manager)
@@ -212,6 +272,8 @@ def main():
                 subprocess.run(adb + ["am start -n " + package + "/.MainActivity"], check=True, timeout=10)
             done.wait(8 * 3600 if temporary else None)
         finally:
+            if direct:
+                direct.shutdown()
             server.shutdown()
             server.server_close()
             manager.close()

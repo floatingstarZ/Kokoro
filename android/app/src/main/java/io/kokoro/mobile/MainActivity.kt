@@ -167,7 +167,7 @@ class MainActivity : ComponentActivity() {
             val data = JSONObject(raw)
             require(data.keys().asSequence().all { it in setOf("endpoint", "channel", "keys", "user", "password") })
             val endpoint = data.getString("endpoint")
-            require(endpoint.matches(Regex("wss://[a-zA-Z0-9.-]{1,253}(:[0-9]{1,5})?/mqtt")))
+            require(endpoint.matches(phoneEndpoint))
             require(endpoint.toUri().port in -1..65535)
             require(data.getString("channel").matches(Regex("kokoro/[0-9a-f]{48}")))
             val keys = data.getJSONArray("keys")
