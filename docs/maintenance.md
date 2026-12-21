@@ -1,18 +1,28 @@
 # KoKoRo 源码与故障排查
 
-`main_test` 从稳定版 v0.11.0（`b51f330`）分出。以下路径适用于源码工作树。Space 的目录计算、会话 ID 和迁移格式保持不变。
+本文对应公开仓库的 [v0.13.0](v0.13.0/README.md#公开主线验收)。新用户请从[首次使用](guide.md)开始。早期 `main_test` 的验证记录保留在文末。
 
 ## 从入口找到实现
 
-`./nightly.sh web` 与 `./nightly.sh tui` 经 [src/kokoro_web.py](../src/kokoro_web.py) 启动。Python 的 [kokoro.cli](../src/kokoro/cli.py) 也把显式的 `web` 和 `tui` 命令交给同一个启动器。旧的实验命令仍由原来的命令行解析器处理。
+`./nightly.sh web` 与 `./nightly.sh tui` 经 [kokoro_web.py](../src/kokoro_web.py) 进入 [launcher.py](../src/kokoro/web/launcher.py)。安装版的 [kokoro.cli](../src/kokoro/cli.py) 也把这两个命令交给同一启动器。调试前先确认项目和实际加载的源码。
 
-| 原先在 `exps/002_agent_network/` 中的文件 | 现在的位置与职责 |
+| 要确认什么 | 从哪里查 |
 | --- | --- |
-| `web.py` | [launcher.py](../src/kokoro/web/launcher.py) 发现和复用服务，[server.py](../src/kokoro/web/server.py) 处理 HTTP 请求 |
-| `space.py` | [space.py](../src/kokoro/core/space.py) 管理共享状态和调度，[sessions.py](../src/kokoro/core/sessions.py) 管理会话，[delivery.py](../src/kokoro/core/delivery.py) 投递消息和处理事件，[client.py](../src/kokoro/codex/client.py) 与 Codex 通信 |
-| `app.js` | [web/static/](../src/kokoro/web/static/) 下的 `app.js` 协调页面，`api.js` 处理请求，`sessions.js` 管理会话菜单，`collaboration.js` 展示委托与回信，`network.js` 绘制星图 |
-| `tui.py`、`team.py` | [tui/](../src/kokoro/tui/) 下的 `dashboard.py` 和 `team.py`，原生终端接入在 `attach.py` |
-| `*_checks.py`、`*_checks.cjs` | [tests/network/](../tests/network/)，从仓库根目录按 [README](../README.md#运行隔离专项测试) 运行 |
+| 当前服务和共享目录 | `./nightly.sh web status -C "$P"` 和 `./nightly.sh web path -C "$P"`。单独查询不会创建或迁移 Space。 |
+| 加载哪份源码 | `./nightly.sh web open -C "$P"` 会启动或复用服务，摘要中看 **Code**。默认使用项目副本。调试仓库本身时按[切换步骤](guide.md#更新已有项目的运行代码)从停服状态用 `--global` 启动。 |
+| 服务记录与日志 | [runtime.py](../src/kokoro/runtime.py) 的 `machine_dir` 计算路径。默认布局下，服务控制信息和 `web.log` 留在本机 `~/.local/share/kokoro/runtime/` 下对应的子目录。优先看启动失败时给出的日志路径。 |
+
+### 按现象定位
+
+| 现象 | 入口与要核对的内容 |
+| --- | --- |
+| 项目移动后会话为空 | [runtime.py](../src/kokoro/runtime.py) 计算目录，[local.py](../src/kokoro/web/local.py) 检查项目代码来源。先看 `-C`、`KOKORO_SPACES` 和 `.kokoro/id`，再看 [archive.py](../src/kokoro/core/archive.py) 的会话导入。 |
+| 状态或待办对不上 | [space.py](../src/kokoro/core/space.py) 生成快照，[attention.py](../src/kokoro/core/attention.py) 核对原任务、会话与审批，[server.py](../src/kokoro/web/server.py) 决定是否复用页面快照。写入时会再次校验。 |
+| 回信没有对应委托 | [delivery.py](../src/kokoro/core/delivery.py) 处理完成事件，[network.js](../src/kokoro/web/static/network.js) 按双方 SID 画线，[trace.js](../src/kokoro/web/static/trace.js) 依消息 ID 查询委托与回信。避免按显示名称关联同名会话。 |
+| 检索命中后位置跳动 | [history.py](../src/kokoro/core/history.py) 负责分页与继承记录标识，[reader.js](../src/kokoro/web/static/reader.js) 保存可见位置，[history-search.js](../src/kokoro/web/static/history-search.js) 处理命中与返回。 |
+| TUI 的选中行或表单异常 | [dashboard.py](../src/kokoro/tui/dashboard.py) 管导航，[rows.py](../src/kokoro/tui/rows.py) 管会话树，[inputs.py](../src/kokoro/tui/inputs.py) 管输入。记录与 Goal 分别见 [reader.py](../src/kokoro/tui/reader.py) 和 [goals.py](../src/kokoro/tui/goals.py)。 |
+
+对应测试见[功能与套件](verification.md#功能与套件)。[当前验收](verification.md#本版验收)列出两端实测结果。
 
 原实验目录只为 `web.py` 和 `web_checks.py` 保留命令入口。例如以下专项检查仍可直接运行。
 
@@ -40,13 +50,17 @@ nightly/.venv/bin/python -Bu exps/002_agent_network/web_checks.py test_portable
 
 页面可见时，网络中断或 HTTP 5xx 不会停止状态轮询。连接恢复后，终端状态和星图会自动更新。后台标签页暂停轮询，切回时再刷新。状态轮询只读取数据，不会自动重发任务。提交任务后如果连接中断，先核对原委托、原生记录和实际产物。自动重发可能重复执行任务。
 
-## 本次验证范围
+## 历史记录 · main_test
+
+以下为从 v0.11.0 分出的 `main_test` 在合回主线前的记录，保留当时的分支状态和测试数字。
+
+### 本次验证范围
 
 在 `15e69f3` 上，macOS 通过 217 项检查，包含 Chromium 交互、原生终端、项目单元测试和 nightly。Linux ARM64 虚拟机通过 111 项检查，覆盖启动器、Web 服务、协作、决策、TUI 和后台版本识别。两端的用例有重叠。测试使用临时 Space 和本地模拟模型。
 
 另在临时工作树中整合 v0.12.0（`fdc1934`），手动处理两处直接删除和异常分类的冲突后，偏好、删除、会话迁移、浏览器和版本检查共 17 项通过。后续整合仍需保留 v0.12.0 的删除条件，并把状态冲突映射为 `Conflict`。这些 v0.12.0 功能未并入本分支。
 
-## Web 对照复验
+### Web 对照复验
 
 以 `main` 的 `b51f330` 为基准，使用独立的临时 Space、Chromium、真实 Codex CLI 和本地模拟模型。复跑了会话、分叉、终端滚动、多标签页、Worker、协作回信、星图、决策分身、Goal、定时消息和触发器。原生子代理星图用合成事件验证。并发改名冲突仍提示用户重新打开窗口，HTTP 状态码由 400 细分为 409。
 

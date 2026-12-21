@@ -140,3 +140,9 @@ v0.11.0 从 `22535d5` 起支持在侧栏[跨 Agent 查看最新回复](v0.11.0/g
 ### v0.13.0 项目工作空间
 
 [项目内存储、旧版迁移与备份](v0.13.0/README.md)
+
+### v0.13.0 · 公开主线与协作体验
+
+2026-12-21 · [公开仓库 PR #1](https://github.com/floatingstarZ/Kokoro/pull/1) 已合入 [main（a0f1a7a）](https://github.com/floatingstarZ/Kokoro/commit/a0f1a7a79374d35275ca3f7f4b6034c9fca2c057)。从本版起，开发与合并均在公开仓库进行。各版从稳定的 `main` 创建 `version/vX.Y.Z` 分支，验收后经 Pull Request 合入。页首的 nightly 和包版本信息属于早期记录。当前包版本由 [WEB_VERSION](../src/kokoro/runtime.py) 提供。
+
+[项目迁移与运行代码](v0.13.0/README.md) · [记录检索与字号](guide.md#找会话和找记录) · [星图与 Goal 验收](guide.md#追踪委托与回信) · [TUI 与 SSH](guide.md#在终端接着用) · [两端验证及限制](verification.md#本版验收) · [维护与排障](maintenance.md)
