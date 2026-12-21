@@ -574,6 +574,62 @@ class WebLab(Lifecycle):
         for text in ("inherited-text", "child-text", "leaf-text"):
             self.assertIn(text, self.server.inputs[-1])
 
+    def test_workspace_move(self):
+        # Exercise the default layout with a real thread and a local fake model.
+        self.s.close()
+        os.environ.pop("KOKORO_SPACES", None)
+        os.environ["HOME"] = str(self.work)
+        self.server.release.set()
+        project = self.work / "项目 A"
+        project.mkdir()
+        self.s = Space(project)
+        dev = self.s.sessions.create("开发")["sid"]
+        self.s.action(dict(action="pin", sid=dev, pinned=True))
+        self.s.action(dict(action="send", name="开发", text="before-move"))
+        self.until(lambda: self.done("开发", 1))
+        thread = self.s.agent("开发")["thread"]
+        worker = self.s.action(dict(action="worker", owner_sid=dev, name="助手"))
+        self.s.action(dict(action="fork", sid=dev, name="开发", new_name="分叉"))
+        (self.s.archive.root / "workspace/report.txt").write_text("ok")
+        self.s.close()
+
+        moved = project.rename(self.work / "项目 B")
+        self.s = Space(moved)
+        self.assertEqual(self.s.archive.root, moved / ".kokoro/shared")
+        self.assertEqual((self.s.archive.root / "workspace/report.txt").read_text(), "ok")
+        self.assertFalse(self.s.archive.errors)
+        self.assertEqual(self.s.by_sid(dev)["thread"], thread)
+        self.assertTrue(self.s.by_sid(dev)["pinned"])
+        self.assertEqual(self.s.by_sid(worker["sid"])["owner_sid"], dev)
+        self.assertEqual(self.s.agent("分叉")["parent_sid"], dev)
+        self.assertEqual(self.s.history("分叉")[0]["body"], "before-move")
+        self.s.action(dict(action="send", name="开发", text="after-move"))
+        self.until(lambda: self.done("开发", 2))
+        self.assertIn("before-move", self.server.inputs[-1])
+        self.assertIn("after-move", self.server.inputs[-1])
+        self.assertEqual(self.s.agent("开发")["thread"], thread)
+        self.assertEqual(self.s.client.env["KOKORO_SPACE"], str(self.s.archive.root))
+        self.s.close()
+
+        # Finder, cp and normal copytree can lose hard links. A copied workspace
+        # must have its own writable native session and never mutate the source.
+        clone = self.work / "项目 C"
+        shutil.copytree(moved, clone)
+        self.s = Space(clone)
+        self.assertFalse(self.s.archive.errors)
+        self.assertEqual(self.s.load("开发"), thread)
+        session = self.s.archive.paths[thread]
+        native, = (clone / ".kokoro/state/sessions").rglob("*-" + thread + ".jsonl")
+        self.assertTrue(native.samefile(session))
+        self.assertFalse(session.samefile(moved / session.relative_to(clone)))
+        self.s.close()
+        # Reject a genuinely conflicting copy, even if its size is unchanged.
+        native.unlink()
+        native.write_bytes(b"x" * session.stat().st_size)
+        self.s = Space(clone)
+        self.assertIn("冲突", self.s.archive.errors["开发"])
+        self.assertTrue(native.read_bytes().startswith(b"x"))
+
     def test_portable(self):
         from kokoro.runtime import public_dir
 

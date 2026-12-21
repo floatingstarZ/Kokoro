@@ -31,6 +31,7 @@ export NODE_PATH="$PW_ROOT/node_modules"
 | 模式 | 套件 | 覆盖内容 |
 | --- | --- | --- |
 | quick | [tests](../tests/) 的 `test_gate.py`、`test_infra.py`、`test_sessions.py` | 干预策略、回放、代理采集、会话持久化与恢复 |
+| quick | `test_state_queries.py`、`test_web_refresh.py` | 队列索引、跨连接变化、快照失效、条件响应和消息归属 |
 | quick | [nightly/tests](../nightly/tests/) 的 `test_input.py`、`test_resilience.py`、`test_rules.py`、`test_terminal.py` | 输入协议、故障恢复、定时与触发规则、模拟 CLI 的终端会话 |
 | quick | `launcher`、`subagent` | 后台探测与端口处理、合成原生子代理事件的投影和去重 |
 | quick | `team`、`tui_timer_flow` | Textual 团队导航、定时表单、重复提交与断线处理 |
@@ -39,6 +40,10 @@ export NODE_PATH="$PW_ROOT/node_modules"
 | full | `peer`、`rework`、`preferences` | 委托回信、重试、返工上限、偏好读写与身份边界 |
 | full | `decision`、`alignment`、`version` 及同名浏览器脚本 | 分身、Goal、巡检、对齐试验、版本提示与后台变更 |
 | full | `tabs` 驱动 `tabs`、`delete`、`preferences`、`reply`、`reply_window`、`history_scroll`，`reading_resume` 驱动同名脚本 | 多标签页、删除冲突、偏好展示、回信窗口、桌面与窄屏阅读位置 |
+| full | `history_page`、`history_search`、`needs_attention` 及其浏览器脚本 | 翻页、分叉、上下文、审批替换、旧记录核对和重复点击 |
+| full | `goal_summary` 及 Node 的 `goal_progress`、`font`、`refresh` | 验收证据、遗漏状态、字号、原生终端尺寸与多页刷新 |
+| full | `star_summary` 及 Node 的 `star_navigation`、`network_trace` | 团队定位、同名会话、消息去向、回信链与异常数据 |
+| full | `tui_reader`、`tui_goal_control` | 只读记录、分页、查找、创建 Goal 和巡检操作 |
 | full | `tui_pty` | pyte 模拟 80×24 终端，验证按键、选中项、删除冲突和接入 |
 | full | Node 的 `flow`、`flow_trace`、`network`、`subagent`、`compare` | Chromium 里的协作追溯、断线恢复、星图、原生子代理展示和分叉对比。`compare_checks.py` 准备临时数据并启动对应的 Node 测试 |
 

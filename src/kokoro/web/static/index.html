@@ -12,9 +12,14 @@
 <script defer src="/compare.js"></script>
 <script defer src="/app.js"></script>
 <script defer src="/api.js"></script>
+<script defer src="/history-search.js"></script>
+<script defer src="/reader.js"></script>
 <script defer src="/sessions.js"></script>
+<script defer src="/attention.js"></script>
+<script defer src="/goals.js"></script>
 <script defer src="/collaboration.js"></script>
 <script defer src="/network.js"></script>
+<script defer src="/trace.js"></script>
 <script defer src="/alignment.js"></script>
 </head>
 <body>
@@ -61,6 +66,10 @@
     <button id="repliesBtn" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 17H3V4h18v13h-9l-6 4v-4zM7 9h10M7 13h6"/></svg>最新回复<span id="replyCount" hidden></span></button>
     <a href="#network" id="networkLink"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6" cy="13" r="3"/><circle cx="17" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.4 11 6.5-4.5M8.5 14.5l7 3.5M17 8l1 8"/></svg>协作星图<span>实时</span></a>
   </div>
+  <button id="attentionBtn" aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM10 20a3 3 0 0 0 4 0"/></svg>
+    需要我处理<b id="attentionCount">…</b><svg><use href="#chevron"/></svg>
+  </button>
   <div class="label">Agents <span id="count"></span>
     <button id="terminalsBtn" title="查看终端状态" aria-label="查看终端状态"><svg><use href="#cliIcon"/></svg>终端 <span id="terminalCount">0</span></button>
     <button class="icon" id="searchBtn" aria-label="搜索会话" title="搜索会话"><svg><use href="#searchIcon"/></svg></button><button class="icon" data-new title="新建 Agent" aria-label="新建 Agent"><svg><use href="#plus"/></svg></button>
@@ -80,11 +89,13 @@
     <div id="views" hidden>
       <button id="toCLI" class="chosen"><svg><use href="#cliIcon"/></svg>终端</button><button id="toLog"><svg><use href="#listIcon"/></svg><span id="logLabel">记录</span></button>
     </div>
+    <button id="fontBtn" class="icon" popovertarget="fontPanel" title="调整字号" aria-label="调整字号">Aa</button>
     <button class="primary" id="reopen" hidden><svg><use href="#refreshIcon"/></svg>重新打开</button>
     <button class="icon" id="details" title="会话详情" aria-label="会话详情" hidden><svg><use href="#info"/></svg></button>
     <button class="icon" id="closeSession" title="关闭会话" aria-label="关闭会话" hidden><svg><use href="#close"/></svg></button>
   </header>
   <div id="notice" role="alert" hidden></div>
+  <div id="attentionBar" hidden></div>
   <section id="goalBar" hidden></section>
   <div id="welcome" hidden>
     <svg viewBox="0 0 296 140" width="296" aria-hidden="true">
@@ -103,7 +114,47 @@
     <div id="terminal"></div>
     <div id="termStatus" role="status" hidden><span></span><button class="primary" id="retry" hidden>重新接入</button></div>
   </section>
-  <div id="scroll" hidden><div id="messages"></div></div>
+  <div id="historyStack">
+    <div id="scroll" hidden>
+      <div id="logArchive" class="archived" hidden></div>
+      <button id="older" type="button" aria-live="polite" hidden>加载更早记录</button>
+      <div id="messages"></div>
+    </div>
+    <div id="logNav" hidden>
+      <button id="historyFind" type="button" aria-controls="historyPane" hidden><svg aria-hidden="true"><use href="#searchIcon"/></svg>搜索记录</button>
+      <button id="logGap" type="button" aria-live="polite" hidden></button>
+      <button id="latest" type="button" hidden>↓ 返回最新</button>
+    </div>
+    <section id="historyPane" aria-label="搜索当前会话记录" hidden>
+      <div class="findHead">
+        <form id="findForm" role="search">
+          <div class="field">
+            <svg aria-hidden="true"><use href="#searchIcon"/></svg>
+            <input id="findText" type="search" placeholder="搜索本会话的提问和答复" aria-label="问答关键词" autocomplete="off" spellcheck="false">
+          </div>
+          <button type="submit" class="primary" id="findSubmit">搜索</button>
+        </form>
+        <div id="findReturn" hidden>
+          <button id="findBack" type="button">‹&nbsp; 返回结果</button>
+          <span id="findLabel"></span>
+        </div>
+        <button id="findClose" type="button">回到原处</button>
+      </div>
+      <div id="findNote" role="status" hidden></div>
+      <div id="findHits" aria-label="搜索结果" tabindex="-1"></div>
+      <div id="findContext" aria-label="命中上下文" tabindex="-1" hidden></div>
+      <div id="findPages" class="findFoot" hidden>
+        <button id="findPrev" type="button">上一页</button>
+        <span id="findCount"></span>
+        <button id="findNext" type="button">下一页</button>
+      </div>
+      <div id="findBrowse" class="findFoot" hidden>
+        <button id="findOlder" type="button">更早记录</button>
+        <button id="findTarget" type="button">回到命中</button>
+        <button id="findNewer" type="button">较新记录</button>
+      </div>
+    </section>
+  </div>
   <div id="bottom" hidden>
     <div id="approval"></div>
     <form id="composer">
@@ -125,28 +176,56 @@
     <div id="netLive">正在连接</div>
   </div>
   <div id="sky">
-    <div class="skyTitle">
-      <h1 id="mapTitle">协作星图</h1><span id="netSpace"></span>
-      <button id="showAll" hidden>返回全图</button>
-    </div>
-    <div class="netTools">
-      <button id="zoomOut" aria-label="缩小">−</button><button id="fit" title="重置视图">100%</button><button id="zoomIn" aria-label="放大">+</button>
+    <div class="skyHead">
+      <div class="skyTitle">
+        <h1 id="mapTitle">协作星图</h1><span id="netSpace"></span>
+        <button id="showAll" title="清除定位和筛选，返回全景" hidden>返回全图</button>
+      </div>
+      <div class="netSearch">
+        <svg aria-hidden="true"><use href="#searchIcon"/></svg>
+        <input id="starSearch" type="search" placeholder="搜索 Agent 名称或 SID" aria-label="搜索 Agent 名称或 SID"
+          autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="starResults">
+        <div id="starResults" role="listbox" aria-label="定位 Agent" hidden></div>
+      </div>
+      <div class="netTools">
+        <button id="zoomOut" aria-label="缩小">−</button><button id="fit" title="重置视图">100%</button><button id="zoomIn" aria-label="放大">+</button>
+      </div>
     </div>
     <div id="emptyMap" hidden>暂无 Agent，可返回主页新建。</div>
     <svg id="atlas" aria-label="Agent 关系图" viewBox="0 0 960 640">
       <g id="orbits"></g>
     </svg>
-    <div class="netKey"><span>Worker</span><span>分叉</span><span class="twinKey">KoKoRo</span><span id="patrolKey" hidden>巡检</span><span>消息方向</span><span>待回信</span></div>
+    <div class="netKey" role="group" aria-label="按关系探索">
+      <button data-kind="" aria-pressed="true">全部</button>
+      <button data-kind="ownership" title="负责人 → Worker">Worker</button>
+      <button data-kind="fork" title="来源 → 分叉">分叉</button>
+      <button data-kind="decision" title="主 Agent → KoKoRo 决策分身">KoKoRo</button>
+      <button data-kind="patrol" id="patrolKey" title="巡检对象 → 巡检员" hidden>巡检</button>
+      <button data-kind="signal" title="发送者 → 接收者">消息</button>
+      <button data-kind="due" title="待回信的消息方向">待回信</button>
+    </div>
   </div>
   <div class="inbox">
     <div id="inspector"></div>
     <div class="netTabs">
+      <button aria-pressed="false" id="relationTab">关系 <b id="relationCount">0</b></button>
       <button aria-pressed="true" id="allMail">消息动态</button>
       <button aria-pressed="false" id="dueMail">待回信 <b id="dueCount">0</b></button>
     </div>
+    <div id="relations" hidden></div>
     <div id="traffic"></div>
-    <div id="netScope"></div>
+    <section id="netTrace" aria-label="任务追踪" hidden>
+      <div class="traceBar"><button id="traceBack">← 返回</button><b>任务追踪</b><button id="traceRefresh">手动刷新</button></div>
+      <small id="traceUpdate" role="status" hidden></small>
+      <div id="traceSteps" aria-live="polite" tabindex="0"></div>
+    </section>
+    <div id="netScope"><span id="netHint"></span><button id="verifyMail" hidden></button></div>
   </div>
+</section>
+<section id="fontPanel" popover aria-label="字号设置">
+  <div><strong>字号</strong><button id="fontReset">恢复默认</button></div>
+  <div id="logFont">记录<button aria-label="减小记录字号">−</button><output></output><button aria-label="增大记录字号">+</button></div>
+  <div id="cliFont">终端<button aria-label="减小终端字号">−</button><output></output><button aria-label="增大终端字号">+</button></div>
 </section>
 <div id="menu" popover></div>
 <dialog id="comparison" aria-labelledby="compareTitle">

@@ -8,9 +8,10 @@ import time
 import unittest
 from pathlib import Path
 from http.server import ThreadingHTTPServer
+from unittest.mock import Mock
 from urllib.request import urlopen
 
-from kokoro.infra.app_server import AppServerClient, AppServerConfig
+from kokoro.infra.app_server import AppServerClient, AppServerConfig, AppServerTimeout
 from kokoro.infra.session_store import IdempotencyConflict, SessionStore
 from kokoro.infra.sessions import SessionController
 from kokoro.infra.supervisor import SupervisorHost
@@ -106,6 +107,19 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(resumed["result"]["session"]["native_thread_id"], "native-thread-1")
             second_client.disconnect(mark_disconnected=False)
             reopened.close()
+
+    def test_timeout_replays_receipt_without_starting_another_turn(self) -> None:
+        with tempfile.TemporaryDirectory() as root, SessionStore(Path(root) / "sessions.sqlite") as store:
+            sid = store.create_session(workspace=root, native_thread_id="native", status="idle").session_id
+            client = Mock(connected=True, store=store)
+            client.start_turn.side_effect = AppServerTimeout("timeout")
+            controller = SessionController(store, client)
+            first = controller.send(sid, "hello", request_id="once")
+            replay = controller.send(sid, "hello", request_id="once")
+            self.assertEqual(first["result"]["session"]["status"], "unknown")
+            self.assertEqual(replay["request"]["status"], "unknown")
+            self.assertEqual(replay["result"], first["result"])
+            client.start_turn.assert_called_once()
 
     def test_unknown_turn_is_not_retried_implicitly(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

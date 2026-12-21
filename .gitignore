@@ -22,6 +22,8 @@ repos/*/
 /history/
 /output/
 .ruff_cache/
+.kokoro/
+.kokoro-init-*/
 
 # Local credentials, session databases and native recordings
 .env.*

@@ -26,7 +26,7 @@ function sharedView(tab){
   const rules=data.triggers?.rules||[],errors=Object.entries(data.triggers?.errors||{});
   const tabs={...(data.rule_editor?{flow:"协作"}:{}),rules:"触发器",events:"事件",members:"会话"};
   replace("sharedTabs",Object.entries(tabs).map(([key,label])=>`<button type="button" data-tab="${key}" aria-pressed="${key===tab}">${label}</button>`).join("")+
-    (tab==="rules"&&data.rule_editor?'<button type="button" class="primary" id="newRule" '+(data.agents.some(a=>!a.closed_at)?"":"disabled")+'>新建规则</button>':""));
+    (tab==="rules"&&data.rule_editor?'<button type="button" class="primary" id="newRule" '+(data.open.length?"":"disabled")+'>新建规则</button>':""));
   const row=(label,detail,extra,warning=false)=>`<div class="sharedRow"><i class="dot ${warning?"failed":"idle"}"></i>
     <div><b>${esc(label)}</b><small>${esc(detail)}</small></div><time>${esc(extra)}</time></div>`;
   let html="";
@@ -109,7 +109,7 @@ $("preferencesBtn").onclick=()=>{
       const previous=author.value;
       author.replaceChildren(new Option("全部 Agent",""));
       for(const note of notes){
-        note.label=data.agents.find(a=>a.sid===note.sid)?.name||note.name;
+        note.label=data.bySid.get(note.sid)?.name||note.name;
         author.add(new Option(note.label+" · "+note.sid.slice(0,8),note.sid,false,note.sid===previous));
       }
       query.oninput=author.onchange=render;
@@ -125,9 +125,13 @@ $("preferencesBtn").onclick=()=>{
 $("rulesBtn").onclick=()=>openShared("rules");
 const resultTitle=m=>m.name+" · "+(states[m.state]||m.state);
 const resultOutput=m=>m.output||"暂无最终答复";
-async function resultStatus(id){
+async function resultStatus(id,goal,source){
   const m=await api({action:"status",id});
   if(m.id!==id)throw Error("消息 ID 不一致");
+  if(goal){
+    checkGoalRecord(m,goal,source);
+    if(m.state==="running")return {...m,state:goalJobState(m,data.bySid.get(m.target_sid))};
+  }
   return m;
 }
 // Show both ends of long reports, including conclusions at the bottom.
@@ -161,11 +165,13 @@ async function refreshResult(links,m){
   links.loading=true;
   try{
     if(!m){
-      m=await resultStatus(links.dataset.message);
+      m=await resultStatus(links.dataset.message,links.goal,links.source);
       if(!visible())return;
       const title=resultTitle(m);
       if($("title").textContent!==title)$("title").textContent=title;
     }
+    if(links.goal)links.source=m;
+    if(links.goal?.item)$("resultAcceptance").hidden=false;
     $("resultFailure").textContent="";
     const link=(label,id)=>`<section><button type="button" data-result="${esc(id)}">${label} · <span>查询中…</span><small>${esc(id)}</small></button><div></div></section>`;
     const parent=$("resultParent"),main=$("resultMain");
@@ -177,7 +183,7 @@ async function refreshResult(links,m){
       const status=b.querySelector("span"),card=b.nextElementSibling;
       const original=parent.contains(b),id=b.dataset.result;
       try{
-        const r=await resultStatus(id);
+        const r=await resultStatus(id,links.goal,m);
         if(!visible())return;
         if(original ? r.replies&&!r.replies.includes(m.id) : r.reply_to!==m.id)throw Error("关联已变化");
         const state=states[r.state]||r.state;
@@ -193,7 +199,17 @@ async function refreshResult(links,m){
       }
     }));
   }catch(e){
-    if(visible())$("resultFailure").textContent="回信查询失败 · "+e.message;
+    if(visible()){
+      if(links.goal){
+        $("title").textContent="团队记录读取失败";
+        if(links.goal.item)$("resultAcceptance").hidden=true;
+        replace("resultParent","");
+        replace("resultReplies","");
+        $("resultMain").replaceChildren();
+        $("resultMain").record=null;
+      }
+      $("resultFailure").textContent="回信查询失败 · "+e.message;
+    }
   }finally{links.loading=false}
 }
 // Keep the entry row, even after following links or receiving new messages.
@@ -216,22 +232,31 @@ async function openResult(button,back,anchor){
   button.disabled=true;
   $("error").textContent="";
   try{
-    const m=await resultStatus(button.dataset.result);
+    const goal=back==="goal"?anchor:null;
+    const m=await resultStatus(button.dataset.result,goal,button.closest("#resultLinks")?.source);
     if(!valid())return;
     const type=m.timer_id?"触发消息":m.reply_to?"回信":m.sender==="user"?"输入":"委托";
     const trace=back!=="rules"&&(type==="委托"||type==="回信");
-    show(resultTitle(m),`<div class="ruleDetail">
+    show(resultTitle(m),`<div class="ruleDetail${goal?" goalDetail":""}">
+      ${goal?.item?`<section id="resultAcceptance"><strong>${esc(goal.item.title)}</strong><p>验收依据 · ${esc(goal.item.evidence)}</p></section>`:""}
+      ${goal?`<small>${esc(current().name)} · ${stamp(m.ts)}</small>`:""}
       <small>${type} · ${esc(m.id)}</small>
       <div id="resultLinks"><small id="resultFailure" role="alert"></small><div id="resultParent"></div>
         <div id="resultMain">${trace?"":`<p>${esc(m.body)}</p><small>执行结果</small><p id="resultOutput">${esc(resultOutput(m))}</p>`}</div>
         <div id="resultReplies"></div></div>
-      </div><button type="button" id="backRules">← 返回${back==="network"?"星图":back==="rules"?"触发器":"协作"}</button>`,"");
+      </div><button type="button" id="backRules">← 返回${goal?"团队进展":back==="network"?"星图":back==="rules"?"触发器":"协作"}</button>`,"");
     $("backRules").onclick=()=>{
+      if(goal){
+        dialog.close();
+        if(selected===goal.sid)$("goalProgress")?.querySelector(`[data-result="${CSS.escape(goal.id)}"]`)?.focus();
+        return;
+      }
       if(back!=="network")return openShared(back,anchor);
       $("dialog").close();
       if(anchor)restoreResult($("traffic"),anchor);
     };
     const links=$("resultLinks");
+    if(goal)links.goal=goal;
     if(trace)links.dataset.message=m.id;
     links.onclick=e=>{
       const b=e.target.closest("button");
@@ -239,7 +264,10 @@ async function openResult(button,back,anchor){
     };
     refreshResult(links,m);
   }catch(err){
-    if(valid())$("error").textContent=err.message;
+    if(valid()){
+      if(button.id==="openingMessage")button.textContent="无法读取这条记录";
+      $("error").textContent=err.message;
+    }
   }finally{button.disabled=false}
 }
 function openShared(tab,anchor){
@@ -287,12 +315,11 @@ function syncInbox(){
     try{
       if(localStorage.getItem(inbox.key)===null)localStorage.setItem(inbox.key,next.items[0]?.seq||0);
       const baseline=Number(localStorage.getItem(inbox.key)),latest=next.items[0]?.seq||0;
-      const agents=new Set(data.agents.map(a=>a.sid));
       for(const k of Object.keys(localStorage)){
         if(!k.startsWith(inbox.key+":"))continue;
         const [sid,seq]=k.slice(inbox.key.length+1).split(":");
         // A stale tab cannot know about Agents created after its snapshot.
-        if(seq<=baseline||(!agents.has(sid)&&seq<=latest))localStorage.removeItem(k);
+        if(seq<=baseline||(!data.bySid.has(sid)&&seq<=latest))localStorage.removeItem(k);
       }
     }catch{inbox.unavailable=true}
   }else{
@@ -338,7 +365,7 @@ function renderInbox(){
   $("replyHint").textContent=inbox.unavailable?"浏览器无法保存已读标记":"最近 50 条最终回复 · 在新标签页定位后标为已读";
   const source={user:"回复你",timer:"触发任务",peer:"处理委托",reply:"处理回信"};
   replace("replyList",inbox.items.map(r=>{
-    const a=data.agents.find(a=>a.sid===r.sid);
+    const a=data.bySid.get(r.sid);
     if(!a)return "";
     const preview=Array.from(r.preview.trim().replace(/\s+/g," "));
     return `<button type="button" data-reply="${r.seq}">
@@ -371,7 +398,7 @@ window.addEventListener("storage",e=>{
 
 function schedule(fromRules=false){
   const key=crypto.randomUUID();
-  const agents=data.agents.filter(a=>!a.closed_at);
+  const agents=data.open;
   const options=agents.map(a=>`<option value="${a.sid}" ${a.sid===selected?"selected":""}>${esc(a.name)}</option>`).join("");
   show("新建触发器",`<label>触发条件<select name="kind">
     <option value="every">定时消息</option><option value="file">文件出现或更新一次</option>
@@ -385,8 +412,8 @@ function schedule(fromRules=false){
     <label>消息<textarea name="text" rows="3" required maxlength="50000"></textarea></label>
     <small id="ruleHint"></small>`,"创建",async v=>{
       const name=sid=>{
-        const a=data.agents.find(a=>a.sid===sid&&!a.closed_at);
-        if(!a)throw Error("会话已关闭");
+        const a=data.bySid.get(sid);
+        if(!a||a.closed_at)throw Error("会话已关闭");
         return a.name;
       };
       if(v.kind==="every")await api({action:"timer",sid:v.sid,name:name(v.sid),text:v.text,seconds:+v.seconds,count:+v.count,request_id:key});

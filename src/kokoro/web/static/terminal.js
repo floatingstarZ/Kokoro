@@ -13,6 +13,16 @@ class NativeView {
     });
     document.getElementById("dialog").addEventListener("close", () => this.focus());
   }
+  defaultSize() {
+    return window.innerWidth < 600 ? 12 : 14;
+  }
+  setFontSize(size) {
+    this.fontSize = size;
+    if (this.term) {
+      this.term.options.fontSize = size;
+      this.fit();
+    }
+  }
   fit() {
     if (!this.ready || !this.host.clientWidth || !this.host.clientHeight) return;
     this.addon.fit();
@@ -66,7 +76,7 @@ class NativeView {
     this.show("正在连接 Codex CLI…");
     const term = this.term = new Terminal({
       fontFamily:'Menlo, Monaco, "SFMono-Regular", Consolas, monospace',
-      fontSize:window.innerWidth<600?12:14, lineHeight:1.18, cursorBlink:true,
+      fontSize:this.fontSize, lineHeight:1.18, cursorBlink:true,
       scrollback:10000, allowProposedApi:false,
       theme:{background:"#15161b",foreground:"#ecedf1",cursor:"#f8f8fa",selectionBackground:"#454569",
              black:"#1b1e27",brightBlack:"#9095a3",green:"#8dd7ab",blue:"#88b9ff",cyan:"#88dae2"}

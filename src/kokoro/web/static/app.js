@@ -2,15 +2,29 @@
 const $ = id => document.getElementById(id);
 const esc = x => String(x ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const time = ts => new Date(ts * 1000).toLocaleTimeString('zh-CN',{hour12:false});
-const states = {closed:"已关闭",idle:"空闲",running:"运行中",waiting:"待审批",queued:"排队中",unknown:"待核对",completed:"已完成",cancelled:"已取消",failed:"失败",interrupted:"已中断",unconfirmed:"未确认",sending:"发送中"};
+const states = {closed:"已关闭",idle:"空闲",running:"运行中",waiting:"待审批",queued:"排队中",unknown:"待核对",incomplete:"状态未知",completed:"已完成",cancelled:"已取消",failed:"失败",interrupted:"已中断",unconfirmed:"未确认",sending:"发送中"};
 const drafts = new Map(), readings = new Map(), narrow = matchMedia("(max-width:740px)");
 let data, selected="", seq=0, modalAction, error="", pending=new Map(), timer;
 const cli = new NativeView(()=>view(false));
-const current = () => data?.agents.find(a=>a.sid===selected);
+const current = () => data?.bySid.get(selected);
+function snapshot(next){
+  if(!Array.isArray(next?.agents))throw new Error("未能读取会话状态");
+  const bySid=new Map(),colors=new Map(),open=[];
+  for(const [i,a] of next.agents.entries()){
+    bySid.set(a.sid,a);
+    if(!colors.has(a.name))colors.set(a.name,i%5);
+    if(!a.closed_at)open.push(a);
+  }
+  for(const sid of readings.keys())if(!bySid.has(sid))readings.delete(sid);
+  return {...next,bySid,colors,open};
+}
 let inCLI = true;
-let replyFocus=0, replyScroll="", inbox;
+let replyFocus=0, replyScroll="", inbox, transcript;
 function view(native) {
   rememberReading(native);
+  resetAttention();
+  if(native)resetGoal();
+  leaveLog();
   replyFocus=0;
   replyScroll="";
   inCLI = native;
@@ -40,7 +54,7 @@ function openTab(sid,reply=0){
   if(!tab){
     const msg="请允许此站点打开新标签页后重试。";
     if($("dialog").open)$("error").textContent=msg;
-    else notice(msg);
+    else {notice(msg);data.state_version=null}
     return;
   }
   tab.opener=null;
@@ -50,7 +64,7 @@ function replace(id,html){
   const el=$(id);
   if(el._html!==html){el.innerHTML=html;el._html=html}
 }
-const avatar = name => '<span class="avatar c'+(data.agents.findIndex(a=>a.name===name)%5)+'">'+esc(Array.from(name)[0].toUpperCase())+'</span>';
+const avatar = name => '<span class="avatar c'+(data.colors.get(name)??-1)+'">'+esc(Array.from(name)[0].toUpperCase())+'</span>';
 const icon = id => `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
 const terminals={none:"未启动",attached:"已连接",background:"后台",exited:"已退出"};
 const duration=seconds=>{
@@ -65,7 +79,7 @@ function stateText(a){
   if(a.state==="idle" && a.terminal==="exited")return "终端已退出";
   return states[a.state]||a.state;
 }
-function status(a,header=false){
+function statusLabel(a,header){
   const extras=[];
   if(a.started)extras.push(durationSince(a.started));
   if(a.queued)extras.push(a.queued+" 条排队");
@@ -74,10 +88,15 @@ function status(a,header=false){
     if(a.terminal==="background")extras.push("后台");
   }
   if(a.naming&&header)extras.push("主 Agent 取名中");
-  const badge=a.decision_sid?`<span class="twinBadge">KoKoRo${a.goal?" · "+a.goal.done+"/"+a.goal.count:""}</span>`:
+  return stateText(a)+(extras.length?" · "+extras.join(" · "):"");
+}
+function status(a,header=false){
+  const badge=a.decision_sid?`<span class="twinBadge">${header&&a.goal?goalLabel(a,"KoKoRo · "):"KoKoRo"}</span>`:
     a.patrol_sid?'<span class="patrolBadge">'+icon("clock")+'巡检</span>':
     a.owner_sid&&!header?'<span class="workerBadge">Worker</span>':"";
-  return `<small>${badge}<i class="dot ${esc(a.state)}"></i>${esc(stateText(a))}${extras.length?" · "+extras.join(" · "):""}</small>`;
+  // Ticks edit text in place. A new start must invalidate replace() even at the same displayed age.
+  const clock=a.started?` data-running="${esc(a.sid)}" data-started="${esc(a.started)}"`:"";
+  return `<small${clock}>${badge}<i class="dot ${esc(a.state)}"></i>${esc(statusLabel(a,header))}</small>`;
 }
 const bytes=n=>n>=1e12?(n/1e12).toFixed(2)+" TB":n>=1e9?(n/1e9).toFixed(1)+" GB":Math.round(n/1e6)+" MB";
 function sparkline(samples){
@@ -110,84 +129,6 @@ $("stats").onclick=()=>{
 };
 
 const button=(action,text,id)=>'<button type="button" data-action="'+action+'" data-id="'+esc(id)+'">'+text+'</button>';
-function renderMessage(m,name) {
-  const src=m.timer_id?.startsWith("patrol:")?"Goal 巡检":m.timer_id?"触发器"+(m.sender==="user"?"":" · "+m.sender):m.sender==="user"?"你":(m.reply_to?"回信 · ":"来自 ")+m.sender;
-  const actions=m.inherited?"":m.state==="running"?button("interrupt","中断",m.id):m.state==="queued"?button("drop","撤回",m.id):m.state==="unknown"?button("review","核对并解除阻塞",m.id):"";
-  const brief=m.depth===1&&m.sender==="user"&&m.body.startsWith("【KoKoRo · 首次对齐】");
-  const body=brief?'<details><summary>首次对齐 · 查看带入的记录</summary>'+esc(m.body)+'</details>':esc(m.body);
-  const key=m.inherited?`base:${m.source_thread}:${m.turn}:${m.ts}`:"msg:"+m.id;
-  let html='<article data-record="'+esc(key)+'"'+(m.focus?' class="located"':'')+'><div class="question"><div class="bubble">'+body+'</div><div class="meta">'+(m.inherited?'继承 · ':'')+esc(src)+' · '+time(m.ts)+' · '+esc(states[m.state]||m.state)+actions+'</div></div>';
-  if(m.output || m.state==="running" || m.state==="unknown"){
-    const fallback=m.state==="unknown"?"连接中断，未确认结果，未自动重发。":"正在处理…";
-    html+='<div class="response">'+avatar(name)+'<div><b>'+esc(name)+'</b>'+(m.focus?' <small>已定位 · 最终回复</small>':'')+'<p>'+esc(m.output||fallback)+'</p><small>'+esc(m.activity)+'</small></div></div>';
-  }
-  return html+"</article>"+(m.earlier?'<div class="hint">以上为早期回复 · 以下为最近 100 条记录</div>':"");
-}
-function atBottom(area){
-  return area.scrollHeight-area.scrollTop-area.clientHeight<=1;
-}
-// Dropping a tall first turn can clamp scrollTop. Track what's in view even
-// after the reader has scrolled away from the original reply.
-function visibleRecords(area){
-  const viewport=area.getBoundingClientRect(),offsets=new Map();
-  for(const row of $("messages").querySelectorAll("article")){
-    const rect=row.getBoundingClientRect();
-    if(rect.top>=viewport.bottom)break;
-    if(rect.bottom<=viewport.top)continue;
-    const y=rect.top-viewport.top;
-    // Avoid accumulating fractional-pixel rounding across successive updates.
-    const offset=row._anchorY!==undefined&&Math.abs(row._anchorY-y)<1?row._anchorY:y;
-    offsets.set(row.dataset.record,offset);
-  }
-  return offsets;
-}
-// Keep only record keys and viewport coordinates in this tab. A pending
-// switch has no rendered rows yet and must not erase a previous bookmark.
-function rememberReading(native=inCLI){
-  const area=$("scroll");
-  if(!selected)return;
-  if(!inCLI&&area.dataset.current===selected&&area.clientHeight){
-    const offsets=atBottom(area)?null:visibleRecords(area);
-    readings.set(selected,{native,offsets,width:area.clientWidth,top:area.scrollTop,reply:replyFocus});
-  }else if(readings.has(selected)){
-    readings.get(selected).native=native;
-  }else if(!native){
-    readings.set(selected,{native});
-  }
-}
-function restoreReading(area,offsets,reflow=false){
-  // After wrapping changes, prefer a visible heading over the previous
-  // turn's trailing lines. A tall turn may be the only visible record.
-  const heading=reflow&&[...offsets].find(([,y])=>y>=0&&y<area.clientHeight/2);
-  for(const row of $("messages").querySelectorAll("article")){
-    if(heading&&row.dataset.record!==heading[0])continue;
-    let offset=offsets.get(row.dataset.record);
-    if(offset===undefined)continue;
-    if(reflow)offset=Math.max(0,Math.min(offset,area.clientHeight/2));
-    area.scrollTop+=row.getBoundingClientRect().top-area.getBoundingClientRect().top-offset;
-    row._anchorY=offset;
-    return;
-  }
-  // All visible turns expired. Show the oldest available record.
-  area.scrollTop=0;
-}
-// Chromium can send a scroll event before the resize notification. In
-// either order, use the last position measured at the old width first.
-function trackReading(){
-  const area=$("scroll");
-  if(inCLI||area.dataset.current!==selected||!area.clientHeight||replyScroll==="locate")return;
-  const saved=readings.get(selected);
-  if(saved?.width&&saved.width!==area.clientWidth){
-    // A manual jump to the end can land before ResizeObserver. Shrinking
-    // the content can also clamp to the end, but never increases scrollTop.
-    if(saved.offsets){
-      if(!atBottom(area)||area.scrollTop<=saved.top)restoreReading(area,saved.offsets,true);
-    }else if(area.scrollTop>=saved.top)area.scrollTop=area.scrollHeight;
-  }
-  rememberReading();
-}
-$("scroll").addEventListener("scroll",trackReading);
-new ResizeObserver(trackReading).observe($("scroll"));
 function render(){
   const a=current();
   $("align").hidden=!data.alignment;
@@ -210,14 +151,14 @@ function render(){
   $("cwd").textContent=shortPath.length>25?"…"+shortPath.slice(-24):shortPath;
   renderStats(data.system);
   if($("sharedPanel") && $("dialog").open)sharedView($("sharedPanel").dataset.tab||"events");
-  $("count").textContent=data.agents.filter(x=>!x.closed_at).length;
+  $("count").textContent=data.open.length;
   if($("runningCount"))$("runningCount").textContent=data.running_count==null?"":"运行中 "+data.running_count+"/"+data.agent_limit;
   const patrols=data.agents.filter(a=>a.patrol_due);
   $("timerCount").textContent=data.timers.length+patrols.length;
   $("rulesBtn").textContent="触发器"+(data.triggers?.rules.length?" · "+data.triggers.rules.length:"");
   $("welcome").hidden=!!a||!!data.agents.length;
   const closed=!!a?.closed_at;
-  for(const el of document.querySelectorAll("[data-timer]")) el.disabled=!data.agents.some(x=>!x.closed_at);
+  for(const el of document.querySelectorAll("[data-timer]")) el.disabled=!data.open.length;
   $("details").hidden=!a;
   $("views").hidden=$("closeSession").hidden=!a||closed;
   $("interrupt").hidden=!a?.active_id||closed;
@@ -227,39 +168,22 @@ function render(){
   $("console").hidden=!a||!inCLI;
   $("scroll").hidden=!a||inCLI;
   $("bottom").hidden=!a||inCLI||closed;
-  $("goalBar").hidden=!data.goal||inCLI;
-  if(data.goal)renderGoal(data.goal,closed);
-  const parent=a?.decision_name||a?.patrol_name||a?.owner_name||a?.parent_name;
-  const source=parent
-    ? `<button class="parentLink${a.decision_sid?" twinLink":a.patrol_sid?" patrolLink":a.owner_sid?" owner":""}" data-sid="${sourceSid(a)}" title="${a.decision_sid?"主 Agent":a.patrol_sid?"巡检对象":a.owner_sid?"负责人":"回到来源"} · ${esc(parent)}">${icon(sourceIcon(a))}<span>${esc(parent)}</span>${icon("chevron")}</button>`:"";
-  replace("current",a?source+avatar(a.name)+"<b>"+esc(a.name)+"</b>"+status(a,true):"工作空间");
+  if(!inCLI&&a?.goal)renderGoal(data.goal,closed);
+  else resetGoal();
+  replace("current",a?parentLink(a)+avatar(a.name)+"<b>"+esc(a.name)+"</b>"+status(a,true):"工作空间");
   agentList();
   syncInbox();
+  syncAttention(data.attention);
   const checks=patrols.map(w=>`<button class="watchTimer" data-sid="${w.patrol_sid}" title="查看 Goal · ${esc(w.patrol_name)}">
     ${icon("clock")}<b>${esc(w.patrol_name)}</b>巡检 · ${time(w.patrol_due)}</button>`).join("");
   replace("timers",checks+data.timers.map(t=>'<div class="timer">'+button("cancel","取消",t.id)+"<b>"+esc(t.name)+"</b><p title=\""+esc(t.body)+"\">"+esc(t.body)+"</p><small>每 "+t.seconds+" 秒 · 剩 "+t.remaining+" 次 · "+(t.paused?"已暂停":time(t.due))+"</small></div>").join("")||'<div class="hint">暂无定时消息</div>');
+  if((!a||inCLI)&&transcript)leaveLog();
   if(!a) return;
   $("logLabel").textContent=a.state==="unknown"?"核对记录":a.queued?"记录 · "+a.queued:"记录";
   if(inCLI){cli.open(a,data.terminal);return;}
   if(cli.term)cli.close();
-  if(data.messages){
-    const area=$("scroll"), same=area.dataset.current===selected;
-    const saved=same||replyScroll==="locate"?null:readings.get(selected);
-    const follow=!replyScroll&&(same?atBottom(area):!saved?.offsets);
-    area.dataset.current=selected;
-    const archived=closed?'<div class="archived">会话已关闭 · '+stamp(a.closed_at)+'<br>重新打开后继续排队消息和定时器。</div>':"";
-    const html=archived+data.messages.map(m=>renderMessage(m,a.name)).join("")||'<div class="intro">'+avatar(a.name)+'<h1>'+esc(a.name)+'</h1><p>可以直接发任务，或让它联系同一目录的其他 Agent。</p></div>';
-    const offsets=same&&!follow&&replyScroll!=="locate"&&$("messages")._html!==html&&visibleRecords(area);
-    replace("messages",html);
-    $("messages")._version=data.history_version;
-    updateComposer();
-    if(follow)area.scrollTop=area.scrollHeight;
-    else if(saved?.offsets)restoreReading(area,saved.offsets,saved.width!==area.clientWidth);
-    else if(offsets)restoreReading(area,offsets);
-    if(!same)rememberReading();
-  }
-  const req=data.approval;
-  replace("approval",req?"<b>需要你审批 · "+esc(req.kind)+"</b><pre>"+esc(JSON.stringify(req.details,null,2))+"</pre>"+button("decline","拒绝",req.token)+button("accept","允许这一次",req.token):"");
+  if(data.messages)renderLog(a);
+  renderAttention(a);
   $("prompt").placeholder="给 "+a.name+" 发消息"+(a.state==="running"?"，将在本轮结束后投递":"");
   if(replyScroll==="locate"&&!document.hidden&&!$("dialog").open&&!(narrow.matches&&document.body.classList.contains("collapsed"))){
     const target=$("messages").querySelector(".located .response");
@@ -268,11 +192,14 @@ function render(){
     const bounds=$("scroll").getBoundingClientRect(),position=target.getBoundingClientRect();
     if(!bounds.height||position.top>=bounds.bottom||position.bottom<=bounds.top)return;
     replyScroll="reading";
+    rememberReading();
     readReply();
   }
 }
 function selectAgent(sid,forceOpen=false){
   rememberReading();
+  resetAttention();
+  resetGoal();
   const saved=readings.get(sid);
   if(selected!==sid)cli.close();
   selected=sid;
@@ -282,10 +209,9 @@ function selectAgent(sid,forceOpen=false){
   reveal=true;
   $("console").hidden=true;
   $("views").hidden=true;
-  delete $("scroll").dataset.current;
+  leaveLog();
   $("prompt").value=drafts.get(sid)||"";
-  $("messages")._html=$("messages")._version=null;
-  $("messages").replaceChildren();
+  replace("approval","");
   $("bottom").hidden=true;
   $("details").hidden=true;
   $("welcome").hidden=true;
@@ -296,42 +222,67 @@ function choose(sid,forceOpen=false){
   selectAgent(sid,forceOpen);
   return refresh().then(()=>cli.focus());
 }
-async function refresh(){
+// Only scheduled reads can reuse the visible snapshot. Navigation, recovery,
+// and returning to the foreground must paint a fresh view.
+let networkWidth;
+function stateRequest(poll){
+  const network=!$("network").hidden,reading=!network&&!inCLI;
+  const dialog=$("dialog").open,list=dialog&&$("attentionList"),item=list?.item;
+  const panel=network?"network":!dialog?"":$("terminalPanel")?"terminals":
+    list&&(!item||item.checking)?"attention":$("sharedPanel")?.dataset.tab||"";
+  const reuse=poll&&replyScroll!=="locate"&&(!network||networkWidth===innerWidth);
+  const focus=reading&&attentionFocus;
+  return {
+    action:"state",panel,flow:network||panel==="flow",sid:reading?selected:null,
+    state_version:reuse&&data?.state_version||null,history_version:inCLI?null:$("messages")._version,
+    attention:!network,attention_item:item&&item.detail===undefined?needIdentity(item):undefined,
+    review_id:focus?.kind==="review"?focus.id:undefined,
+    approval_key:focus?.kind==="approval"?focus.id:undefined,
+    reply_version:network?undefined:inbox?.version||null,reply:reading&&replyFocus||undefined,
+    subagents:network&&expandedSid||undefined
+  };
+}
+// Samples, elapsed times and local PTY readiness change independently of the snapshot.
+function renderLive(panel,system){
+  data.system=system;
+  if(panel==="network")return;
+  renderStats(system);
+  if(panel==="terminals")renderTerminals();
+  for(const el of document.querySelectorAll("small[data-running]")){
+    const value=statusLabel(data.bySid.get(el.dataset.running),el.parentElement===$("current"));
+    if(el.lastChild.nodeValue!==value)el.lastChild.nodeValue=value;
+  }
+}
+async function refresh(poll=false){
   clearTimeout(timer);
   const n=++seq;
   let retry=true;
   try{
-    const network=!$("network").hidden;
-    const panel=network?"network":!$("dialog").open?"":
-      $("terminalPanel")?"terminals":$("sharedPanel")?.dataset.tab||"";
-    const next=await api({action:"state",panel,flow:network||panel==="flow",sid:network||inCLI?null:selected,
-      reply_version:network?undefined:inbox?.version||null,reply:!network&&!inCLI&&replyFocus||undefined,
-      subagents:network&&expandedSid||undefined,history_version:inCLI?null:$("messages")._version});
+    const request=stateRequest(poll);
+    const next=await api(request);
     if(n!==seq)return;
-    data=next;
-    if(readings.size){
-      const live=new Set(data.agents.map(a=>a.sid));
-      for(const sid of readings.keys())if(!live.has(sid))readings.delete(sid);
-    }
     const links=$("resultLinks");
     if(links?.dataset.message)refreshResult(links);
-    if(network)return drawNetwork();
-    if(selected&&!current()){cli.close();inCLI=true}
+    if(next.unchanged)return renderLive(request.panel,next.system);
+    data=snapshot(next);
+    if(request.panel==="network"){networkWidth=innerWidth;return drawNetwork()}
+    if(selected&&!current()){resetAttention();cli.close();inCLI=true}
     if(!selected && data.agents.length){
       const old=sessionStorage.getItem("agent:"+data.cwd);
-      selectAgent((data.agents.find(a=>a.sid===old)||data.agents.find(a=>!a.closed_at)||data.agents[0]).sid);
+      selectAgent((data.bySid.get(old)||data.open[0]||data.agents[0]).sid);
       if(!inCLI)return refresh();
     }
+    const a=current();
     // Skip xterm entirely for occupied sessions, including on older runners.
-    if(current()?.closed_at||(!cli.socket&&current()?.terminal==="attached")){
+    if(a?.closed_at||(!cli.socket&&a?.terminal==="attached")){
       if(cli.term)cli.close();
       if(inCLI){inCLI=false;return refresh();}
     }
     $("connection").className="dot online";
     $("connectionText").textContent="本地服务已连接";
-    const full=inCLI&&!current()?.active_id&&data.running_count>=data.agent_limit;
-    const hint=selected&&!current()?"此会话不存在或已移除，请选择其他 Agent。":
-      !inCLI&&current()?.terminal==="attached"?"其他窗口正在使用此终端。本页可收发消息。原窗口切到「记录」或断开后，可点「终端」接入。":"";
+    const full=inCLI&&!a?.active_id&&data.running_count>=data.agent_limit;
+    const hint=selected&&!a?"此会话不存在或已移除，请选择其他 Agent。":
+      !inCLI&&a?.terminal==="attached"?"其他窗口正在使用此终端。本页可收发消息。原窗口切到「记录」或断开后，可点「终端」接入。":"";
     notice(error||data.warning||hint||(full?"运行名额已满。请等名额空出后再从终端提交，或切到「记录」排队。":""));
     render();
     if(["#triggers","#flow"].includes(location.hash)&&!$("dialog").open){
@@ -341,9 +292,11 @@ async function refresh(){
     }
   }catch(e){
     if(n!==seq)return;
-    if(selected && !inCLI && e.code==="session_missing"){inCLI=true;return refresh()}
+    if(data)data.state_version=null;
+    if(selected && !inCLI && e.code==="session_missing"){resetAttention();inCLI=true;return refresh()}
     // Polling reads state only. Never replay a submitted action after a disconnect.
-    retry=e.name==="NetworkError"||e.status>=500;
+    // A truncated JSON body can fail after the 200 headers have arrived.
+    retry=e.name==="NetworkError"||e.status===200||e.status>=500;
     if(!$("network").hidden){
       $("netLive").textContent=retry?"离线 · 正在重连":e.message;
       $("netLive").className="lost";
@@ -353,11 +306,13 @@ async function refresh(){
     if($("terminalPanel"))replace("terminalPanel",esc(e.message));
     $("connection").className="dot offline";
     $("connectionText").textContent=retry?"重新连接中":"刷新失败";
+    syncAttention(null);
+    if(!inCLI&&current()?.goal)goalUnavailable("Goal 加载失败");
     notice(e.message+(retry?"，正在重试。":""));
   } finally {
     if(n===seq && retry && !document.hidden){
       const busy=data?.agents.some(a=>!a.closed_at && (a.active_id || a.queued));
-      timer=setTimeout(refresh,busy || $("dialog").open ? 800 : 2000);
+      timer=setTimeout(refresh,busy || $("dialog").open ? 800 : 2000,true);
     }
   }
 }
@@ -403,6 +358,7 @@ document.addEventListener("click",async e=>{
     return;
   }
   if(el.dataset.menu)return openMenu(el);
+  if(el.dataset.goal)return showGoal(el.dataset.goal);
   if(sid){
     if(e.ctrlKey||e.metaKey)return openTab(sid);
     if(el.classList.contains("parentLink"))$("search").value="";
@@ -417,10 +373,9 @@ document.addEventListener("click",async e=>{
   if(el.hasAttribute("data-timer"))return schedule();
   if(!action)return;
   if(action==="interrupt")return manage({...current(),active_id:id},action);
-  if(action==="review" && !confirm("请先核对历史和实际工作结果。确认后保留这条未确认记录并放行队列，不会重发。"))return;
+  if(["review","accept","decline"].includes(action))return resolveAttention(el);
   const request={action,sid:selected,name:current()?.name,id};
   if(action==="cancel")request.timer_id=id;
-  if(action==="accept"||action==="decline")Object.assign(request,{action:"approval",token:id,allow:action==="accept"});
   try{await api(request);error=""}catch(e){error=e.message}
   refresh();
 });
@@ -430,6 +385,44 @@ function updateComposer(){
   input.style.height="auto";
   input.style.height=input.scrollHeight+"px";
 }
+// Font sizes belong to this browser. Changing the terminal must not reconnect it.
+function fontControl(id,min,defaultSize,apply){
+  const panel=$(id),key="kokoro."+id;
+  const [less,more]=panel.querySelectorAll("button");
+  function set(value,save){
+    const size=Number.isInteger(value)&&value>=min&&value<=24?value:defaultSize();
+    panel.querySelector("output").textContent=size+" px";
+    less.disabled=size===min;
+    more.disabled=size===24;
+    less.onclick=()=>set(size-1,true);
+    more.onclick=()=>set(size+1,true);
+    if(save){
+      try{
+        if(value==null)localStorage.removeItem(key);
+        else localStorage.setItem(key,size);
+      }catch{} // Private windows may allow only in-memory preferences.
+    }
+    apply(size);
+  }
+  let stored;
+  try{stored=localStorage.getItem(key)}catch{}
+  set(Number(stored));
+  window.addEventListener("storage",e=>{
+    if(e.key===key||e.key===null)set(Number(e.newValue));
+  });
+  $("fontReset").addEventListener("click",()=>set(null,true));
+}
+fontControl("cliFont",10,()=>cli.defaultSize(),size=>cli.setFontSize(size));
+fontControl("logFont",12,()=>14,size=>{
+  const area=$("scroll"),reading=!inCLI&&area.dataset.current===selected&&area.clientHeight;
+  const offsets=reading&&!atBottom(area)?visibleRecords(area):null;
+  document.documentElement.style.setProperty("--log-size",size+"px");
+  if(!reading)return;
+  updateComposer();
+  if(offsets)restoreReading(area,offsets,true);
+  else area.scrollTop=area.scrollHeight;
+  rememberReading();
+});
 $("prompt").oninput=e=>{
   const area=$("scroll"),end=replyFocus&&atBottom(area);
   drafts.set(selected,e.target.value);
@@ -464,6 +457,8 @@ $("composer").onsubmit=async e=>{
   refresh();
 };
 function routeView(){
+  if(transcript){rememberReading();leaveLog()}
+  resetAttention();
   const network=location.hash==="#network";
   if(location.hash.startsWith("#agent=")){
     const params=new URLSearchParams(location.hash.slice(1));

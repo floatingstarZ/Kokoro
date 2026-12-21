@@ -2,22 +2,45 @@
 const folded=new Set(), searchFolded=new Set();
 const visibleDepth=3;
 let reveal=false;
-const sourceSid=a=>a.decision_sid||a.patrol_sid||a.owner_sid||a.parent_sid;
-const sourceIcon=a=>a.decision_sid?"decisionIcon":a.patrol_sid?"clock":a.owner_sid?"workerIcon":"forkIcon";
-function agentRow(a,count,expanded,nested){
-  const label=esc(a.name);
-  const origin=a.decision_sid?(a.decision_name?"主 Agent · "+a.decision_name:"主 Agent 已移除"):
-    a.patrol_sid?(a.patrol_name?"巡检 · "+a.patrol_name:"KoKoRo 已移除"):
-    a.owner_sid?(a.owner_name?"负责人 · "+a.owner_name:"负责人已移除"):
-    a.parent_sid?(a.parent_name?"分叉自 "+a.parent_name:"来源已移除"):"";
+// A session tree shows one parent. The map can display every recorded relation.
+const roles={
+  ownership:{key:"owner",source:"负责人",target:"Worker",icon:"workerIcon",tone:"worker",link:" owner"},
+  fork:{key:"parent",source:"分叉自",target:"分叉",icon:"forkIcon",tone:"branch",link:"",title:"回到来源",missing:"来源"},
+  decision:{key:"decision",source:"主 Agent",target:"KoKoRo 分身",icon:"decisionIcon",tone:"twin",link:" twinLink"},
+  patrol:{key:"patrol",source:"巡检对象",target:"目标巡检",icon:"clock",tone:"patrol",link:" patrolLink",missing:"KoKoRo"}
+};
+const treeRoles=[roles.decision,roles.patrol,roles.ownership,roles.fork];
+const roleOf=a=>treeRoles.find(r=>a[r.key+"_sid"]);
+function sourceSid(a){
+  const role=roleOf(a);
+  return role&&a[role.key+"_sid"];
+}
+function parentLink(a){
+  const role=roleOf(a);
+  const name=role&&a[role.key+"_name"];
+  if(!name)return "";
+  return `<button class="parentLink${role.link}" data-sid="${esc(a[role.key+"_sid"])}" title="${role.title||role.source} · ${esc(name)}">${icon(role.icon)}<span>${esc(name)}</span>${icon("chevron")}</button>`;
+}
+function originLabel(a,role){
+  if(!role)return "";
+  const name=a[role.key+"_name"];
+  if(!name)return (role.missing||role.source)+"已移除";
+  if(role===roles.fork)return "分叉自 "+name;
+  return (role===roles.patrol?"巡检":role.source)+" · "+name;
+}
+function agentRow(a,role,count,expanded,nested,blocked,partial){
+  const label=esc(a.name),origin=originLabel(a,role);
+  const warning=goalBlockCount(blocked,partial);
   const toggle=(expanded?"收起":"展开")+"「"+label+"」的 "+count+" 个子会话";
   return `<div class="agent-row ${selected===a.sid?"active":""}">
     <button class="agent" data-sid="${a.sid}" title="${label}${origin?" · "+esc(origin):""}">${avatar(a.name)}
       <span class="identity"><b>${label}</b>${status(a)}
-      ${!nested&&origin?`<span class="origin">${icon(sourceIcon(a))}${esc(origin)}</span>`:""}</span></button>
+      ${!nested&&origin?`<span class="origin">${icon(role.icon)}${esc(origin)}</span>`:""}</span></button>
     ${a.pinned?'<span class="pinmark">'+icon("pin")+'</span>':""}
     ${count?`<button class="fold" data-fold="${a.sid}" aria-expanded="${expanded}" aria-label="${toggle}" title="${toggle}">${count}${icon("chevron")}</button>`:""}
-    <button class="icon more" data-menu="${a.sid}" title="会话操作" aria-label="会话操作 ${label}">${icon("more")}</button></div>`;
+    <button class="icon more" data-menu="${a.sid}" title="会话操作" aria-label="会话操作 ${label}">${icon("more")}</button>
+    ${a.goal?`<button class="goalJump" data-goal="${esc(a.sid)}" aria-label="查看${label}的团队进展">
+      ${goalLabel(a,a.goal.paused?"已暂停 ":"进展 ")}${warning?`<span>阻塞 ${warning}</span>`:""}${icon("chevron")}</button>`:""}</div>`;
 }
 function agentList(){
   const q=$("search").value.trim().toLowerCase();
@@ -37,6 +60,15 @@ function agentList(){
   }
   // A pinned fork raises its whole path. Searching also keeps the path visible.
   for(const node of nodes.values()){
+    if(!node.a.closed_at&&(goalIssue(node.a)||missingGoalState(node.a))){
+      // Forks and other decision twins can share this tree, but not the team.
+      let n=node;
+      while(n.parent&&(n.a.owner_sid||n.a.patrol_sid))n=n.parent;
+      if(n.a.goal){
+        if(missingGoalState(node.a))n.partial=true;
+        else n.blocked=(n.blocked||0)+1;
+      }
+    }
     if(!q||node.a.name.toLowerCase().includes(q)){
       for(let n=node;n&&!n.visible;n=n.parent)n.visible=true;
     }
@@ -55,13 +87,14 @@ function agentList(){
     if(!node.parent)(node.a.closed_at?closed:open).push(node);
   }
   function group(list,depth=0){
-    return list.sort((a,b)=>b.pinned-a.pinned).map(({a,children,containsSelection})=>{
+    return list.sort((a,b)=>b.pinned-a.pinned).map(({a,children,containsSelection,blocked,partial})=>{
       const visible=children.filter(n=>n.visible);
       const expanded=!hidden.has(a.sid);
-      const row=agentRow(a,visible.length,expanded,depth>0 && depth<=visibleDepth);
+      const role=roleOf(a);
+      const row=agentRow(a,role,visible.length,expanded,depth>0 && depth<=visibleDepth,blocked,partial);
       const branch=visible.length && expanded
         ? `<div class="branches${depth>=visibleDepth?" deep":""}" role="group" aria-label="${esc(a.name)} 的子会话">${group(visible,depth+1)}</div>`:"";
-      return `<div class="node${a.decision_sid?" twin":a.patrol_sid?" patrol":a.owner_sid?" worker":""}${containsSelection?" ancestor":""}">${row}${branch}</div>`;
+      return `<div class="node${role&&role!==roles.fork?" "+role.tone:""}${containsSelection?" ancestor":""}">${row}${branch}</div>`;
     }).join("");
   }
   replace("agents",group(open)||(archived?"":'<div class="hint">'+(q?"没有匹配的会话":"这个目录还没有 Agent")+'</div>'));
@@ -73,7 +106,7 @@ function agentList(){
   reveal=false;
 }
 function renderTerminals(){
-  const agents=data.agents.filter(a=>!a.closed_at);
+  const agents=data.open;
   $("terminalCount").textContent=agents.filter(a=>["attached","background"].includes(a.terminal)).length;
   if(!$("terminalPanel")||!$("dialog").open)return;
   const limit=data.replay_limit;
@@ -103,18 +136,14 @@ function details(a){
   if(a.closed_at)fields["关闭时间"]=stamp(a.closed_at);
   const links=[];
   for(const x of data.agents){
-    const role=x.sid===a.decision_sid?"主 Agent":x.decision_sid===a.sid?"KoKoRo":
-      x.sid===a.patrol_sid?"负责决策":x.patrol_sid===a.sid?"目标巡检":
-      x.sid===a.owner_sid?"负责人":x.owner_sid===a.sid?"Worker":
-      x.sid===a.parent_sid?"来源":x.parent_sid===a.sid?"分叉":"";
+    const role=treeRoles.find(r=>x.sid===a[r.key+"_sid"]||x[r.key+"_sid"]===a.sid);
     if(!role)continue;
-    const iconId=sourceIcon(x.sid===sourceSid(a)?a:x);
-    links.push(`<button type="button" data-relative="${x.sid}">${icon(iconId)}${role} · ${esc(x.name)}</button>`);
+    const label=x.sid===a[role.key+"_sid"]?role.source:role.target;
+    links.push(`<button type="button" data-relative="${esc(x.sid)}">${icon(role.icon)}${label} · ${esc(x.name)}</button>`);
   }
-  if(a.decision_sid&&!a.decision_name)fields["主 Agent"]="原会话已移除";
-  if(a.patrol_sid&&!a.patrol_name)fields["KoKoRo"]="原会话已移除";
-  if(a.owner_sid&&!a.owner_name)fields["负责人"]="原会话已移除";
-  if(a.parent_sid&&!a.parent_name)fields["分叉来源"]="原会话已移除";
+  for(const role of treeRoles){
+    if(a[role.key+"_sid"]&&!a[role.key+"_name"])fields[role.missing||role.source]="原会话已移除";
+  }
   show("会话详情",'<div id="relatives">'+links.join("")+"</div>"+values(fields),"");
   $("relatives").onclick=e=>{
     const sid=e.target.closest("button")?.dataset.relative;
@@ -174,19 +203,23 @@ async function manage(a,action){
   refresh();
 }
 function openMenu(el){
-  const a=data.agents.find(a=>a.sid===el.dataset.menu);
+  const a=data.bySid.get(el.dataset.menu);
   if(!a)return;
-  const options=[["rename","pencil","重命名"],["pin","pin",a.pinned?"取消置顶":"置顶"],["details","info","会话详情"]];
-  if(data.session_actions&&a.thread)options.splice(1,0,["fork","forkIcon","分叉 Fork"]);
-  if(data.supports_compare&&a.thread&&(a.parent_sid||forkPeers(a,data.agents).length))
-    options.splice(2,0,["compare","listIcon","Fork 方案对照"]);
-  if(data.supports_workers&&!a.closed_at&&!a.patrol_sid)options.splice(1,0,["worker","workerIcon","新建 Worker"]);
-  if(data.supports_decisions&&!a.closed_at&&!a.patrol_sid)options.splice(1,0,["decision","decisionIcon","创建 KoKoRo"]);
-  options.unshift(["tab","openTab","在新标签页打开"]);
-  if(a.owner_sid)options.push(["release","workerIcon","解除 Worker 关联"]);
-  if(a.active_id)options.push(["interrupt","stopIcon","中断任务"]);
-  options.push(a.closed_at?["reopen","refreshIcon","重新打开"]:["close","close","关闭会话"]);
-  if(data.session_actions)options.push(["delete","trashIcon","删除会话"]);
+  const canDelegate=!a.closed_at&&!a.patrol_sid;
+  const options=[
+    ["tab","openTab","在新标签页打开"],
+    ["rename","pencil","重命名"],
+    canDelegate&&data.supports_decisions&&["decision","decisionIcon","创建 KoKoRo"],
+    canDelegate&&data.supports_workers&&["worker","workerIcon","新建 Worker"],
+    data.session_actions&&a.thread&&["fork","forkIcon","分叉 Fork"],
+    data.supports_compare&&a.thread&&(a.parent_sid||forkPeers(a,data.agents).length)&&["compare","listIcon","Fork 方案对照"],
+    ["pin","pin",a.pinned?"取消置顶":"置顶"],
+    ["details","info","会话详情"],
+    a.owner_sid&&["release","workerIcon","解除 Worker 关联"],
+    a.active_id&&["interrupt","stopIcon","中断任务"],
+    a.closed_at?["reopen","refreshIcon","重新打开"]:["close","close","关闭会话"],
+    data.session_actions&&["delete","trashIcon","删除会话"]
+  ].filter(Boolean);
   const panel=$("menu");
   panel.innerHTML=options.map(([id,symbol,label])=>`<button data-op="${id}">${icon(symbol)}${label}</button>`).join("");
   panel.onclick=e=>{
@@ -227,68 +260,6 @@ function create(owner){
     await choose(a.sid);
   });
 }
-function renderGoal(g,closed){
-  const n=g.accepted.length,done=n===g.count;
-  const control=done||closed?"":g.paused?button("goal-resume","继续",""):button("goal-pause","暂停","");
-  const label=done?"已达成":g.paused?"已暂停":"已验收";
-  const items=g.accepted.map(i=>`<li><strong>${esc(i.title)}</strong> · ${esc(i.evidence)}</li>`).join("");
-  const w=g.patrol&&data.agents.find(a=>a.sid===g.patrol.sid&&a.patrol_sid===selected);
-  const busy=w&&(w.queued||w.active_id||["unknown","sending"].includes(w.state));
-  const next=!w?"已移除":w.closed_at?"已关闭":!w.patrol_due?"已停止":busy?(w.state==="unknown"?"待核对":w.queued?"巡检排队中":"巡检中"):
-    "下次 "+new Date(w.patrol_due*1000).toLocaleTimeString("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit"});
-  const watch=g.patrol?`<div class="watch">
-    ${w?`<button data-sid="${w.sid}" title="查看巡检记录">${icon("clock")}${esc(w.name)}</button>`:"目标巡检"}
-    <span title="${stamp(w?.patrol_due)}">${next}</span>
-    ${w?.patrol_due&&!busy?button("goal-check","立即巡检",""):""}</div>`:"";
-  replace("goalBar",`<div><b>${icon("decisionIcon")}Goal · ${label} ${n}/${g.count}</b>
-    <progress value="${n}" max="${g.count}"></progress>${control}</div>${watch}
-    <details><summary>${esc(g.objective)}</summary>
-    ${g.focus?"<p>重点 · "+esc(g.focus)+"</p>":""}${items?"<ol>"+items+"</ol>":""}
-    ${w?`<p>每 ${g.patrol.minutes} 分钟巡检 · ${g.patrol.search?"按需联网调研":"不联网调研"} · 由 KoKoRo 决策</p>`:""}
-    ${control?"<small>暂停后停止新派工，已派任务会继续。</small>":""}</details>`);
-}
-function createDecision(source){
-  const request_id=crypto.randomUUID();
-  show("创建 KoKoRo",`<div class="twinIntro">
-    <b>${icon("decisionIcon")}${esc(source.name)} 的决策分身</b>
-    <p>分身从已完成的对话了解目标与偏好，只做决策，由自己的 Worker 执行。</p></div>
-    <label>名称<input name="name" placeholder="留空，由主 Agent 命名" maxlength="32" autocomplete="off"></label>
-    <p class="twinHint" id="namingHint">留空将发消息请主 Agent 取名，之后可改。</p>
-    <div class="twinMode"><label><input type="radio" name="mode" value="normal" checked>普通</label>
-    <label><input type="radio" name="mode" value="goal">Goal</label></div>
-    <p class="twinHint" id="normalHint">先和你对齐目标、计划和偏好，等你给任务再行动。</p>
-    <fieldset id="goalFields" hidden disabled>
-      <label>推进目标<textarea name="objective" rows="2" maxlength="1000" required placeholder="例如，改进远程终端的操作体验"></textarea></label>
-      <label>成果数量<input type="number" name="count" min="1" max="100" value="1" required></label>
-      <label>重点与约束<input name="focus" maxlength="500" placeholder="例如，优先 TUI，保留快捷键"></label>
-      ${data.supports_patrol?`<section class="watchOptions">
-        <label><input type="checkbox" name="watch" checked>${icon("clock")}独立巡检</label>
-        <fieldset id="patrolFields">
-          <label>每<input type="number" name="minutes" min="1" max="525600" value="30" required>分钟</label>
-          <label><input type="checkbox" name="research" checked>按需联网调研</label>
-        </fieldset>
-        <p class="twinHint">巡检员关注进展，有新发现再通知分身。</p>
-      </section>`:""}
-      <p class="twinHint">创建即派工。成果逐项验收，达标即停。</p>
-    </fieldset>`, "创建并对齐",async v=>{
-      const goal=v.mode==="goal"?{objective:v.objective.trim(),count:Number(v.count),focus:v.focus.trim()}:null;
-      if(goal&&v.watch)goal.patrol={minutes:Number(v.minutes),search:!!v.research};
-      const child=await api({action:"decision",sid:source.sid,name:v.name.trim(),goal,request_id});
-      $("search").value="";
-      folded.delete(source.sid);
-      selectAgent(child.sid);
-      inCLI=false;
-    });
-  if($("patrolFields"))document.querySelector(".watchOptions input").onchange=e=>{
-    $("patrolFields").disabled=$("patrolFields").hidden=!e.target.checked;
-  };
-  document.querySelector(".twinMode").onchange=e=>{
-    const goal=e.target.value==="goal";
-    $("namingHint").hidden=$("normalHint").hidden=goal;
-    $("goalFields").hidden=$("goalFields").disabled=!goal;
-    $("confirm").textContent=goal?"创建并启动 Goal":"创建并对齐";
-  };
-}
 async function forkAgent(a){
   show("从「"+a.name+"」分叉",'<div id="forkLoading" class="hint">正在读取已完成的轮次…</div>',"");
   const loading=$("forkLoading");
@@ -308,7 +279,7 @@ async function forkAgent(a){
   }catch(e){if(loading.isConnected)loading.textContent=e.message}
 }
 function rename(sid){
-  const agent=data.agents.find(a=>a.sid===sid);
+  const agent=data.bySid.get(sid);
   if(!agent)return;
   show("重命名会话",'<label>新名称<input name="new_name" value="'+esc(agent.name)+'" maxlength="32" required autofocus autocomplete="off"></label>',"保存",v=>
     api({action:"rename",sid,name:agent.name,new_name:v.new_name.trim()}));

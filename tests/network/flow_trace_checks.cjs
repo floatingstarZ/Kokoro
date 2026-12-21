@@ -1,7 +1,7 @@
 // NODE_PATH=$HOME/node_modules node --test tests/network/flow_trace_checks.cjs
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
-const path=require("node:path");
+const serveStatic=require("./static.cjs");
 const {chromium}=require("playwright");
 
 const report="A17 复核完毕，退款页可发布。\n"+"复核项目 <img src=x>，通过。\n".repeat(12)+"结论：未出现重复退款。";
@@ -26,9 +26,7 @@ async function fixture(t,width=360){
   await page.routeWebSocket(/.*/,()=>errors.push("unexpected terminal"));
   await page.route("**/*",route=>{
     const req=route.request(),file=new URL(req.url()).pathname.slice(1)||"index.html";
-    if(["index.html","style.css","app.js","api.js","terminal.js","sessions.js","network.js","collaboration.js"].includes(file))
-      return route.fulfill({path:path.join(__dirname,"../../src/kokoro/web/static",file)});
-    if(file!=="api")return route.fulfill({status:204});
+    if(file!=="api")return serveStatic(route,file);
     const {action,id,flow}=req.postDataJSON();
     requests.push({action,id});
     if(action==="state")return route.fulfill({json:{

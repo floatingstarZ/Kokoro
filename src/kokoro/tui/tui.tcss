@@ -1,5 +1,6 @@
 Screen { background: #15161b; color: #e7e8ef; }
-#brand, #directory, #columns, #detail, #keys {
+#brand, #directory, #columns, #detail, #keys,
+#team-title, #team-summary, #team-columns, #team-status, #team-keys {
     height: 1; padding: 0 2; text-wrap: nowrap; text-overflow: ellipsis;
 }
 #brand { margin-top: 1; }
@@ -7,19 +8,22 @@ Screen { background: #15161b; color: #e7e8ef; }
 Tabs { margin: 1 1 0 1; background: #15161b; }
 Tab.-active { color: #c2b8ff; text-style: bold; }
 Underline > .underline--bar { color: #9c89ff; }
-#columns { background: #22252f; color: #aeb5ca; }
+#columns, #team-columns { background: #22252f; color: #aeb5ca; }
 #search { margin: 0 1; }
-#rows, #rows:focus {
+#rows, #rows:focus, #team-list, #team-list:focus, #team-body, #team-body:focus {
     height: 1fr; background: #15161b; background-tint: transparent;
     border: none; padding: 0 2; scrollbar-size-vertical: 1;
 }
-#rows > .option-list--option { padding: 0; }
-#rows > .option-list--option-highlighted { background: #393254; color: #ffffff; }
+#rows > .option-list--option, #team-list > .option-list--option { padding: 0; }
+#rows > .option-list--option-highlighted, #team-list > .option-list--option-highlighted { background: #393254; color: #ffffff; }
 #rows > .option-list--option-disabled { color: #969bb0; }
 #empty { height: 1fr; content-align: center middle; color: #b8adcF; }
 #detail { color: #afb5c9; }
-#keys { background: #29273c; color: #d5ccff; height: auto; max-height: 3; text-wrap: wrap; }
-Dialog { align: center middle; background: #080a10 75%; }
+#keys, #team-keys { background: #29273c; color: #d5ccff; height: auto; text-wrap: wrap; }
+#keys { max-height: 3; }
+
+Dialog, GoalDetails, TimerDetails { align: center middle; }
+Prompt, TimerForm { background: #080a10 75%; }
 #dialog {
     width: 54; max-width: 96%; height: auto; max-height: 100%;
     border: round #9987ee; padding: 1 2; background: #1d1f29;
@@ -27,23 +31,40 @@ Dialog { align: center middle; background: #080a10 75%; }
 #dialog Label { width: 100%; height: auto; text-wrap: wrap; color: #e5e1fb; text-style: bold; margin-bottom: 1; }
 #dialog Input { margin: 0; }
 #dialog Input:focus { border: tall #af9afa; }
-#dialog Button { width: 100%; background: #6957cb; }
+#dialog Button, #goal-form Button, #timer-form Button { width: 100%; background: #6957cb; }
 #dialog Button.-error { background: #a73549; }
-#cancel { text-align: center; color: #b1aec9; }
+#cancel, #goal-help { text-align: center; color: #b1aec9; }
+
+#goal-form, #timer-form, #goal-panel, #timer-panel {
+    max-width: 96%; max-height: 100%; padding: 0 1;
+    border: round #9987ee; background: #1d1f29;
+}
+#goal-form { width: 60; height: 17; }
+#timer-form { width: 56; height: auto; }
+#goal-panel { width: 72; height: 20; }
+#timer-panel { width: 68; height: 85%; }
+#goal-form VerticalScroll, #goal-panel VerticalScroll, #timer-panel VerticalScroll { scrollbar-size-vertical: 1; }
+#goal-source, #goal-progress, #timer-heading { color: #d5ccff; text-style: bold; margin-bottom: 1; }
+#timer-target { color: #d5ccff; text-style: bold; }
+#goal-form Horizontal { height: 1; }
+#timer-form Horizontal { height: 1; margin-top: 1; }
+#timer-form Horizontal Static { width: 6; color: #afb5c9; }
+#goal-form Horizontal Static { width: 10; color: #afb5c9; }
+#goal-form Input, #timer-form Input { width: 1fr; background: #292c39; }
+#goal-form Input:focus, #timer-form Input:focus, #goal-form Checkbox:focus { background: #41385e; }
+#goal-form Checkbox { background: #1d1f29; }
+#goal-form Checkbox:focus > .toggle--label { background: #41385e; }
+#goal-watch { margin-top: 1; }
+#goal-form GoalFeedback { margin-bottom: 1; }
+#goal-patrol { color: #83debc; margin: 1 0; }
+#goal-keys, #timer-keys { color: #d5ccff; background: #29273c; }
+#timer-note { color: #eacd87; margin: 1 0; }
+#timer-panel Button { width: 100%; background: #a73549; }
+#timer-panel.danger { border: round #ff928d; }
+#timer-panel.danger #timer-heading { color: #ff928d; }
 
 Team { background: #15161b; }
-#team-title, #team-summary, #team-columns, #team-status, #team-keys {
-    height: 1; padding: 0 2; text-wrap: nowrap; text-overflow: ellipsis;
-}
 #team-title { margin-top: 1; color: #c2b8ff; text-style: bold; }
 #team-summary { color: #eacd87; margin-bottom: 1; }
-#team-columns { background: #22252f; color: #aeb5ca; }
-#team-list, #team-list:focus, #team-body, #team-body:focus {
-    height: 1fr; background: #15161b; background-tint: transparent;
-    border: none; padding: 0 2; scrollbar-size-vertical: 1;
-}
-#team-list > .option-list--option { padding: 0; }
-#team-list > .option-list--option-highlighted { background: #393254; color: #ffffff; }
 #team-empty { height: 1fr; content-align: center middle; color: #aeb5ca; }
 #team-status { color: #aeb5ca; }
-#team-keys { height: auto; background: #29273c; color: #d5ccff; text-wrap: wrap; }

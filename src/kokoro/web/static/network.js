@@ -1,10 +1,10 @@
 "use strict";
-// The graph shares the page's state request. Only topology changes move nodes.
+// Search and navigation use the existing network snapshot.
 let expandedSid="",focusSid="",teamSid="",dueOnly=false,layoutKey="",points,zoom=1,panX=0,panY=0;
+let linkKind="",showRelations=false;
 function teamMembers(agents,root){
   const workers=new Map();
-  for(const a of agents){
-    const parent=a.patrol_sid||a.owner_sid;
+  for(const a of agents)for(const parent of [a.owner_sid,a.patrol_sid]){
     if(!parent)continue;
     if(!workers.has(parent))workers.set(parent,[]);
     workers.get(parent).push(a.sid);
@@ -14,61 +14,153 @@ function teamMembers(agents,root){
   for(const sid of members)for(const child of workers.get(sid)||[])members.add(child);
   return agents.filter(a=>members.has(a.sid));
 }
-function constellation(agents){
-  const compact=innerWidth<620;
-  const key=JSON.stringify([compact,teamSid,...agents.map(a=>[a.sid,sourceSid(a)])]);
+// Size the cells for the complete star, name and status.
+// Reserve extra rows or columns around a dense selection while keeping peers in view.
+function constellation(agents,neighbors){
+  const sky=$("atlas"),center=focusSid||teamSid;
+  const key=JSON.stringify([sky.clientWidth,sky.clientHeight,teamSid,focusSid,
+    agents.map(a=>[a.sid,a.name,sourceSid(a)]),focusSid&&[...neighbors].sort()]);
   if(key===layoutKey)return points;
   layoutKey=key;
-  const nodes=agents.map(a=>({id:a.sid,parent:sourceSid(a),children:[]}));
-  points=new Map(nodes.map(n=>[n.id,n]));
-  for(const n of nodes)points.get(n.parent)?.children.push(n);
-  const hubs=nodes.filter(n=>n.children.length>1).sort((a,b)=>b.children.length-a.children.length);
-  const outer=nodes.filter(n=>!hubs.includes(n)&&!points.has(n.parent));
-  function ring(group,x,y,rx,ry,start){
-    group.forEach((n,i)=>{
-      if(n.x!=null)return;
-      const angle=start+i*2*Math.PI/group.length;
-      n.x=x+Math.cos(angle)*rx;
-      n.y=y+Math.sin(angle)*ry;
-    });
-  }
-  const size=Math.max(.66,Math.sqrt(nodes.length/17)),w=(compact?794:960)*size,h=(compact?770:640)*size;
-  ring(hubs,0,0,hubs.length>1?w*.2:0,hubs.length>1?h*.2:0,3.65);
-  for(const hub of hubs)ring(hub.children,hub.x,hub.y,195,160,-1.95);
-  const single=outer.length===1&&!hubs.length;
-  ring(outer,0,0,single?0:w*.41,single?0:h*.418,-2.42);
-  for(const n of nodes){
-    if(n.x==null){
-      const parent=points.get(n.parent);
-      n.x=(parent?.x||0)*.6+53;
-      n.y=(parent?.y||0)*.6+87;
-    }
-  }
-  // Separate label boxes and pull forks toward their sources. No animation loop.
-  for(let t=0;t<48;t++)for(const [i,n] of nodes.entries()){
-    const parent=points.get(n.parent);
+  const scale=teamSid&&sky.clientWidth>600?1.15:1;
+  const w=Math.max(1,sky.clientWidth)/scale,h=Math.max(1,sky.clientHeight)/scale;
+  sky.setAttribute("viewBox",[-w/2,-h/2,w,h].join(" "));
+  points=new Map(agents.map(a=>[a.sid,{id:a.sid,name:a.name,children:[]}]));
+  for(const a of agents){
+    const parent=points.get(sourceSid(a));
     if(parent){
-      n.x+=(parent.x-n.x)*.005;
-      n.y+=(parent.y-n.y)*.005;
+      parent.children.push(a.sid);
+      points.get(a.sid).parent=parent.id;
     }
-    for(let j=0;j<i;j++){
-      const b=nodes[j],x=n.x-b.x||.01,y=(n.y-b.y)*1.24;
-      const d=Math.hypot(x,y),f=Math.max(0,174-d)*.25/d;
-      n.x+=x*f;n.y+=y*f;b.x-=x*f;b.y-=y*f;
+  }
+  if(!points.size)return points;
+
+  const aspect=w<600&&points.size>24?1.16:1.48;
+  let cols,rows,dx,dy;
+  function grid(count){
+    let best=0;
+    for(let x=1;x<=count+1;x+=center?2:1){
+      let y=Math.ceil(count/x);
+      if(center&&y%2===0)y++;
+      const score=Math.min(w/x/aspect,h/y);
+      if(score>best){best=score;cols=x;rows=y}
     }
-    n.x=Math.max(75-w/2,Math.min(w/2-75,n.x));
-    n.y=Math.max(48-h/2,Math.min(h/2-71,n.y));
+    dx=Math.min(w/cols,240);dy=Math.min(h/rows,166);
   }
-  let box=[-w/2,-h/2,w,h];
-  if(teamSid){
-    const xs=nodes.map(n=>n.x),ys=nodes.map(n=>n.y);
-    const left=Math.min(...xs),top=Math.min(...ys),right=Math.max(...xs),bottom=Math.max(...ys);
-    const width=Math.max(420,right-left+(compact?310:240)),height=Math.max(320,bottom-top+190);
-    box=[(left+right-width)/2,(top+bottom-height)/2+15,width,height];
-    resetMap();
+  grid(points.size);
+  const spanX=center&&dx<108?3:1,spanY=center&&dy<75?3:1;
+  if(spanX*spanY>1)grid(points.size+spanX*spanY-1);
+  sky.classList.toggle("dense",dy<78||dx<94);
+  const slots=[];
+  for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
+    const x=col-(cols-1)/2,y=row-(rows-1)/2;
+    if(center&&Math.abs(x)<spanX/2&&Math.abs(y)<spanY/2&&(x||y))continue;
+    slots.push({x:x*dx,y:y*dy});
   }
-  $("atlas").setAttribute("viewBox",box.join(" "));
+  function place(id,anchor){
+    const n=points.get(id);
+    if(!n||n.x!=null)return;
+    const distance=s=>((s.x-anchor.x)/dx)**2+((s.y-anchor.y)/dy)**2;
+    let index=0;
+    for(let i=1;i<slots.length;i++)if(distance(slots[i])<distance(slots[index]))index=i;
+    const slot=slots.splice(index,1)[0],central=id===center;
+    const width=dx*(central?Math.min(cols,spanX):1),height=dy*(central?Math.min(rows,spanY):1);
+    const state=height>=96&&width>=100?18:0;
+    const size=Math.max(1,Math.min(central?16:14,height*.35,width/3.55));
+    const gap=height>70?7:height<34?2.25:3.5;
+    const r=Math.max(1,Math.min(central?28:n.children.length?23:19,width*.35,(height-size-state-gap-3)/2));
+    n.x=slot.x;n.y=slot.y-(size+gap+state)/2;
+    n.r=r;n.size=size;n.labelY=r+gap+size*.83;n.state=state;
+    n.width=width;
+    // The caption is clickable too. Leave the space beside the core for edge hits.
+    n.hitWidth=Math.min(width-1,height-.5,Math.max(24,2*r+6));
+    n.hitY=Math.max(-n.hitWidth/2,slot.y-n.y-(height-.5)/2);
+    n.hitHeight=n.hitWidth/2-n.hitY;
+  }
+  // Pack each family together. A chosen agent gets its direct contacts first.
+  const origin={x:0,y:0};
+  if(center)place(center,origin);
+  if(focusSid)for(const sid of neighbors)place(sid,origin);
+  const visited=new Set(),families=[];
+  const hubs=[...points.values()].sort((a,b)=>b.children.length-a.children.length);
+  if(center)hubs.unshift(points.get(center));
+  for(const hub of hubs){
+    if(visited.has(hub))continue;
+    const family=new Set([hub]);
+    for(const n of family){
+      visited.add(n);
+      for(const id of n.children)family.add(points.get(id));
+      if(n.parent)family.add(points.get(n.parent));
+    }
+    families.push(family);
+  }
+  const across=Math.min(families.length,Math.ceil(Math.sqrt(families.length*cols/rows)));
+  const down=Math.ceil(families.length/across);
+  families.forEach((family,i)=>{
+    const seed={x:((i%across+.5)/across-.5)*w,y:((Math.floor(i/across)+.5)/down-.5)*h};
+    for(const n of family){
+      place(n.id,seed);
+      for(const id of n.children)place(id,n);
+      if(n.parent)place(n.parent,n);
+    }
+  });
+  fitStarLabels([...points.values()],getComputedStyle(sky).fontFamily);
   return points;
+}
+function fitStarLabels(nodes,font){
+  const measure=document.createElement("canvas").getContext("2d"),labels=new Map();
+  function clip(name,{size,width}){
+    measure.font=`600 ${size}px ${font}`;
+    const chars=Array.from(name);
+    let label=name;
+    for(let len=chars.length-1;len>=0&&measure.measureText(label).width>width-6;len--){
+      const head=len>1?Math.max(1,Math.floor(len*.4)):0;
+      label=chars.slice(0,head).join("")+(width<58?"·":"…")+chars.slice(chars.length-len+head).join("");
+    }
+    return label;
+  }
+  // Match a larger, centered star against its peers at the same width.
+  const cell=nodes.reduce((a,b)=>a.width<b.width?a:b);
+  for(const n of nodes){
+    n.label=clip(n.name,n);
+    const key=n.width>cell.width?clip(n.name,cell):n.label;
+    if(!labels.has(key))labels.set(key,[]);
+    labels.get(key).push(n);
+  }
+  // Shorten each ambiguous name against the entire set, including already
+  // distinct labels. Prefer characters that rule out the most alternatives.
+  const names=nodes.map(n=>Array.from(n.name));
+  for(const group of labels.values())for(const n of group){
+    if(group.length===1||n.label===n.name)continue;
+    const name=Array.from(n.name),keep=[];
+    let rest=names;
+    while(rest.length>1){
+      let best=rest,index=-1;
+      for(let j=0;j<name.length&&best.length>1;j++){
+        const same=rest.filter(s=>s[j]===name[j]);
+        if(same.length<best.length){best=same;index=j}
+      }
+      if(index<0)break;
+      keep.push(index);
+      rest=best;
+    }
+    if(!keep.length)continue;
+    keep.sort((a,b)=>a-b);
+    measure.font=`600 ${n.size}px ${font}`;
+    const start=keep[0],mark=n.width<58?"·":"…";
+    const compact=keep.map((j,k)=>(k&&j>keep[k-1]+1?"·":"")+name[j]).join("");
+    for(const label of [compact,keep.map(j=>name[j]).join("")]){
+      if(measure.measureText(label).width<=n.width-4){n.label=label;break}
+    }
+    for(let end=name.length;end>keep.at(-1);end--){
+      const label=(start?mark:"")+name.slice(start,end).join("")+(end<name.length?mark:"");
+      if(measure.measureText(label).width<=n.width-6){n.label=label;break}
+    }
+  }
+  for(const n of nodes){
+    measure.font=`600 ${n.size}px ${font}`;
+    n.labelWidth=measure.measureText(n.label).width+4;
+  }
 }
 const nativeStates={...states,pending:"初始化",unknown:"未知"};
 function nativeLabel(id){return "Sub · "+id.slice(0,5).toUpperCase()}
@@ -122,7 +214,7 @@ function drawNative(agent){
   replace("orbits",edges.join("")+stars.join(""));
   $("mapTitle").textContent="原生子代理";
   $("mapTitle").title="原生子代理 · "+agent.name;
-  $("netSpace").hidden=$("showAll").hidden=true;
+  $("netSpace").hidden=true;
   replace("netCounts",`<b>${nodes.length}</b> Subagents <b>${nodes.filter(n=>n.state==="running").length}</b> 运行中`);
   replace("inspector",`<div class="starActions"><b>${esc(agent.name)}</b><button id="toggleNative" aria-expanded="true">收起子代理</button></div>
     <p>Codex · ${snapshot?.running?"本轮":"最近一轮"} · 仅显示有创建记录的子代理</p>`);
@@ -132,131 +224,477 @@ function drawNative(agent){
   replace("traffic",directory+`<h3>最近变化</h3>`+(changes.map(e=>`<div class="nativeChange" data-state="${e.state}">
     <time>${time(e.at/1000)}</time><strong>${nativeLabel(e.id)}</strong><span>${nativeStates[e.state]}</span></div>`).join("")||
     '<div class="netEmpty">暂无可核实的子代理事件，旧版服务可能不提供此数据。</div>'));
-  $("netScope").textContent=(snapshot?.limited?"记录不完整 · ":"")+"最近 12 次变化 · 仅本次服务收到的原生事件";
+  $("verifyMail").hidden=true;
+  $("netHint").textContent=(snapshot?.limited?"记录不完整 · ":"")+"最近 12 次变化 · 仅本次服务收到的原生事件";
+}
+const validStarId=s=>typeof s==="string"&&s.length>0&&s.trim()===s;
+const openStar=a=>validStarId(a.sid)&&!a.closed_at&&a.state!=="closed";
+const starStatus=a=>states[a.state]&&a.state!=="unknown"?stateText(a):"未知";
+const liveMail=m=>["queued","sending","running"].includes(m.state);
+const peerMail=m=>m&&m.sender!=="user"&&!m.timer_id;
+function mailKind(m,from,to){
+  if(m.reply_to)return from?.patrol_sid&&from.patrol_sid===to?.sid?"巡检报告":"回信";
+  return m.return_result?"委托":"消息";
+}
+// Historical names may belong to a different Agent now. Keep only endpoint
+// IDs for messages still in this Space's current window. Never join on names.
+const mailRoutes=new Map();
+const routeIds=(m,fallback)=>[m.sender_sid,m.target_sid].map((sid,i)=>validStarId(sid)?sid:fallback?.[i]||"");
+const routeConflict=(a,b)=>b&&a.some((sid,i)=>sid&&b[i]&&sid!==b[i]);
+function noteRoute(record,summary=false){
+  const {id}=record;
+  const prior=mailRoutes.get(id);
+  if(prior===null)return;
+  const ids=routeIds(record);
+  if(routeConflict(ids,prior?.pair)){
+    mailRoutes.set(id,null);
+    return true;
+  }
+  // Refresh replaces the previous summary. Only an explicit lookup for this
+  // ID can fill a gap, never a formerly present SID or an Agent's name.
+  const fields=summary?ids:prior.fields;
+  const proof=fields.every(Boolean)?null:summary?prior?.proof:ids;
+  const pair=proof?fields.map((s,i)=>s||proof[i]):fields;
+  const changed=!prior||pair.some((s,i)=>s!==prior.pair[i]);
+  mailRoutes.set(id,{fields,proof,pair});
+  return changed;
+}
+function networkMail(byId){
+  const rows=new Map(),answered=new Set();
+  for(const m of data.flow||[]){
+    if(!peerMail(m))continue;
+    const id=validStarId(m.id)?m.id:"";
+    if(id){
+      noteRoute(m,true); // Repeated IDs still need a conflict check.
+      if(rows.has(id))continue;
+      if(m.reply_to)answered.add(m.reply_to);
+    }
+    rows.set(id||m,id?m:{...m,id});
+  }
+  for(const id of mailRoutes.keys())if(!rows.has(id))mailRoutes.delete(id);
+  return Array.from(rows.values(),m=>{
+    const route=mailRoutes.get(m.id);
+    const [sender,target]=route?.pair||[];
+    const from=byId.get(sender),to=byId.get(target);
+    const issue=!m.id?"缺少消息 ID":route===null?"身份冲突":
+      !sender||!target?"身份待核实":!from||!to?"身份未知":"";
+    const due=m.id&&(m.reply_to?["queued","sending"].includes(m.state):
+      m.return_result&&liveMail(m)&&!m.answered&&!answered.has(m.id));
+    return {...m,from,to,issue,due,kind:mailKind(m,from,to)};
+  });
+}
+function starRelations(open,byId,mail){
+  const links=[];
+  for(const a of open)for(const [kind,{key}] of Object.entries(roles)){
+    const sid=a[key+"_sid"];
+    if(sid&&sid!==a.sid)links.push({kind,from:byId.get(sid),to:a});
+  }
+  const signals=new Map();
+  for(const m of mail){
+    if(m.state==="cancelled")continue;
+    const {from,to}=m;
+    if(!from||!to||from===to)continue;
+    const pair=JSON.stringify([from.sid,to.sid]);
+    if(!signals.has(pair))signals.set(pair,{kind:"signal",from,to,types:new Set(),count:0});
+    const link=signals.get(pair);
+    link.types.add(m.kind);
+    link.count++;
+    if(m.due){
+      link.due=(link.due||0)+1;
+      (link.dueTypes??=new Set()).add(m.kind);
+    }
+    link.moving||=liveMail(m);
+  }
+  return [...links,...signals.values()];
+}
+function relationName(link,incoming){
+  if(link.types){
+    if(linkKind==="due"&&link.due)return [...link.dueTypes].join(" / ")+(link.due>1?" "+link.due+" 条":"")+" · 待回信";
+    const type=[...link.types].join(" / ");
+    if(link.count===1)return type+(link.due?" · 待回信":"");
+    return type+" "+link.count+" 条"+(link.due?" · "+link.due+" 条待回信":"");
+  }
+  const {source,target}=roles[link.kind];
+  if(incoming==null)return (link.kind==="fork"?"来源":source)+" → "+target;
+  return incoming?source:target;
+}
+function drawRelations(links,chosen,root){
+  $("relationCount").textContent=links.length;
+  $("relationTab").setAttribute("aria-pressed",showRelations);
+  $("relations").hidden=!showRelations;
+  $("traffic").hidden=showRelations;
+  for(const button of $("network").querySelectorAll(".netKey button")){
+    button.setAttribute("aria-pressed",button.dataset.kind===linkKind);
+  }
+  if(!showRelations)return replace("relations","");
+  const outside=a=>a&&root&&!points.has(a.sid);
+  const endpoint=a=>a?`<button data-go="${esc(a.sid)}">${esc(a.name)}</button>`:"<span>未知</span>";
+  replace("relations",links.map(link=>{
+    const {from,to,kind}=link;
+    const start=`<div class="relationRow" data-kind="${link.due?"due":kind}" data-from="${esc(from?.sid)}" data-to="${esc(to?.sid)}">`;
+    if(!chosen)return start+`<small>${relationName(link)}</small><div>${endpoint(from)}<i>→</i>${endpoint(to)}</div></div>`;
+    const incoming=to===chosen,other=incoming?from:to;
+    return start+`<button ${other?'data-go="'+esc(other.sid)+'"':"disabled"}>
+      <small>${incoming?"←":"→"} ${relationName(link,incoming)}</small>
+      <span>${esc(other?.name||"未知")}${outside(other)?"<em>团队外</em>":""}</span>${other?icon("chevron"):""}</button></div>`;
+  }).join("")||'<div class="netEmpty">当前范围内没有此类可核实的关系</div>');
+  $("netHint").textContent=chosen?"→ 当前发出　← 指向当前 · 点按定位"+(root?"，团队外将退出聚焦":""):"箭头从来源指向目标 · 点击连线或姓名定位";
+}
+function starCurve(a,b,kind,i,total){
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
+  // Give parallel roles and opposite directions separate arcs, including their tips.
+  const lane=total===1?(kind==="signal"?1:.4):
+    (i%2?-1:1)*(1+Math.floor(i/2))*(a.id<b.id?1:-1);
+  const bend=lane*Math.min(len*.21,48);
+  const x=(a.x+b.x)/2-dy/len*bend,y=(a.y+b.y)/2+dx/len*bend;
+  // Approach from the side when a straight arrow would end under the name.
+  function side(n){
+    if(!dx){
+      const track=Math.floor(i/2),offset=Math.min(a.width,b.width)*(.6-.1*track);
+      return {x:n.x+Math.sign(x-n.x)*offset,y:n.y+track*(y-n.y)*.4};
+    }
+    if(y<=n.y||Math.abs(n.x-x)>=1.3*(y-n.y))return {x,y};
+    return {x:n.x+Math.sign(x-n.x||dx)*Math.min(Math.max(n.labelWidth,n.hitWidth)*.75,len*.65),y:n.y};
+  }
+  const start=side(a),tip=side(b),box=$("atlas").viewBox.baseVal;
+  // The cubic stays inside the convex hull of its endpoints and controls.
+  for(const p of [start,tip]){
+    p.x=Math.max(box.x+2,Math.min(p.x,box.x+box.width-2));
+    p.y=Math.max(box.y+2,Math.min(p.y,box.y+box.height-2));
+  }
+  const end=(b.r+Math.min(5,b.r*.25))/(Math.hypot(b.x-tip.x,b.y-tip.y)||1);
+  return `M${a.x} ${a.y} C${start.x} ${start.y} ${tip.x} ${tip.y} ${b.x+(tip.x-b.x)*end} ${b.y+(tip.y-b.y)*end}`;
+}
+function drawStars(agents,links,chosen){
+  const neighbors=new Set();
+  const pairs=new Map(),lit=new Set([focusSid]);
+  for(const link of links){
+    const a=link.from?.sid,b=link.to?.sid;
+    if(!a||!b)continue;
+    if(chosen&&(a===focusSid||b===focusSid))neighbors.add(a===focusSid?b:a);
+    if(!matchesRelation(link))continue;
+    const pair=JSON.stringify([a,b].sort());
+    if(!pairs.has(pair))pairs.set(pair,[]);
+    pairs.get(pair).push(link);
+  }
+  const map=constellation(agents,neighbors);
+  const paths=[],targets=[];
+  for(const group of pairs.values())group.forEach((link,i)=>{
+    const {from,to,kind}=link,a=map.get(from.sid),b=map.get(to.sid);
+    if(!a||!b)return;
+    const bright=!chosen||from===chosen||to===chosen;
+    if(bright){lit.add(a.id);lit.add(b.id)}
+    const path=starCurve(a,b,kind,i,group.length);
+    const label=`${from.name} → ${to.name} · ${relationName(link)}`;
+    const type=kind+(link.due?" due":"")+(link.moving?" moving":"");
+    const id="starLink"+paths.length;
+    paths.push(`<path id="${id}" data-kind="${kind}" data-from="${esc(a.id)}" data-to="${esc(b.id)}" class="${type}${bright?"":" faded"}" d="${path}" marker-end="url(#tip)"><title>${esc(label)}</title></path>`);
+    // Hit areas sit behind the painted curves and stars, never over another visible target.
+    if(bright)targets.push(`<use class="edgeHit" href="#${id}"/>`);
+    if(bright&&link.moving)paths.push(`<circle class="packet" r="4"><animateMotion dur="2.5s" repeatCount="indefinite" path="${path}"/></circle>`);
+  });
+  const dots=agents.map(a=>{
+    const n=map.get(a.sid),hub=n.children.length>0,busy=a.state==="running",r=n.r;
+    const tone=roleOf(a)?.tone||(hub?"hub":"single");
+    const state=starStatus(a),label=a.name+" · "+state;
+    const dim=(chosen||linkKind)&&!lit.has(a.sid);
+    return `<g class="star ${tone}${busy?" busy":""}${dim?" faded":""}" transform="translate(${n.x} ${n.y})" data-star="${esc(a.sid)}" tabindex="0" role="button" aria-pressed="${a===chosen}" aria-label="${esc(label)}">
+      <title>${esc(label)}</title>
+      <rect x="${-n.hitWidth/2}" y="${n.hitY}" width="${n.hitWidth}" height="${n.hitHeight}" fill="transparent"/>
+      ${busy&&r>=15?`<circle class="pulse" r="${r+5}"/>`:""}
+      <circle class="rim" r="${r+Math.min(4,r*.2)}"/><circle class="core" r="${r}"/>
+      <text class="letter" y="${Math.min(6,r*.33)}" style="font-size:${Math.min(19,r*1.02)}px">${esc(Array.from(a.name)[0]?.toUpperCase())}</text>
+      <circle class="light" cx="${r*.78}" cy="${-r*.78}" r="${Math.min(5,r*.27)}" fill="${busy?"#54ffd4":a.state==="idle"?"#798ca7":a.state==="failed"?"#ff8796":"#ffc56d"}"/>
+      <rect class="caption" x="${-n.labelWidth/2}" y="${n.labelY-n.size}" width="${n.labelWidth}" height="${n.size*1.25}" rx="3"/>
+      <text class="starName" style="font-size:${n.size}px" y="${n.labelY}">${esc(n.label)}</text>
+      ${n.state&&a.state!=="idle"?`<text class="starState" y="${n.labelY+n.state}">${esc(state)}</text>`:""}</g>`;
+  });
+  replace("orbits",`<defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="context-stroke"/></marker></defs>`+targets.join("")+paths.join("")+dots.join(""));
+}
+function matchesRelation(link){
+  return !linkKind||link.kind===linkKind||linkKind==="due"&&link.due;
+}
+// Remember only stable IDs and the relation filter for a reload in this tab.
+let viewKey="",savedView="",lastNetworkData;
+function networkView(){
+  const key="atlas:"+data.cwd;
+  if(key!==viewKey){
+    viewKey=key;
+    clearReturnNotice();
+    mailRoutes.clear();
+    const stored=sessionStorage.getItem(key);
+    let view;
+    try{view=JSON.parse(stored)}catch{}
+    for(const [id,pair] of Object.entries(view?.checked||{})){
+      if(pair===null)mailRoutes.set(id,null);
+      else if(Array.isArray(pair)&&pair.length===2&&pair.every(validStarId))mailRoutes.set(id,{pair,proof:pair});
+    }
+    teamSid=view?.team||"";
+    focusSid=view?.star||"";
+    linkKind=[...Object.keys(roles),"signal","due"].includes(view?.kind)?view.kind:"";
+    showRelations=!!(focusSid||linkKind);
+    savedView=stored;
+  }
+}
+function rememberNetwork(){
+  const checked=[];
+  for(const [id,route] of mailRoutes){
+    if(route===null||route.proof?.every(Boolean))checked.push([id,route?.proof||null]);
+  }
+  const value=teamSid||focusSid||linkKind||checked.length?
+    JSON.stringify({team:teamSid,star:focusSid,kind:linkKind,checked:Object.fromEntries(checked)}):null;
+  if(value===savedView)return;
+  if(value)sessionStorage.setItem(viewKey,value);
+  else sessionStorage.removeItem(viewKey);
+  savedView=value;
+}
+function drawInspector(chosen,root,incident){
+  if(!chosen)return replace("inspector","");
+  const info=[starStatus(chosen),
+    ...incident.filter(l=>l.to===chosen&&l.kind!=="signal").map(l=>roles[l.kind].source+" "+(l.from?.name||"未知")),
+    chosen.patrol_due&&("下次巡检 "+stamp(chosen.patrol_due))].filter(Boolean).join(" · ");
+  replace("inspector",`<div class="starActions"><b>${esc(chosen.name)}</b>
+    <button id="unfocus" aria-label="清除筛选">×</button></div>
+    <p title="${esc(info)}">${esc(info)}</p><div class="starActions">
+    ${chosen===root?"":'<button id="focusTeam" title="只看当前 Agent 及其下属 Worker 和巡检">聚焦团队</button>'}
+    ${chosen.patrol_sid?"":'<button id="toggleNative" aria-expanded="false">原生子代理</button>'}</div>`);
+}
+function drawMailList(list,empty){
+  const counts=new Map();
+  for(const {id} of list){
+    const tag=id.slice(-6);
+    counts.set(tag,(counts.get(tag)||0)+1);
+  }
+  replace("traffic",list.map(m=>{
+    const suffix=m.id.slice(-6);
+    const tag=counts.get(suffix)>1?m.id:suffix;
+    const state=states[m.state]||"未知";
+    const {from,to,issue}=m;
+    const sender=issue?m.sender||"未知":from.name,target=issue?m.name||"未知":to.name;
+    const label=!m.due?state:m.reply_to?"回信"+state:issue?"待回信 · "+state:sender+" 等待 "+target+" 回信 · "+state;
+    const route=!issue&&m.state!=="cancelled"?`data-from="${esc(from.sid)}" data-to="${esc(to.sid)}"`:"";
+    return `<button data-result="${esc(m.id)}" ${m.id?"":"disabled"} ${route} class="letterRow ${m.due?"pending":m.reply_to?"reply":""}${issue?" unverified":""}">
+      <span class="postmark">${m.reply_to?"↩ ":"↗ "}${m.kind}${issue?" · "+issue:""}<code title="${esc(m.id)}">#${esc(tag||"未知")}</code></span>
+      <time title="${traceDate(m.ts)?esc(stamp(m.ts)):"未知"}">${traceDate(m.ts)?time(m.ts):"未知"}</time>
+      <span class="pair">${issue?"记录名 · ":""}${esc(sender)} <i>→</i> ${esc(target)}</span>
+      <span class="excerpt">${esc(m.preview)}</span><span class="delivery">${esc(label)}</span>
+      ${m.id?'<span class="traceEntry">追踪 ›</span>':""}</button>`;
+  }).join("")||`<div class="netEmpty">${empty}</div>`);
+}
+function drawMailAction(allMail,waiting,root,chosen){
+  const action=$("verifyMail"),seeking=showRelations?linkKind==="due":dueOnly;
+  const pending=allMail.find(m=>(m.issue==="身份待核实"||m.issue==="身份冲突")&&(!seeking||m.due));
+  const target=showRelations&&seeking&&waiting[0];
+  action.hidden=!target&&(!pending||!root&&!chosen&&!showRelations);
+  if(target){
+    action.dataset.mode="due";
+    action.textContent="查看待回信 "+waiting.length;
+    action.value=target.id;
+    $("netHint").textContent="按发送方向显示 · 点姓名定位";
+  }else if(pending){
+    // A pre-SID server may still provide team evidence on explicit request.
+    const legacy=root&&!seeking&&allMail.every(m=>!("sender_sid" in m||"target_sid" in m));
+    action.dataset.mode=legacy?"legacy":seeking?"globalDue":"global";
+    action.textContent=legacy?"核实团队消息":seeking?"查看全图待核实回信":"查看全图待核实消息";
+    action.value=pending.id;
+    if(!returnNotice)$("netHint").textContent=action.hidden?"点击追踪任务，按消息 ID 核实身份":"部分消息身份待核实";
+  }
 }
 function drawNetwork(){
   if(!data||$("network").hidden)return;
-  const open=data.agents.filter(a=>!a.closed_at);
-  const root=open.find(a=>a.sid===teamSid);
+  networkView();
+  const open=data.agents.filter(openStar);
+  const byId=new Map(open.map(a=>[a.sid,a]));
+  const root=byId.get(teamSid);
   if(teamSid&&!root)clearTeam();
   const agents=root?teamMembers(open,root):open;
-  const byName=new Map(agents.map(a=>[a.name,a.sid]));
+  const members=root&&new Set(agents);
+  const inTeam=({from,to})=>members.has(from)&&members.has(to);
   const chosen=agents.find(a=>a.sid===focusSid);
-  if(!chosen)focusSid="";
-  const mail=(data.flow||[]).filter(m=>m.sender!=="user"&&!m.timer_id&&
-    (!root||(byName.has(m.sender)&&byName.has(m.name))));
-  $("emptyMap").hidden=!!agents.length;
-  const active=m=>["queued","sending","running"].includes(m.state);
-  const answered=new Set(mail.map(m=>m.reply_to));
-  const due=m=>m.reply_to?["queued","sending"].includes(m.state):
-    m.return_result&&active(m)&&!m.answered&&!answered.has(m.id);
-  const related=mail.filter(m=>!chosen||m.name===chosen.name||m.sender===chosen.name);
-  const waiting=related.filter(due);
+  const connected=({from,to})=>from===chosen||to===chosen;
+  if(focusSid&&!chosen)resetSelection();
+  const allMail=networkMail(byId);
+  if(mailTrace)validateMailTrace(allMail,byId,members);
   const online=agents.filter(a=>a.state==="running").length;
+  $("emptyMap").hidden=!!agents.length;
   document.title="协作星图 · KoKoRo";
   $("mapTitle").textContent=root?"团队 · "+root.name:"协作星图";
   $("mapTitle").title=$("mapTitle").textContent;
-  $("showAll").hidden=!root;
   $("netSpace").hidden=!!root;
   $("netSpace").textContent=data.cwd.split("/").pop();
-  $("netLive").className="";
-  $("netLive").textContent="实时连接";
+  if(lastNetworkData!==data){
+    lastNetworkData=data;
+    $("netLive").className="";
+    $("netLive").textContent="实时连接";
+  }
   if(!chosen||chosen.sid!==expandedSid)expandedSid="";
   if(!expandedSid&&$("network").classList.contains("nativeMode"))resetMap();
   $("network").classList.toggle("nativeMode",!!expandedSid);
-  if(expandedSid)return drawNative(chosen);
-  const map=constellation(agents);
-  $("patrolKey").hidden=!agents.some(a=>a.patrol_sid);
-  replace("netCounts",`<b>${agents.length}</b> Agents <b>${online}</b> 运行中 <b>${mail.filter(due).length}</b> 待回信`);
-  const links=[],neighbors=new Set([chosen?.sid]);
-  function edge(from,to,type,label){
-    const a=map.get(from),b=map.get(to);
-    if(!a||!b||a===b)return;
-    const lit=!chosen||from===chosen.sid||to===chosen.sid;
-    if(lit){neighbors.add(from);neighbors.add(to)}
-    const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1,x=dx/len,y=dy/len;
-    const bend=type.includes("signal")?Math.min(len*.24,105):0;
-    const r=b.children.length?39:30;
-    const path=`M${a.x} ${a.y} Q${(a.x+b.x)/2-y*bend} ${(a.y+b.y)/2+x*bend} ${b.x-x*r-y*bend*r*2/len} ${b.y-y*r+x*bend*r*2/len}`;
-    links.push(`<path data-from="${esc(from)}" data-to="${esc(to)}" class="${type}${lit?"":" faded"}" d="${path}" marker-end="url(#tip)"><title>${esc(label)}</title></path>`);
-    if(lit&&type.includes("moving"))links.push(`<circle class="packet" r="4"><animateMotion dur="2.5s" repeatCount="indefinite" path="${path}"/></circle>`);
+  rememberNetwork();
+  updateReturn();
+  if(expandedSid){
+    $("atlas").classList.remove("dense");
+    $("relations").hidden=true;
+    $("traffic").hidden=false;
+    return drawNative(chosen);
   }
-  for(const a of agents){
-    edge(a.decision_sid,a.sid,"decision",a.decision_name+" 的 KoKoRo");
-    edge(a.patrol_sid,a.sid,"patrol",a.patrol_name+" 的目标巡检");
-    edge(a.owner_sid,a.sid,"ownership",a.owner_name+" 的 Worker");
-    edge(a.parent_sid,a.sid,"fork",a.parent_name+" 的分叉");
-  }
-  // One arrow per direction. Show outstanding work before historical messages.
-  const priority=m=>due(m)?2:active(m)?1:0;
-  const seen=new Set();
-  for(const m of [...mail].sort((a,b)=>priority(b)-priority(a))){
-    const from=byName.get(m.sender),to=byName.get(m.name),pair=from+":"+to;
-    if(seen.has(pair)||m.state==="cancelled")continue;
-    seen.add(pair);
-    edge(from,to,"signal"+(due(m)?" due":"")+(active(m)?" moving":""),m.sender+" → "+m.name+" · "+m.preview);
-  }
-  const dots=agents.map(a=>{
-    const n=map.get(a.sid),hub=n.children.length>0,busy=a.state==="running";
-    const r=hub?28:21,selected=a===chosen;
-    const tone=a.decision_sid?"twin":a.patrol_sid?"patrol":a.owner_sid?"worker":a.parent_sid?"branch":hub?"hub":"single";
-    const name=Array.from(a.name),short=name.length>13?name.slice(0,12).join("")+"…":a.name;
-    const label=a.name+" · "+stateText(a);
-    const state=busy||["waiting","queued","unknown","failed"].includes(a.state)?stateText(a):"";
-    return `<g class="star ${tone}${busy?" busy":""}${chosen&&!neighbors.has(a.sid)?" faded":""}" transform="translate(${n.x} ${n.y})" data-star="${esc(a.sid)}" tabindex="0" role="button" aria-pressed="${selected}" aria-label="${esc(label)}">
-      <title>${esc(label)}</title>
-      ${busy?`<circle class="pulse" r="${r+11}"/>`:""}
-      <circle class="rim" r="${r+5}"/><circle class="core" r="${r}"/>
-      <text class="letter" y="6">${esc(name[0].toUpperCase())}</text>
-      <circle class="light" cx="${r*.78}" cy="${-r*.78}" r="5" fill="${busy?"#54ffd4":a.state==="idle"?"#798ca7":a.state==="failed"?"#ff8796":"#ffc56d"}"/>
-      <text class="starName" y="${r+26}">${esc(short)}</text>
-      ${state?`<text class="starState" y="${r+45}">${esc(state)}</text>`:""}</g>`;
-  });
-  replace("orbits",`<defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="context-stroke"/></marker></defs>`+links.join("")+dots.join(""));
-  const info=chosen?[stateText(chosen),chosen.decision_sid&&("主 Agent "+(chosen.decision_name||"已移除")),
-    ...agents.filter(a=>a.decision_sid===chosen.sid).map(a=>"KoKoRo "+a.name),chosen.owner_name&&"负责人 "+chosen.owner_name,chosen.parent_name&&"分叉自 "+chosen.parent_name,
-    chosen.patrol_sid&&("巡检对象 "+(chosen.patrol_name||"已移除")),
-    chosen.patrol_due&&("下次巡检 "+stamp(chosen.patrol_due)),
-    ...agents.filter(a=>a.patrol_sid===chosen.sid).map(a=>"目标巡检 "+a.name),
-    ...agents.filter(a=>a.owner_sid===chosen.sid).map(a=>"Worker "+a.name),
-    ...agents.filter(a=>a.parent_sid===chosen.sid).map(a=>"分叉 "+a.name)].filter(Boolean).join(" · "):"";
-  replace("inspector",chosen?`<div class="starActions"><b>${esc(chosen.name)}</b>
-    ${chosen.patrol_sid?"":'<button id="toggleNative" aria-expanded="false">原生子代理</button>'}
-    ${root?"":'<button id="focusTeam">聚焦团队</button>'}
-    <button id="unfocus" aria-label="清除筛选">×</button></div><p>${esc(info)}</p>`:"");
+  const links=starRelations(open,byId,allMail);
+  const inScope=root?links.filter(inTeam):links;
+  // A team's traffic and edges stay internal. Mark external hops explicitly in the directory.
+  const incident=chosen?links.filter(connected):inScope;
+  const mail=root?allMail.filter(inTeam):allMail;
+  const related=chosen?mail.filter(connected):mail;
+  const waiting=related.filter(m=>m.due);
+  $("patrolKey").hidden=linkKind!=="patrol"&&!incident.some(l=>l.kind==="patrol")&&!agents.some(a=>a.patrol_sid);
+  replace("netCounts",`<b>${agents.length}</b> Agents <b>${online}</b> 运行中 <b>${mail.filter(m=>m.due).length}</b> 待回信`);
+  drawInspector(chosen,root,incident);
+  drawStars(agents,inScope,chosen);
+  if(!$("starResults").hidden)searchStars();
   $("dueCount").textContent=waiting.length;
-  $("allMail").setAttribute("aria-pressed",!dueOnly);
-  $("dueMail").setAttribute("aria-pressed",dueOnly);
+  $("allMail").setAttribute("aria-pressed",!showRelations&&!dueOnly);
+  $("dueMail").setAttribute("aria-pressed",!showRelations&&dueOnly);
   const list=dueOnly?waiting:related;
-  replace("traffic",list.map(m=>{
-    const state=states[m.state]||m.state;
-    const report=m.reply_to&&agents.some(a=>a.name===m.sender&&a.patrol_sid===byName.get(m.name));
-    const label=!due(m)?state:m.reply_to?"回信"+state:m.sender+" 等待 "+m.name+" 回信 · "+state;
-    return `<button data-result="${esc(m.id)}" data-from="${esc(byName.get(m.sender))}" data-to="${esc(byName.get(m.name))}" class="letterRow ${due(m)?"pending":m.reply_to?"reply":""}">
-      <span class="postmark">${report?"↩ 巡检报告":m.reply_to?"↩ 回信":m.return_result?"↗ 委托":"↗ 消息"}</span><time title="${esc(stamp(m.ts))}">${time(m.ts)}</time>
-      <span class="pair">${esc(m.sender)} <i>→</i> ${esc(m.name)}</span>
-      <span class="excerpt">${esc(m.preview)}</span><span class="delivery">${esc(label)}</span></button>`;
-  }).join("")||`<div class="netEmpty">${root&&agents.length===1?"暂无可见 Worker，新增后会自动显示":dueOnly?"当前范围内没有待回信":"当前范围内没有协作消息"}</div>`);
-  $("netScope").textContent=(data.network?"近期 40 条协作消息及未结束任务":"最近 20 条记录中的协作消息")+" · 点击查看详情";
+  const empty=root&&agents.length===1?"暂无可见 Worker，新增后会自动显示":
+    (root||chosen)&&allMail.some(m=>m.issue)?"当前范围内尚无已核实的"+(dueOnly?"待回信":"消息"):
+    dueOnly?"当前范围内没有待回信":"当前范围内没有协作消息";
+  drawMailList(list,empty);
+  const windowLabel=data.network?"全图最近 40 条及未结束任务":"最近 20 条记录";
+  if(returnNotice&&list.some(m=>m.id===returnNotice.id))clearReturnNotice();
+  if(!returnNotice)$("netHint").textContent=root?"组内消息 · 范围为"+windowLabel:windowLabel+" · 点击追踪任务";
+  drawRelations(incident.filter(matchesRelation),chosen,root);
+  drawMailAction(allMail,waiting,root,chosen);
+  if(mailTrace){
+    traceRelation(null);
+    checkTraceUpdate(allMail);
+  }
 }
-function traceMessage(row){
-  for(const path of $("orbits").querySelectorAll(".signal")){
-    path.classList.toggle("traced",!!row&&row.dataset.from===path.dataset.from&&row.dataset.to===path.dataset.to);
+function traceRelation(row){
+  // A line may still exist for a different task in the same direction.
+  let route=row?.dataset;
+  if(!route&&mailTrace?.from&&mailTrace.to&&mailTrace.state!=="cancelled"&&
+     data.flow?.some(m=>m.id===mailTrace.id&&m.state!=="cancelled"))route=mailTrace;
+  for(const path of $("orbits").querySelectorAll("path[data-from]")){
+    path.classList.toggle("traced",!!route&&path.classList.contains(route.kind||"signal")&&
+      route.from===path.dataset.from&&route.to===path.dataset.to);
   }
   for(const node of $("orbits").querySelectorAll(".star")){
-    node.classList.toggle("traced",!!row&&[row.dataset.from,row.dataset.to].includes(node.dataset.star));
+    node.classList.toggle("traced",!!route&&[route.from,route.to].includes(node.dataset.star));
   }
 }
-$("traffic").onpointerover=e=>traceMessage(e.target.closest(".letterRow"));
-$("traffic").onpointerleave=()=>traceMessage(null);
+for(const id of ["traffic","relations"]){
+  const highlight=e=>traceRelation(e.target.closest(".letterRow,.relationRow"));
+  $(id).addEventListener("focusin",highlight);
+  $(id).addEventListener("focusout",()=>traceRelation(null));
+  $(id).onpointerover=highlight;
+  $(id).onpointerleave=()=>traceRelation(document.activeElement.closest(".letterRow,.relationRow"));
+}
+const starSearch=$("starSearch"),starResults=$("starResults");
+const selectedStarResult=()=>starResults.querySelector('[aria-selected="true"]');
+function closeStarSearch(){
+  starResults.hidden=true;
+  starSearch.setAttribute("aria-expanded","false");
+  starSearch.removeAttribute("aria-activedescendant");
+  starSearch.value="";
+  starResults.scrollTop=0;
+  selectedStarResult()?.removeAttribute("aria-selected");
+}
+function searchStars(){
+  const query=starSearch.value.trim().toLowerCase();
+  const matches=(data?.agents||[]).filter(a=>openStar(a)&&
+    (a.name.toLowerCase().includes(query)||a.sid.toLowerCase().includes(query)));
+  const rank=a=>{
+    const name=a.name.toLowerCase();
+    if(a.sid.toLowerCase()===query)return 0;
+    return name===query?1:name.startsWith(query)?2:3;
+  };
+  matches.sort((a,b)=>rank(a)-rank(b));
+  const exactSid=matches.length&&rank(matches[0])===0;
+  const showSid=exactSid||new Set(matches.map(a=>a.name)).size<matches.length;
+  const active=selectedStarResult()?.dataset.go;
+  replace("starResults",matches.map((a,i)=>`<div id="starOption${i}" role="option" data-go="${esc(a.sid)}">
+      <span>${esc(a.name)}</span><small>${exactSid?(i?"名称匹配 · ":"完整 SID · "):""}${teamSid&&!points?.has(a.sid)?"团队外 · ":""}${esc(starStatus(a))}</small>
+      ${showSid?"<code>"+esc(a.sid)+"</code>":""}
+    </div>`).join("")||'<div role="status">未找到匹配的 Agent</div>');
+  starResults.hidden=false;
+  starSearch.setAttribute("aria-expanded","true");
+  selectResult(Math.max(0,matches.findIndex(a=>a.sid===active)),!active);
+}
+function selectResult(index,scroll=true){
+  const options=starResults.querySelectorAll("[data-go]");
+  if(!options.length){starSearch.removeAttribute("aria-activedescendant");return}
+  const option=options[(index+options.length)%options.length];
+  selectedStarResult()?.setAttribute("aria-selected","false");
+  option.setAttribute("aria-selected","true");
+  starSearch.setAttribute("aria-activedescendant",option.id);
+  if(scroll)option.scrollIntoView({block:"nearest"});
+}
+starSearch.onfocus=starSearch.onclick=searchStars;
+starSearch.oninput=()=>{
+  closeMailTrace();
+  selectedStarResult()?.removeAttribute("aria-selected");
+  searchStars();
+};
+starSearch.onblur=closeStarSearch;
+starSearch.onkeydown=e=>{
+  if(e.isComposing)return;
+  const item=selectedStarResult();
+  if(e.key==="Escape"){e.preventDefault();starSearch.blur()}
+  if(e.key==="Enter"&&item){e.preventDefault();locateStar(item.dataset.go)}
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+    e.preventDefault();
+    selectResult([...starResults.children].indexOf(item)+(e.key==="ArrowDown"?1:-1));
+  }
+};
+starResults.onmousedown=e=>e.preventDefault();
+starResults.onclick=e=>{
+  const option=e.target.closest("[data-go]");
+  if(option)locateStar(option.dataset.go);
+};
+function updateReturn(){
+  $("showAll").hidden=!(mailTrace||teamSid||focusSid||linkKind||showRelations||dueOnly||zoom!==1||panX||panY);
+}
+function resetSelection(keepKind=false){
+  closeMailTrace();
+  focusSid=expandedSid="";
+  if(!keepKind)linkKind="";
+  showRelations=false;
+  $("inspector").scrollTop=$("relations").scrollTop=$("traffic").scrollTop=0;
+  resetMap();
+}
+function clearTeam(){
+  teamSid="";
+  dueOnly=false;
+  resetSelection();
+}
+function locateStar(id,alongEdge=false){
+  if(!data?.agents.some(a=>a.sid===id&&openStar(a)))return;
+  starSearch.blur();
+  if(teamSid&&!points?.has(id))teamSid="";
+  resetSelection(alongEdge);
+  focusSid=id;
+  showRelations=true;
+  drawNetwork();
+  $("atlas").querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+}
 function selectStar(id){
-  focusSid=focusSid===id?"":id;
-  $("traffic").scrollTop=0;
+  if(id&&focusSid!==id)return locateStar(id,true);
+  resetSelection();
   drawNetwork();
 }
+function edgeAt(target){
+  return target.matches(".edgeHit")?$(target.getAttribute("href").slice(1)):target.closest("path[data-to]");
+}
+$("orbits").onpointerover=e=>{
+  const path=edgeAt(e.target);
+  if(path)traceRelation(path);
+};
+$("orbits").onpointerout=e=>{if(edgeAt(e.target))traceRelation(null)};
 let dragged=false;
 $("atlas").onclick=e=>{
-  if(!dragged&&!expandedSid)selectStar(e.target.closest("[data-star]")?.dataset.star||"");
+  if(dragged||expandedSid)return;
+  const edge=edgeAt(e.target);
+  if(edge)return locateStar(edge.dataset.to===focusSid?edge.dataset.from:edge.dataset.to,true);
+  selectStar(e.target.closest("[data-star]")?.dataset.star||"");
 };
 $("atlas").onkeydown=e=>{
   if(e.target.dataset.star&&["Enter"," "].includes(e.key)){
@@ -264,14 +702,23 @@ $("atlas").onkeydown=e=>{
     $("atlas").querySelector('[data-star="'+CSS.escape(e.target.dataset.star)+'"]')?.focus();
   }
 };
-function clearTeam(){
-  teamSid=focusSid="";
-  $("traffic").scrollTop=0;
-  resetMap();
-}
 $("showAll").onclick=()=>{clearTeam();drawNetwork()};
+$("relations").onclick=e=>{
+  const button=e.target.closest("[data-go]");
+  if(button)locateStar(button.dataset.go,true);
+};
+$("network").querySelector(".netKey").onclick=e=>{
+  const button=e.target.closest("[data-kind]");
+  if(!button)return;
+  closeMailTrace();
+  linkKind=button.dataset.kind;
+  showRelations=true;
+  $("relations").scrollTop=0;
+  drawNetwork();
+};
 $("inspector").onclick=e=>{
   if(e.target.id==="toggleNative"){
+    clearReturnNotice();
     expandedSid=expandedSid?"":focusSid;
     $("traffic").scrollTop=0;
     resetMap();
@@ -283,10 +730,39 @@ $("inspector").onclick=e=>{
   if(e.target.id==="focusTeam")teamSid=focusSid;
   if(e.target.id==="focusTeam"||e.target.id==="unfocus")selectStar("");
 };
-for(const id of ["allMail","dueMail"])$(id).onclick=()=>{
-  dueOnly=id==="dueMail";
+for(const id of ["relationTab","allMail","dueMail"])$(id).onclick=()=>{
+  closeMailTrace();
+  showRelations=id==="relationTab";
+  if(!showRelations)dueOnly=id==="dueMail";
   $("traffic").scrollTop=0;
   drawNetwork();
+};
+$("verifyMail").onclick=async e=>{
+  clearReturnNotice();
+  const button=e.currentTarget,mode=button.dataset.mode,id=button.value;
+  if(mode!=="legacy"){
+    if(mode!=="due")clearTeam();
+    showRelations=false;
+    dueOnly=mode==="due"||mode==="globalDue";
+    drawNetwork();
+    $("traffic").querySelector(`[data-result="${CSS.escape(id)}"]`)?.focus();
+    return;
+  }
+  const root=teamSid,key=viewKey;
+  const current=()=>root===teamSid&&viewKey===key&&!$("network").hidden&&!expandedSid;
+  button.disabled=true;
+  try{
+    const team=await api({action:"team",sid:root});
+    if(!current())return;
+    const members=new Set(team.members.map(a=>a.sid));
+    if(!members.has(root)||!Array.isArray(team.messages))throw Error();
+    for(const m of team.messages){
+      if(mailRoutes.has(m.id)&&members.has(m.sender_sid)&&members.has(m.target_sid))noteRoute(m);
+    }
+    drawNetwork();
+  }catch{
+    if(current())$("netHint").textContent="核实失败，请重试";
+  }finally{button.disabled=false}
 };
 $("traffic").onclick=e=>{
   const locate=e.target.closest("[data-locate]");
@@ -300,17 +776,14 @@ $("traffic").onclick=e=>{
     return;
   }
   const button=e.target.closest("[data-result]");
-  if(!button)return;
-  // The feed can change while status is in flight. Anchor the request to the dialog.
-  show("消息详情",'<span id="openingMessage">读取中…</span>',"");
-  const source=$("openingMessage");
-  source.dataset.result=button.dataset.result;
-  openResult(source,"network");
+  if(button)openMailTrace(button);
 };
+
 function moveMap(step=0){
   zoom=Math.max(.55,Math.min(expandedSid?16:3,zoom+step));
   $("orbits").setAttribute("transform",`translate(${panX} ${panY}) scale(${zoom})`);
   $("fit").textContent=Math.round(zoom*100)+"%";
+  updateReturn();
 }
 $("zoomIn").onclick=()=>moveMap(.25);
 $("zoomOut").onclick=()=>moveMap(-.25);
@@ -318,16 +791,21 @@ function resetMap(){zoom=1;panX=panY=0;moveMap()}
 $("fit").onclick=resetMap;
 $("atlas").onpointerdown=e=>{
   dragged=false;
-  if(e.target.closest("[data-star]")||e.button!==0)return;
+  if(e.button!==0)return;
   const scale=$("atlas").getScreenCTM().a,x=panX-e.clientX/scale,y=panY-e.clientY/scale;
-  $("atlas").setPointerCapture(e.pointerId);
   $("atlas").onpointermove=m=>{
-    if(Math.hypot(m.clientX-e.clientX,m.clientY-e.clientY)<3)return;
+    if(m.pointerId!==e.pointerId||!m.buttons||Math.hypot(m.clientX-e.clientX,m.clientY-e.clientY)<3)return;
+    // In dense views there may be almost no background left to grab.
+    if(!dragged)$("atlas").setPointerCapture(e.pointerId);
     dragged=true;
     panX=x+m.clientX/scale;panY=y+m.clientY/scale;moveMap();
   };
-  $("atlas").onlostpointercapture=()=>$("atlas").onpointermove=null;
+  $("atlas").onpointerup=$("atlas").onpointercancel=()=>$("atlas").onpointermove=null;
 };
+
+new ResizeObserver(()=>{
+  if(data&&data===lastNetworkData&&!$("network").hidden&&!expandedSid)drawNetwork();
+}).observe($("atlas"));
 
 document.addEventListener("auxclick",e=>{
   const sid=e.target.closest("button.agent")?.dataset.sid;

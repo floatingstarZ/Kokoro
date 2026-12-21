@@ -2,6 +2,7 @@
 
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -16,10 +17,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from kokoro.codex.native_pty import REPLAY_LIMIT, terminal_server
+from kokoro.core.history import history_page, search_history
 from kokoro.core.space import Space
 from kokoro.errors import Conflict, RequestError, SessionMissing
 from kokoro.infra.app_server import AppServerRpcError
-from kokoro.runtime import BUNDLED, DATA, WEB_VERSION
+from kokoro.runtime import BUNDLED, DATA, LOCAL_CODE, MODULES, PROJECT, WEB_VERSION, machine_dir
 from kokoro.web.build import WebBuild, digest
 from kokoro.web.system_stats import SystemStats
 
@@ -30,8 +32,9 @@ ASSETS = HERE / "vendor"
 WEB_FILES = {
     "/": HERE / "index.html",
     **{"/" + name: HERE / name for name in (
-        "app.js", "api.js", "sessions.js", "collaboration.js", "network.js",
-        "alignment.js", "compare.js", "terminal.js", "style.css",
+        "app.js", "api.js", "reader.js", "sessions.js", "attention.js", "goals.js",
+        "collaboration.js", "network.js", "trace.js",
+        "alignment.js", "compare.js", "terminal.js", "history-search.js", "style.css",
     )},
     **{"/" + name: ASSETS / name for name in ("xterm.css", "xterm.js", "addon-fit.js")},
 }
@@ -53,13 +56,42 @@ def board_file(space):
         return None
 
 
+def state_response(instance, request, state, system):
+    """Compare the complete view after the Space lock, including non-SQL state."""
+    # The next read will have different cursors. Don't hash a one-off history or inbox.
+    if ("state_version" not in request or "items" in state.get("replies", {})
+            or (state["history_version"] and state["messages"] is not None)):
+        state["system"] = system
+        return state
+
+    # Encode once, outside the lock. The large agent index is mostly ASCII,
+    # while messages, rules and other free text stay in UTF-8.
+    agents = json.dumps(state.pop("agents"), separators=(",", ":")).encode()
+    details = json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode()
+    params = request.copy()
+    previous = params.pop("state_version")
+    stamp = hashlib.sha256(json.dumps([instance, params], sort_keys=True).encode())
+    stamp.update(agents)
+    stamp.update(details)
+    version = stamp.hexdigest()
+    if previous == version:
+        return dict(unchanged=True, system=system)
+
+    # Join the two nonempty objects and the array without re-encoding the snapshot.
+    extra = json.dumps(dict(state_version=version, system=system), ensure_ascii=False).encode()
+    return b"".join((memoryview(details)[:-1], b',"agents":', agents, b",", extra[1:]))
+
+
 def preference_notes(space):
     """Read only per-Agent notes, on demand and outside the Space lock."""
     notes = []
     skipped = 0
     try:
         base = DATA if space.skills.parent == BUNDLED else space.skills.parent
-        root = os.open(base / "preferences", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        preferences = base / "preferences"
+        if LOCAL_CODE:
+            preferences = Path(os.getenv("KOKORO_PREFERENCES", preferences))
+        root = os.open(preferences, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except FileNotFoundError:
         return dict(notes=[], skipped=0)
     try:
@@ -174,6 +206,7 @@ class Handler(BaseHTTPRequestHandler):
                     "ok": True,
                     "access": self.server.access,
                     "pid": os.getpid(),
+                    "code": str(PROJECT if MODULES.name == "src" else MODULES / "kokoro"),
                     "runner": self.server.worker.is_alive(),
                     "app": client.process.pid if client and client.connected else None,
                     "terminals": sum(t.process.poll() is None for t in space.terminals.copy().values()),
@@ -207,20 +240,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(dict(version=WEB_VERSION, **self.server.build.check(WEB_FILES)))
             if self.path == "/api" and data.get("action") == "preferences":
                 return self.respond(preference_notes(space))
-            with space.lock:
-                if self.path == "/peer":
-                    result = space.peer(self.headers.get("X-Codex-Thread"), data)
-                elif data.get("action") == "alignment":
-                    result = space.alignment.handle(data)
-                elif data.get("action") == "state":
-                    reply = data.get("reply")
-                    if reply is not None and (type(reply) is not int or not 0 < reply < 2**53 or not data.get("sid")):
-                        raise RequestError("请从最新回复打开对应会话")
-                    name = space.by_sid(data["sid"])["name"] if data.get("sid") else data.get("name")
-                    result = space.snapshot(
-                        name, panel=data.get("panel"), history_version=data.get("history_version"),
-                        reply=reply,
-                    )
+            if self.path == "/api" and data.get("action") == "history_search":
+                return self.respond(search_history(space, data.get("sid"), data.get("query"), data.get("start")))
+            if self.path == "/api" and data.get("action") == "state":
+                reply = data.get("reply")
+                if reply is not None and (type(reply) is not int or not 0 < reply < 2**53 or not data.get("sid")):
+                    raise RequestError("请从最新回复打开对应会话")
+                with space.state_view(
+                    data.get("name"), sid=data.get("sid"), panel=data.get("panel"),
+                    history_version=data.get("history_version"), reply=reply, attention_request=data,
+                ) as result:
                     if "reply_version" in data:
                         result["replies"] = space.replies.summary(data["reply_version"])
                     if data.get("panel") == "terminals":
@@ -237,16 +266,20 @@ class Handler(BaseHTTPRequestHandler):
                                          and a["sid"] == data.get("subagents")), None)
                         if expanded:
                             result["subagents"] = space.native_stars.view(space, expanded, agents)
+                        # The recent peer index orders the first 40. Search pending states
+                        # separately to avoid scanning the entire peer history again.
                         result["flow"] = space.rows("""
                             WITH recent AS (
                               SELECT rowid FROM messages WHERE sender!='user' AND timer_id IS NULL
                               ORDER BY rowid DESC LIMIT 40
                             )
-                            SELECT id,name,sender,ts,state,reply_to,return_result,substr(body,1,90) AS preview,
+                            SELECT id,name,sender,sender_sid,target_sid,ts,state,reply_to,return_result,
+                              substr(body,1,90) AS preview,
                               EXISTS(SELECT 1 FROM messages r WHERE r.reply_to=m.id) AS answered
                             FROM messages m WHERE m.rowid IN (
                               SELECT rowid FROM recent UNION
-                              SELECT rowid FROM messages WHERE state IN ('queued','sending','running','unknown')
+                              SELECT rowid FROM messages INDEXED BY by_state
+                              WHERE state IN ('queued','sending','running','unknown')
                                 AND sender!='user' AND timer_id IS NULL
                             ) ORDER BY m.rowid DESC
                         """)
@@ -255,10 +288,18 @@ class Handler(BaseHTTPRequestHandler):
                             space.rows("""SELECT id,name,sender,ts,state,timer_id,reply_to,return_result,substr(body,1,90) AS preview
                             FROM messages ORDER BY rowid DESC LIMIT 20""")
                         )
-                    result["supports_web_version"] = True
-                    result["terminal"] = self.server.bridge
-                    result["board"] = self.server.board_url if board_file(space) else None
-                    result["system"] = self.server.stats.latest
+                result["supports_web_version"] = True
+                result["terminal"] = self.server.bridge
+                result["board"] = self.server.board_url if board_file(space) else None
+                return self.respond(state_response(space.instance, data, result, self.server.stats.latest))
+            with space.lock:
+                if self.path == "/peer":
+                    result = space.peer(self.headers.get("X-Codex-Thread"), data)
+                elif data.get("action") == "alignment":
+                    result = space.alignment.handle(data)
+                elif data.get("action") == "history":
+                    result = history_page(space, data.get("sid"), data.get("before"), data.get("limit", 100),
+                                          around=data.get("around"), after=data.get("after"))
                 else:
                     key = data.get("request_id")
                     if key and (not isinstance(key, str) or len(key) > 100):
@@ -318,7 +359,7 @@ def serve(cwd, port, root, capture=False):
 
             http.worker = worker = threading.Thread(target=run, daemon=True)
             worker.start()
-            record = root / "service.json"
+            record = machine_dir(root) / "service.json"
             tmp = record.with_suffix(".tmp")
             tmp.write_text(json.dumps(dict(port=http.server_port, key=http.key)))
             tmp.replace(record)
