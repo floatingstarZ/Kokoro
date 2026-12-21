@@ -269,15 +269,31 @@ class PhoneAdmin(unittest.TestCase):
             self.manager.state.update(status=status, qr=pixel())
             self.assertFalse("qr" in self.call("pair"))
 
-    def test_snapshot_retires_replaced_code_without_sending_new_one(self):
-        for status in ("unpaired", "revoked"):
-            self.manager.state.update(status=status, qr=pixel())
-            first = self.call("pair")
-            self.manager.state["qr"] = pixel(0)
-            result = self.call()
-            self.assertIsNone(result["pairing"])
-            self.assertNotIn("qr", result)
-            self.assertNotEqual(first["qr"], self.call("pair")["qr"])
+    def check_rotation(self, status):
+        first, replacement = pixel(), pixel(0)
+        self.manager.state.update(status=status, qr=first)
+        offered = self.call("pair")
+        self.assertTrue(offered.get("qr") == first)
+        self.assertEqual(self.call()["pairing"], offered["pairing"])
+        # A changed snapshot invalidates the displayed code permanently, even
+        # if the manager later reports the first image again.
+        for image in (replacement, replacement, first, replacement):
+            self.manager.state["qr"] = image
+            state = self.call()
+            self.assertEqual(state["status"], status)
+            self.assertIsNone(state["pairing"])
+            self.assertEqual(self.manager.actions, ["pair"])
+        renewed = self.call("pair")
+        self.assertTrue(renewed.get("qr") == replacement)
+        self.assertNotEqual(offered["pairing"], renewed["pairing"])
+        self.assertEqual(self.call()["pairing"], renewed["pairing"])
+        self.assertEqual(self.manager.actions, ["pair", "pair"])
+
+    def test_unpaired_code_rotation(self):
+        self.check_rotation("unpaired")
+
+    def test_revoked_code_rotation(self):
+        self.check_rotation("revoked")
 
     def test_reject_non_png_and_malformed_data_without_echo(self):
         image = pixel()
@@ -326,6 +342,30 @@ class PhoneAdmin(unittest.TestCase):
             original_action(name)
 
         manager.snapshot, manager.action = snapshot, action
+        self.run_browser()
+        self.assertEqual(manager.actions, ["pair", "pair", "write", "write", "pause", "resume", "readonly", "revoke"])
+
+    def check_browser_rotation(self, status):
+        self.manager.state["status"] = status
+        original = self.manager.snapshot
+
+        def rotate_after_pair():
+            state = original()
+            if self.manager.actions == ["pair"]:
+                self.manager.state["qr"] = pixel(0)
+            return state
+
+        self.manager.snapshot = rotate_after_pair
+        self.run_browser(status)
+        self.assertEqual(self.manager.actions, ["pair", "pair"])
+
+    def test_browser_unpaired_rotation_on_refresh(self):
+        self.check_browser_rotation("unpaired")
+
+    def test_browser_revoked_rotation_on_poll(self):
+        self.check_browser_rotation("revoked")
+
+    def run_browser(self, rotation=None):
         env = {key: os.environ[key] for key in ("PATH", "NODE_PATH", "PLAYWRIGHT_BROWSERS_PATH")
                if key in os.environ}
         cache = "Library/Caches" if sys.platform == "darwin" else ".cache"
@@ -333,9 +373,8 @@ class PhoneAdmin(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             env.update(HOME=tmp, TMPDIR=tmp)
             result = subprocess.run(["node", "-e", BROWSER], env=env, capture_output=True, timeout=45,
-                                    input=json.dumps([self.origin, self.key]).encode())
+                                    input=json.dumps([self.origin, self.key, rotation]).encode())
         self.assertEqual(result.returncode, 0, "browser check failed at the numbered stage")
-        self.assertEqual(manager.actions, ["pair", "pair", "write", "write", "pause", "resume", "readonly", "revoke"])
 
 
 # A disposable marker exercises the fragment flow. Only the in-memory test
@@ -343,7 +382,7 @@ class PhoneAdmin(unittest.TestCase):
 BROWSER = r"""
 const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
-const [origin, key] = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+const [origin, key, rotation] = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
 const marker = require("node:crypto").randomBytes(32).toString("base64url");
 const invalid = require("node:crypto").randomBytes(32).toString("base64url");
 let stage = 10, browser, unexpected = 0, reads = 0;
@@ -379,6 +418,32 @@ let stage = 10, browser, unexpected = 0, reads = 0;
     await page.waitForFunction(() => document.querySelector("#qr").naturalWidth === 1);
     assert(await page.isVisible("#code"));
   };
+  if (rotation) {
+    stage = 20;
+    await enter();
+    await noCode();
+    await pair();
+    const first = await page.getAttribute("#qr", "src");
+    stage = 21;
+    const updated = page.waitForResponse(origin + "/api/snapshot");
+    if (rotation === "unpaired") await page.click("#refresh");
+    const response = await updated;
+    assert(response.ok());
+    const state = await response.json();
+    assert(state.status === rotation && !("qr" in state) && state.pairing === null);
+    await page.waitForSelector("#pair:visible", {timeout:1500});
+    await noCode();
+    assert.equal(await page.getAttribute("#status", "data-state"), rotation);
+    stage = 22;
+    await pair();
+    assert((await page.getAttribute("#qr", "src")) !== first);
+    await page.click("#refresh");
+    await page.waitForSelector("#refresh:enabled");
+    assert(await page.isVisible("#code"));
+    assert.equal(unexpected, 0);
+    assert.equal(reads, 3);
+    return;
+  }
   stage = 11;
   await page.goto(origin + "/");
   await page.waitForSelector("#hint");
