@@ -15,6 +15,7 @@
 </p>
 <p align="center">
   <a href="#数据与迁移">数据与迁移</a> ·
+  <a href="android/README.md">Android 连接</a> ·
   <a href="#开发与验证">开发与验证</a> ·
   <a href="docs/guide.md">首次使用与排障</a> ·
   <a href="docs/v0.14.0/README.md">v0.14.0 版本日志</a>
