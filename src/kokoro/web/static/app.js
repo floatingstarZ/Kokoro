@@ -132,6 +132,7 @@ const button=(action,text,id)=>'<button type="button" data-action="'+action+'" d
 function render(){
   const a=current();
   syncMarks();
+  renderWatch();
   $("align").hidden=!data.alignment;
   replace("version",data.web_version?"v"+data.web_version+" · Web":"Web");
   document.title=(a?a.name+" · ":"")+"KoKoRo";
@@ -240,7 +241,8 @@ function stateRequest(poll){
     review_id:focus?.kind==="review"?focus.id:undefined,
     approval_key:focus?.kind==="approval"?focus.id:undefined,
     reply_version:network?undefined:inbox?.version||null,reply:reading&&replyFocus||undefined,
-    subagents:network&&expandedSid||undefined
+    subagents:network&&expandedSid||undefined,
+    ...watchRequest()
   };
 }
 // Samples, elapsed times and local PTY readiness change independently of the snapshot.
@@ -308,6 +310,7 @@ async function refresh(poll=false){
     if($("terminalPanel"))replace("terminalPanel",esc(e.message));
     $("connection").className="dot offline";
     $("connectionText").textContent=retry?"重新连接中":"刷新失败";
+    watchOffline();
     syncAttention(null);
     if(!inCLI&&current()?.goal)goalUnavailable("Goal 加载失败");
     notice(e.message+(retry?"，正在重试。":""));

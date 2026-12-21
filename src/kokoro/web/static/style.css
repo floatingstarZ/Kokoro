@@ -36,6 +36,7 @@ nav{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
 .agent:hover{background:transparent}
 .identity{min-width:0;flex:1;display:grid;grid-template-columns:minmax(0,1fr);gap:3px}
 .identity b{line-height:1.35;font-weight:570}
+.hasDraft b:before{content:"草稿";color:var(--mint);font-size:11px;margin-right:5px}
 .identity small{font-size:11px;line-height:1.35;overflow:hidden}
 .more{margin-right:5px;flex:none;width:28px;height:28px}
 .logTab{flex:none;width:25px;height:28px;color:var(--muted)}

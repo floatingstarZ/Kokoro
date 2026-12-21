@@ -19,6 +19,7 @@ from pathlib import Path
 from kokoro.codex.native_pty import REPLAY_LIMIT, terminal_server
 from kokoro.core.history import history_page, search_history
 from kokoro.core.space import Space
+from kokoro.core.watch import add_watch
 from kokoro.errors import Conflict, RequestError, SessionMissing
 from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import BUNDLED, DATA, LOCAL_CODE, MODULES, PROJECT, WEB_VERSION, machine_dir
@@ -33,7 +34,8 @@ WEB_FILES = {
     "/": HERE / "index.html",
     **{"/" + name: HERE / name for name in (
         "app.js", "api.js", "reader.js", "sessions.js", "attention.js", "goals.js",
-        "collaboration.js", "network.js", "trace.js", "guide.js", "guide.css", "marks.js", "marks.css",
+        "collaboration.js", "network.js", "trace.js",
+        "guide.js", "guide.css", "marks.js", "marks.css", "watch.js", "watch.css",
         "alignment.js", "compare.js", "terminal.js", "history-search.js", "style.css",
     )},
     **{"/" + name: ASSETS / name for name in ("xterm.css", "xterm.js", "addon-fit.js")},
@@ -250,6 +252,7 @@ class Handler(BaseHTTPRequestHandler):
                     data.get("name"), sid=data.get("sid"), panel=data.get("panel"),
                     history_version=data.get("history_version"), reply=reply, attention_request=data,
                 ) as result:
+                    add_watch(space, result, data)
                     if "reply_version" in data:
                         result["replies"] = space.replies.summary(data["reply_version"])
                     if data.get("panel") == "terminals":
