@@ -27,6 +27,7 @@
 <script defer src="/guide.js"></script>
 <script defer src="/marks.js"></script>
 <script defer src="/watch.js"></script>
+<script defer src="/templates.js"></script>
 </head>
 <body>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -175,7 +176,8 @@
       <textarea id="prompt" rows="2" aria-label="消息" placeholder="发送消息"></textarea>
       <div class="tools">
         <button type="button" data-timer><svg><use href="#clock"/></svg>定时消息</button>
-        <button type="button" id="align" hidden><svg><use href="#guideIcon"/></svg>决策对齐试验</button>
+        <button type="button" id="templatesBtn" aria-haspopup="dialog" title="任务模板 · Ctrl / 或 ⌘ /">任务模板</button>
+        <button type="button" id="align" aria-label="决策对齐试验" title="决策对齐试验" hidden><svg><use href="#guideIcon"/></svg><span>决策对齐试验</span></button>
         <small>Shift + Enter 换行</small>
         <button id="send" class="primary icon" title="发送" aria-label="发送"><svg><use href="#arrow"/></svg></button>
       </div>

@@ -34,7 +34,7 @@ WEB_FILES = {
     "/": HERE / "index.html",
     **{"/" + name: HERE / name for name in (
         "app.js", "api.js", "reader.js", "sessions.js", "attention.js", "goals.js",
-        "collaboration.js", "network.js", "trace.js",
+        "collaboration.js", "network.js", "trace.js", "templates.js",
         "guide.js", "guide.css", "marks.js", "marks.css", "watch.js", "watch.css",
         "alignment.js", "compare.js", "terminal.js", "history-search.js", "style.css",
     )},

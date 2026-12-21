@@ -72,3 +72,33 @@ test("结果未确认时刷新不会把已尝试投递的内容当新草稿",asy
   assert.equal(await p.inputValue("#prompt"),"");
   assert.equal(lab.sent.length,1);
 });
+
+test("模板只追加，跨标签复用、按项目隔离，窄屏可操作",async t=>{
+  const lab=await fixture(t),p=await lab.open();
+  const message="<img src=x>\n验证这次发布";
+  await p.fill("#prompt",message);
+  await p.press("#prompt","Control+/");
+  await p.fill("#templateSave input",'"<svg>');
+  await p.click("#templateSave button");
+  await p.getByText("已保存模板").waitFor();
+  assert.equal(await p.locator("#templateList img,#templateList svg").count(),0);
+  await p.click("#templateSave button");
+  await p.getByText(/检查名称是否重复/).waitFor();
+  await p.getByText("独立验收",{exact:true}).click();
+  assert.ok((await p.inputValue("#prompt")).startsWith(message+"\n请独立"));
+  assert.ok(await p.evaluate(()=>$("send").getBoundingClientRect().right<=innerWidth));
+  const q=await lab.open();
+  await q.click("#templatesBtn");
+  await q.click("[data-use='4']");
+  assert.equal(await q.inputValue("#prompt"),message);
+  lab.cwd="/other";
+  const other=await lab.open();
+  await other.click("#templatesBtn");
+  assert.equal(await other.locator("[data-remove]").count(),0);
+  lab.cwd="/demo";
+  await q.click("#templatesBtn");
+  q.once("dialog",d=>d.accept());
+  await q.click("[data-remove]");
+  assert.equal(await q.locator("[data-remove]").count(),0);
+  assert.deepEqual(lab.sent,[]);
+});

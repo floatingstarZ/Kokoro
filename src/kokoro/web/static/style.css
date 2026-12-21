@@ -925,3 +925,13 @@ main:has(#historyPane:not([hidden])) #goalBar{display:none}
   #attentionBar{font-size:12px}
   #attentionBar:not([hidden])~#bottom #approval:not(:empty){padding:8px 10px}
 }
+
+#templatesBtn{padding:6px;font-size:13px;color:var(--accent)}
+#templateList{display:grid;gap:7px;max-height:48dvh;overflow:auto;margin:10px 0}
+#templateList>div{display:flex;align-items:center;gap:4px}
+#templateList button:first-child{display:grid;text-align:left;flex:1;min-width:0;grid-template-columns:1fr;gap:3px;background:var(--panel);overflow-wrap:anywhere}
+#templateList button:first-child:hover{background:#34324c}
+#templateList span{color:#b7bccd;font-size:12px;white-space:pre-wrap}
+#templateSave{display:flex;gap:6px}
+#templateSave input{flex:1;min-width:0}
+@media(max-width:560px),(min-width:741px) and (max-width:850px){#align span{display:none}.tools small{display:none}#send{margin-left:auto}}
