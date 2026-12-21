@@ -26,6 +26,10 @@ export NODE_PATH="$PW_ROOT/node_modules"
 
 ## 本版验收
 
+v0.14.0 的新增场景和实测条件见[版本日志](v0.14.0/README.md#验证记录)。
+
+### v0.13.0 历史基线
+
 公开 [PR #1](https://github.com/floatingstarZ/Kokoro/pull/1) 将 v0.13.0 合入 `main`。下表给出当时的结果。两端运行的是同一组用例，快速检查也包含在完整检查内。
 
 | 环境 | 检查 | 结果 |
@@ -53,6 +57,8 @@ export NODE_PATH="$PW_ROOT/node_modules"
 | full | `web` | Web 服务、迁移、分叉、直接删除、权限、队列、文件触发、终端接入和 TUI |
 | full | `peer`、`rework`、`preferences` | 委托回信、重试、返工上限、偏好读写与身份边界 |
 | full | `decision`、`alignment`、`version` 及同名浏览器脚本 | 分身、Goal、巡检、对齐试验、版本提示与后台变更 |
+| full | `watch` 及同名浏览器脚本 | 并排预览的条数、查询与正文上限，运行优先、掉线恢复、兼容旧后台 |
+| full | Node 的 `guide`、`marks`、`composer` | 首次创建与慢响应，跨会话星标、备注与定位，模板、草稿与未确认投递 |
 | full | `tabs` 驱动 `tabs`、`delete`、`preferences`、`reply`、`reply_window`、`history_scroll`，`reading_resume` 驱动同名脚本 | 多标签页、删除冲突、偏好展示、回信窗口、桌面与窄屏阅读位置 |
 | full | `history_page`、`history_search`、`needs_attention` 及其浏览器脚本 | 翻页、分叉、上下文、审批替换、旧记录核对和重复点击 |
 | full | `goal_summary` 及 Node 的 `goal_progress`、`font`、`refresh` | 验收证据、遗漏状态、字号、原生终端尺寸与多页刷新 |
