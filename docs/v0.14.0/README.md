@@ -64,3 +64,39 @@
 | Ubuntu 24.04.4 ARM64 虚拟机 · Codex CLI 0.178.0 | 50 套，438/438 | 50 套，438/438 |
 
 各列复跑同一批场景，按单个平台和提交计数。完整检查包含原生 CLI 与 App Server 隔离测试、Chromium、Web、TUI 和终端用例。模型使用本地模拟响应。真机触控、真实远程 SSH 会话、外网模型和长时间持续运行仍需另行验证。[依赖与复跑方法](../verification.md)
+
+### 2026-12-21 · Android 跨网络原型
+
+`1eda9b3` 增加可选的手机入口。Android Chrome 通过 USB 接收页面和临时配对密钥，随后可以拔线，在移动网络下继续访问。电脑主动连接中继，桌面 Web 端口仍留在本机。普通安装无需手机依赖。
+
+- 在「对话」切换 Agent、查看最近 30 条记录、调字号和发消息。消息进入真实工作队列，Agent 能按现有权限执行操作。
+- 「并排看」可同时看四个会话。「协作星图」展示关系和投递。「Goal」可以查看进度，暂停或恢复前会要求确认。手机没有终端、审批和删除入口。
+
+**仅供短时试用。** 默认使用 [EMQX 公共测试中继](https://www.emqx.com/en/mqtt/public-mqtt5-broker)。电脑和手机在发送前用各自方向的 AES-GCM 密钥加密消息。公共主题对外可见，其他订阅者可获得密文，中继能看到连接地址、时间及流量大小。此原型未经过独立安全审计。请选用非敏感的测试项目，避免将含有私密会话的空间接入公共中继。
+
+#### 运行一次
+
+在可信电脑上启动当前项目的 KoKoRo Web。准备 Python 3.11+、npm、adb 和一台已解锁的 Android 手机，启用 USB 调试并授权此电脑。确认 `adb -d get-state` 返回 `device`。在源码根目录运行下面的命令，浏览器依赖 [MQTT.js](https://github.com/mqttjs/MQTT.js) 安装在临时目录。
+
+```sh
+R="$PWD"
+ENV_DIR=$(mktemp -d)
+python3 -m venv "$ENV_DIR/venv"
+PY="$ENV_DIR/venv/bin/python"
+"$PY" -m pip install '.[phone]'
+npm install --prefix "$ENV_DIR" --no-save --ignore-scripts --no-package-lock mqtt@5.18.0
+"$PY" -B tests/phone_link.py
+"$PY" -Bu -m kokoro.web.phone -C "$R" --bundle "$ENV_DIR/node_modules/mqtt/dist/mqtt.min.js" --hours 1
+```
+
+电脑端可读取 `https_proxy` 指向的 HTTP 代理。也可以用 `--endpoint` 指定允许当前客户端连接的 WSS 中继，地址形式为 `wss://host:port/mqtt`。
+
+1. Chrome 自动打开。一次性配对凭据限时 120 秒。看到电脑打印 `USB mapping removed` 且手机已显示会话后即可拔线。
+2. 保持电脑唤醒、Web 与连接进程运行、两端联网。手机可以刷新原标签页。关闭或丢失标签页后需重新配对。
+3. 按 Ctrl+C 结束电脑连接进程。示例有效期 1 小时，最长 8 小时。到期后无法继续收发，已显示的内容仍可能留在手机上，请关闭标签页。
+
+#### 验证范围
+
+Android 真机关闭 Wi-Fi，移除 USB 网络映射后经移动网络向试用会话发消息，收到真实模型回复。实点四个页面，验证刷新与模拟标签页断网后的恢复。未在运行中的真实 Goal 上执行暂停或恢复。最后的计时器调整在隔离 Chromium 中通过跨网中继收发与缓存重载测试。
+
+本机通过 4 项手机接口测试、6 项版本与并排查看回归、2 项可选依赖下的离线通信测试。构建的 wheel 包含连接程序和七个页面文件。以上为原型专项结果，未复跑跨平台全量回归，尚未验证 iOS 和长时间后台运行。
