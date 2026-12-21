@@ -131,6 +131,7 @@ $("stats").onclick=()=>{
 const button=(action,text,id)=>'<button type="button" data-action="'+action+'" data-id="'+esc(id)+'">'+text+'</button>';
 function render(){
   const a=current();
+  syncMarks();
   $("align").hidden=!data.alignment;
   replace("version",data.web_version?"v"+data.web_version+" · Web":"Web");
   document.title=(a?a.name+" · ":"")+"KoKoRo";

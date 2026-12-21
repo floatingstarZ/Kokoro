@@ -2,7 +2,7 @@
 
 // Keep the ordinary reader mounted, with its own scroll position, reply link
 // and incoming messages. A search window is always a single contiguous page.
-(()=>{
+const openMarkedRecord=(()=>{
   const pane=$("historyPane"),input=$("findText"),hits=$("findHits"),detail=$("findContext");
   const status=$("findNote"),entry=$("historyFind");
   const reader=$("scroll"),logSize=()=>document.documentElement.style.getPropertyValue("--log-size");
@@ -16,6 +16,8 @@
     release();
     request=context=chosen=null;
     if(transcript)delete transcript.syncSearch;
+    $("findBack").textContent="‹ 返回结果";
+    $("findTarget").textContent="回到命中";
     $("findReturn").hidden=detail.hidden=$("findBrowse").hidden=true;
     $("findForm").hidden=hits.hidden=false;
     $("findPages").hidden=!page?.hits.length&&!pages.length;
@@ -56,15 +58,25 @@
     if(focus)entry.focus({preventScroll:true});
   }
   entry.hidden=false;
-  entry.onclick=()=>{
+  entry.onclick=()=>open();
+  function open(point){
     if(!transcript||inCLI)return;
+    close(false);
     reset();
     if(!atBottom(reader))bookmark={offsets:visibleRecords(reader),width:reader.clientWidth,font:logSize()};
     transcript.closeSearch=()=>close(false);
     $("scroll").inert=$("logNav").inert=true;
     pane.hidden=false;
-    input.focus();
-  };
+    if(!point)return input.focus();
+    chosen={...point,point:true};
+    $("findForm").hidden=hits.hidden=true;
+    $("findReturn").hidden=false;
+    $("findLabel").textContent=point.note||stamp(point.ts);
+    $("findBack").textContent="‹ 记忆点";
+    $("findTarget").textContent="回到标记";
+    $("findBack").focus();
+    browse("around",point.record);
+  }
   $("findClose").onclick=()=>close();
   input.oninput=reset;
   async function get(body,accept){
@@ -108,6 +120,7 @@
   $("findNext").onclick=()=>results(page.next,[...pages,page.hits[0].record]);
   $("findPrev").onclick=()=>results(pages.at(-1),pages.slice(0,-1));
   $("findBack").onclick=()=>{
+    if(chosen?.point)return $("marksBtn").click();
     list();
     hits.scrollTop=returnTop;
     returnHit.focus({preventScroll:true});
@@ -115,12 +128,13 @@
   pane.addEventListener("keydown",e=>{
     if(e.key!=="Escape"||e.isComposing)return;
     e.preventDefault();
-    if(detail.hidden)close();else $("findBack").click();
+    if(detail.hidden||chosen?.point)close();else $("findBack").click();
   });
 
   function highlight(article,m){
     if(m.record!==chosen.record)return;
     article.classList.add("hit");
+    if(chosen.point)return;
     const answer=chosen.field==="answer",text=answer?m.output:m.body;
     const start=text?.indexOf(chosen.match)??-1;
     if(start<0){
@@ -192,7 +206,7 @@
       if(!["running","sending","queued","unknown"].includes(old.state))continue;
       const m=changed.findLast(row=>row.record===old.record);
       if(!m&&changed.at(-1)===transcript.rows.at(-1)){
-        note(old.record===chosen.record?"记录已移出最近窗口，可点“回到命中”刷新。":
+        note(old.record===chosen.record?"记录已移出最近窗口，可点“"+$("findTarget").textContent+"”刷新。":
           "部分上下文可能已更新，请重新打开这一页。");
       }
       if(!m||m.focus||["state","body","output","activity"].every(k=>old[k]===m[k]))continue;
@@ -204,6 +218,8 @@
   function browse(direction,record){
     const last=transcript.rows.at(-1);
     get({action:"history",[direction]:record,limit:21},result=>{
+      if(chosen.point&&direction==="around"&&!result.messages.some(m=>m.record===record&&m.ts===chosen.ts))
+        return note("找不到原来的记忆点，请核对会话记录。",true);
       if(!result.messages.length)return note("已到记录边界。");
       release();
       context=result.messages;
@@ -211,14 +227,14 @@
       $("findForm").hidden=hits.hidden=$("findPages").hidden=true;
       $("findOlder").disabled=!result.has_more;
       $("findNewer").disabled=result.has_newer===false;
-      $("findLabel").textContent=(chosen.field==="answer"?"答复":"提问")+" · "+input.value.trim();
+      if(!chosen.point)$("findLabel").textContent=(chosen.field==="answer"?"答复":"提问")+" · "+input.value.trim();
       detail.replaceChildren(...context.map(article));
       transcript.syncSearch=sync;
       // A gap page can already have recovered a completion outside the latest 100.
       if(last!==transcript.rows.at(-1))sync(transcript.rows);
       detail.focus({preventScroll:true});
       const target=direction==="around"&&(detail.querySelector(".hit mark")||detail.querySelector(".hit"));
-      if(target)target.scrollIntoView({block:"center"});
+      if(target)target.scrollIntoView({block:chosen.point&&target.offsetHeight>detail.clientHeight?"start":"center"});
       else detail.scrollTop=direction==="before"?detail.scrollHeight:0;
       remember(target||null);
       layout.observe(detail);
@@ -238,4 +254,5 @@
   $("findOlder").onclick=()=>browse("before",context[0].record);
   $("findNewer").onclick=()=>browse("after",context.at(-1).record);
   $("findTarget").onclick=()=>browse("around",chosen.record);
+  return open;
 })();

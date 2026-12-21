@@ -685,7 +685,19 @@ body.networkMode>aside,body.networkMode>main{display:none}
 button.nativeChange{width:100%;border-radius:0}
 button.nativeChange:hover,button.nativeChange:focus-visible{background:#1c2c45}
 
-.spaceLinks{display:flex;gap:6px;margin:0 3px 14px}
+.spaceLinks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0 3px 14px}
+#repliesBtn[hidden]+#networkLink{grid-column:1/-1}
+#watchBtn,#marksBtn{font-size:13px;color:#dad8f4;border:1px solid #423f5d;background:#262638;gap:6px;padding:6px 2px}
+#watchBtn:hover,#marksBtn:hover{border-color:var(--accent)}
+#watchBtn svg,#marksBtn svg{width:16px;height:16px;color:var(--accent)}
+#watchCount,#markCount{font-size:11px;color:var(--accent)}
+#watchCount:empty,#markCount:empty{display:none}
+@media(max-height:660px){
+  aside{overflow-y:auto}
+  aside nav{min-height:105px}
+  aside .brand{min-height:42px}
+  aside .spaceLinks{gap:3px}
+}
 .spaceLinks #networkLink,#repliesBtn{flex:1;margin:0;gap:6px;padding:9px 5px;justify-content:center;white-space:nowrap;font-size:13px}
 #repliesBtn{background:#29283e;color:#e3deff;border:1px solid #49436c}
 #repliesBtn:hover{border-color:var(--accent)}

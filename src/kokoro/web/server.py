@@ -33,7 +33,7 @@ WEB_FILES = {
     "/": HERE / "index.html",
     **{"/" + name: HERE / name for name in (
         "app.js", "api.js", "reader.js", "sessions.js", "attention.js", "goals.js",
-        "collaboration.js", "network.js", "trace.js", "guide.js", "guide.css",
+        "collaboration.js", "network.js", "trace.js", "guide.js", "guide.css", "marks.js", "marks.css",
         "alignment.js", "compare.js", "terminal.js", "history-search.js", "style.css",
     )},
     **{"/" + name: ASSETS / name for name in ("xterm.css", "xterm.js", "addon-fit.js")},
