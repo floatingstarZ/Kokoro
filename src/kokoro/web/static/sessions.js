@@ -34,7 +34,7 @@ function agentRow(a,role,count,expanded,nested,blocked,partial){
   const toggle=(expanded?"收起":"展开")+"「"+label+"」的 "+count+" 个子会话";
   return `<div class="agent-row ${selected===a.sid?"active":""}">
     <button class="agent" data-sid="${a.sid}" title="${label}${origin?" · "+esc(origin):""}">${avatar(a.name)}
-      <span class="identity"><b>${label}</b>${status(a)}
+      <span class="identity${a.sid!==selected&&drafts.get(a.sid)?" hasDraft":""}"><b>${label}</b>${status(a)}
       ${!nested&&origin?`<span class="origin">${icon(role.icon)}${esc(origin)}</span>`:""}</span></button>
     ${a.pinned?'<span class="pinmark">'+icon("pin")+'</span>':""}
     ${count?`<button class="fold" data-fold="${a.sid}" aria-expanded="${expanded}" aria-label="${toggle}" title="${toggle}">${count}${icon("chevron")}</button>`:""}

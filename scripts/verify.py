@@ -30,7 +30,7 @@ BROWSER = {
 }
 NODE = ("flow", "flow_trace", "network", "subagent", "compare",
         "goal_progress", "font", "refresh", "star_navigation", "network_trace",
-        "guide", "marks")
+        "guide", "marks", "composer")
 
 
 def suites(full):

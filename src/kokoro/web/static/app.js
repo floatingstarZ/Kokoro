@@ -267,7 +267,9 @@ async function refresh(poll=false){
     const links=$("resultLinks");
     if(links?.dataset.message)refreshResult(links);
     if(next.unchanged)return renderLive(request.panel,next.system);
+    const initial=!data;
     data=snapshot(next);
+    if(initial)restoreDrafts();
     if(request.panel==="network"){networkWidth=innerWidth;return drawNetwork()}
     if(selected&&!current()){resetAttention();cli.close();inCLI=true}
     if(!selected && data.agents.length){
@@ -384,6 +386,31 @@ document.addEventListener("click",async e=>{
   if(action==="cancel")request.timer_id=id;
   try{await api(request);error=""}catch(e){error=e.message}
   refresh();
+});
+// Snapshot at navigation only. A record tab opened from here inherits sessionStorage.
+const draftKey="kokoro:drafts";
+window.addEventListener("pagehide",()=>{
+  if(!data)return;
+  const entries=[...drafts].filter(([sid,text])=>
+    text&&data.bySid.has(sid)&&pending.get(sid)?.text!==text);
+  try{
+    if(entries.length)sessionStorage.setItem(draftKey,JSON.stringify({cwd:data.cwd,entries}));
+    else sessionStorage.removeItem(draftKey);
+  }catch{} // Storage can be disabled or full.
+});
+function restoreDrafts(){
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(draftKey));
+    sessionStorage.removeItem(draftKey);
+    if(saved?.cwd!==data.cwd||!Array.isArray(saved?.entries))return;
+    for(const [sid,text] of saved.entries){
+      if(data.bySid.has(sid)&&typeof text==="string")drafts.set(sid,text);
+    }
+    if(drafts.has(selected))$("prompt").value=drafts.get(selected);
+  }catch{} // Ignore invalid browser state.
+}
+window.addEventListener("pageshow",e=>{
+  if(e.persisted)try{sessionStorage.removeItem(draftKey)}catch{}
 });
 function updateComposer(){
   const input=$("prompt");
