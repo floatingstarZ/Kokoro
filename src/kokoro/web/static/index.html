@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>KoKoRo · Space</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/guide.css">
 <link rel="stylesheet" href="/xterm.css">
 <script defer src="/xterm.js"></script>
 <script defer src="/addon-fit.js"></script>
@@ -21,6 +22,7 @@
 <script defer src="/network.js"></script>
 <script defer src="/trace.js"></script>
 <script defer src="/alignment.js"></script>
+<script defer src="/guide.js"></script>
 </head>
 <body>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -53,7 +55,9 @@
  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-5m0-3v-.2"/></symbol>
 </svg>
 <aside>
-  <div class="brand"><svg><use href="#logo"/></svg>KoKoRo<small id="runningCount" title="当前运行的 Agent 数量 / 并发上限"></small></div>
+  <div class="brand"><svg><use href="#logo"/></svg>KoKoRo<small id="runningCount" title="当前运行的 Agent 数量 / 并发上限"></small>
+    <button id="guideBtn" type="button" aria-haspopup="dialog" title="新手入门" aria-label="重看新手入门">?</button>
+  </div>
   <div class="path">
     <button id="sharedBtn" aria-label="共享空间" title="共享空间 · 事件与触发器"><svg><use href="#folder"/></svg><span id="cwd">Space</span><small>共享空间</small></button>
     <button id="preferencesBtn" title="查看所有 Agent 记录的偏好">偏好</button>
@@ -107,8 +111,12 @@
       <path d="M88 22l2 7 7 2-7 2-2 7-2-7-7-2 7-2zM207 96l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="#9c92e5"/>
     </svg>
     <h1>创建第一个 Agent</h1>
-    <p>同一目录里的 Agent 可以按名字找到彼此，分工协作。</p>
-    <button data-new class="primary"><svg><use href="#plus"/></svg>新建 Agent</button>
+    <p>先和一位 Agent 聊聊项目，再让它带着团队一起做。</p>
+    <div class="welcomeActions">
+      <button data-new class="primary"><svg><use href="#plus"/></svg>新建 Agent</button>
+      <button id="guideStart" aria-haspopup="dialog"><svg><use href="#guideIcon"/></svg>新手入门</button>
+    </div>
+    <small>默认 Full Access，可读写项目外的文件。请只在可信环境使用。</small>
   </div>
   <section id="console" aria-label="Codex CLI" hidden>
     <div id="terminal"></div>

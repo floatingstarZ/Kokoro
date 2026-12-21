@@ -270,6 +270,7 @@ async function refresh(poll=false){
     if(!selected && data.agents.length){
       const old=sessionStorage.getItem("agent:"+data.cwd);
       selectAgent((data.bySid.get(old)||data.open[0]||data.agents[0]).sid);
+      if($("dialog").open&&$("guide"))inCLI=false;
       if(!inCLI)return refresh();
     }
     const a=current();

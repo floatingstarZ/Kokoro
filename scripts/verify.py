@@ -29,7 +29,7 @@ BROWSER = {
     "history_scroll": "tabs.history_scroll", "history_page": "history_page.desktop",
 }
 NODE = ("flow", "flow_trace", "network", "subagent", "compare",
-        "goal_progress", "font", "refresh", "star_navigation", "network_trace")
+        "goal_progress", "font", "refresh", "star_navigation", "network_trace", "guide")
 
 
 def suites(full):
