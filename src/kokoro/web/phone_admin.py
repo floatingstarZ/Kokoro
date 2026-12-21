@@ -43,6 +43,7 @@ class _Admin(ThreadingHTTPServer):
         self.lock = threading.Lock()
         self.key = secrets.token_urlsafe(32)
         self.pairing = 0
+        self.displayed = None
         super().__init__(("127.0.0.1", 0), _Handler)
         self.host = f"127.0.0.1:{self.server_port}"
         self.origin = "http://" + self.host
@@ -52,17 +53,19 @@ class _Admin(ThreadingHTTPServer):
         with self.lock:
             if action != "snapshot":
                 self.manager.action(action)
-                if action == "pair":
-                    self.pairing += 1
             state = self.manager.snapshot()
             result = {key: state[key] for key in ("name", "status", "last_seen", "write")}
             # Polls can retire an expired or superseded code, never fetch one.
             pending = state["status"] in ("unpaired", "revoked")
-            result["pairing"] = self.pairing if self.pairing and pending and state["qr"] else None
+            qr = state["qr"] if pending else None
+            if self.displayed != qr:
+                self.displayed = None
             if action == "pair" and pending:
-                if not _valid_png(state["qr"]):
+                if not _valid_png(qr):
                     raise ValueError("二维码不可用，请重新点击配对。")
-                result["qr"] = state["qr"]
+                self.pairing += 1
+                self.displayed = result["qr"] = qr
+            result["pairing"] = self.pairing if self.displayed else None
             return result
 
 

@@ -22,13 +22,13 @@ import zlib
 from kokoro.web.phone_admin import start_admin
 
 
-def pixel():
+def pixel(value=255):
     """Make a one-pixel PNG entirely in memory."""
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
     png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
-           + chunk(b"IDAT", zlib.compress(b"\x00\xff")) + chunk(b"IEND", b""))
+           + chunk(b"IDAT", zlib.compress(bytes([0, value]))) + chunk(b"IEND", b""))
     return "data:image/png;base64," + base64.b64encode(png).decode()
 
 
@@ -268,6 +268,16 @@ class PhoneAdmin(unittest.TestCase):
         for status in ("active", "paused"):
             self.manager.state.update(status=status, qr=pixel())
             self.assertFalse("qr" in self.call("pair"))
+
+    def test_snapshot_retires_replaced_code_without_sending_new_one(self):
+        for status in ("unpaired", "revoked"):
+            self.manager.state.update(status=status, qr=pixel())
+            first = self.call("pair")
+            self.manager.state["qr"] = pixel(0)
+            result = self.call()
+            self.assertIsNone(result["pairing"])
+            self.assertNotIn("qr", result)
+            self.assertNotEqual(first["qr"], self.call("pair")["qr"])
 
     def test_reject_non_png_and_malformed_data_without_echo(self):
         image = pixel()
