@@ -15,8 +15,8 @@ from textual.scroll_view import ScrollView
 from textual.strip import Strip
 from textual.widgets import Static
 
-from kokoro.tui.dashboard import QueryInput
-from kokoro.tui.team import TASK
+from kokoro.tui.inputs import QueryInput
+from kokoro.tui.rows import TASK
 
 
 async def history(api, sid):

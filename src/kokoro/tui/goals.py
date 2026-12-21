@@ -11,6 +11,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, Static
 
 from kokoro.tui.attach import ApiError
+from kokoro.tui.inputs import TaskForm
 
 
 def goal_progress(goal):
@@ -42,38 +43,15 @@ class GoalFeedback(VerticalScroll):
         return self.allow_vertical_scroll
 
 
-class GoalForm(ModalScreen):
-    BINDINGS = (("escape", "back", "返回"),)
-    DEFAULT_CSS = """
-    GoalForm { align: center middle; background: #080a10 75%; }
-    #goal-form {
-        width: 60; max-width: 96%; height: 17; max-height: 100%;
-        border: round #9987ee; padding: 0 1; background: #1d1f29;
-    }
-    #goal-form VerticalScroll { scrollbar-size-vertical: 1; }
-    #goal-source { color: #d5ccff; text-style: bold; margin-bottom: 1; }
-    #goal-form Horizontal { height: 1; }
-    #goal-form Horizontal Static { width: 10; color: #afb5c9; }
-    #goal-form Input { width: 1fr; background: #292c39; }
-    #goal-form Input:focus, #goal-form Checkbox:focus { background: #41385e; }
-    #goal-form Checkbox { background: #1d1f29; }
-    #goal-form Checkbox:focus > .toggle--label { background: #41385e; }
-    #goal-watch { margin-top: 1; }
-    #goal-form GoalFeedback { margin-bottom: 1; }
-    #goal-form Button { width: 100%; background: #6957cb; }
-    #goal-help { text-align: center; color: #b1aec9; }
-    """
+class GoalForm(TaskForm):
+    submit_on_enter = False
 
     def __init__(self, agent, patrol):
-        super().__init__()
+        hint = "创建即启动，达标后停止派工。" if patrol else "创建即启动。当前后台不支持巡检。"
+        super().__init__(hint, "goal-note")
         self.source = agent
         self.patrol = patrol
-        self.sending = False
         self.request_ids = {}
-        self.invalid = None
-        self.hint = "创建即启动，达标后停止派工。"
-        if not patrol:
-            self.hint = "创建即启动。当前后台不支持巡检。"
 
     def compose(self):
         with Vertical(id="goal-form"):
@@ -95,25 +73,10 @@ class GoalForm(ModalScreen):
                         yield Input("30", placeholder="1–525600 分钟", id="goal-minutes", compact=True)
                     yield Checkbox("按需联网调研 · 开", True, compact=True, id="goal-search")
             with GoalFeedback():
-                yield Static(self.hint, id="goal-note", markup=False)
+                yield self.note
             yield Button("创建并启动 Goal", compact=True)
             keys = "Tab 换项   空格 开关   Esc 返回" if self.patrol else "Tab 换项   Esc 返回"
             yield Static(keys, id="goal-help")
-
-    def on_mount(self):
-        self.query_one(Input).focus()
-
-    def action_back(self):
-        if not self.sending:
-            self.dismiss(None)
-
-    def on_input_submitted(self):
-        self.focus_next()
-
-    def on_input_changed(self, event):
-        if self.invalid is event.input:
-            self.invalid = None
-            self.query_one("#goal-note", Static).update(self.hint)
 
     def on_checkbox_changed(self, event):
         watch = event.checkbox.id == "goal-watch"
@@ -122,38 +85,32 @@ class GoalForm(ModalScreen):
         if watch:
             self.query_one("#goal-interval").display = event.value
             self.query_one("#goal-search").display = event.value
-            self.query_one("#goal-note", Static).update(self.hint)
+            self.note.update(self.hint)
 
     def on_button_pressed(self):
         if self.sending or self.query_one(Button).disabled:
             return
-        note = self.query_one("#goal-note", Static)
         objective, focus, count, name, *minutes = self.query(Input)
-
-        def invalid(field, message):
-            self.invalid = field
-            note.update(message)
-            field.focus()
 
         target = objective.value.strip()
         if not 1 <= len(target) <= 1000:
-            return invalid(objective, "请填写 1–1000 字的目标")
+            return self.invalid(objective, "请填写 1–1000 字的目标")
         if len(focus.value.strip()) > 500:
-            return invalid(focus, "重点最多 500 字")
+            return self.invalid(focus, "重点最多 500 字")
         n = count.value.strip()
         if not n.isdecimal() or len(n) > 3 or not 1 <= int(n) <= 100:
-            return invalid(count, "成果数量应为 1–100 的整数")
+            return self.invalid(count, "成果数量应为 1–100 的整数")
         goal = {"objective": target, "focus": focus.value.strip(), "count": int(n)}
         if self.patrol and self.query_one("#goal-watch", Checkbox).value:
             delay = minutes[0].value.strip()
             if not delay.isdecimal() or len(delay) > 6 or not 1 <= int(delay) <= 525600:
-                return invalid(minutes[0], "巡检间隔应为 1–525600 的整数分钟")
+                return self.invalid(minutes[0], "巡检间隔应为 1–525600 的整数分钟")
             goal["patrol"] = {
                 "minutes": int(delay), "search": self.query_one("#goal-search", Checkbox).value,
             }
         self.sending = True
         self.query_one("#goal-fields").disabled = self.query_one(Button).disabled = True
-        note.update("正在创建…")
+        self.note.update("正在创建…")
         self.run_worker(self.create_goal(name.value.strip(), goal))
 
     async def create_goal(self, name, goal):
@@ -179,16 +136,13 @@ class GoalForm(ModalScreen):
             if watch != goal.get("patrol"):
                 raise ValueError("返回的巡检设置与提交内容不符")
         except (ValueError, OSError, HTTPException) as exc:
-            note = self.query_one("#goal-note", Static)
             button = self.query_one(Button)
             self.query_one("#goal-fields").disabled = button.disabled = False
             if isinstance(exc, ApiError) and exc.code in ("invalid_request", "conflict", "session_missing"):
-                note.update(str(exc))
-                self.invalid = self.query_one("#goal-name", Input)
-                self.invalid.focus()
+                self.invalid(self.query_one("#goal-name", Input), str(exc))
             else:
                 self.hint = "结果待核对。原样重试可去重，改动后按新请求提交。"
-                note.update(f"{self.hint}\n{exc}")
+                self.note.update(f"{self.hint}\n{exc}")
                 button.label = "重试或提交修改"
                 button.focus()
             return
@@ -204,17 +158,6 @@ class GoalDetails(ModalScreen):
         ("r", "change('goal-resume')", "恢复"),
         ("c", "change('goal-check')", "立即巡检"),
     )
-    DEFAULT_CSS = """
-    GoalDetails { align: center middle; background: #080a10 75%; }
-    #goal-panel {
-        width: 72; max-width: 96%; height: 20; max-height: 100%; border: round #9987ee;
-        padding: 0 1; background: #1d1f29;
-    }
-    #goal-panel VerticalScroll { scrollbar-size-vertical: 1; }
-    #goal-progress { color: #d5ccff; text-style: bold; margin-bottom: 1; }
-    #goal-patrol { color: #83debc; margin: 1 0; }
-    #goal-keys { color: #d5ccff; background: #29273c; }
-    """
 
     def __init__(self, agent):
         super().__init__()

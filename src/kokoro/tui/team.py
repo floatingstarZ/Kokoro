@@ -9,10 +9,7 @@ from textual.screen import ModalScreen
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
-from kokoro.tui.dashboard import STATES, agent_tree, line
-
-TASK = {key: value[0] for key, value in STATES.items()}
-TASK.update(completed="已完成", cancelled="已取消", unknown="未知", unconfirmed="未确认")
+from kokoro.tui.rows import TASK, agent_tree, line
 
 
 def delivery(row):
