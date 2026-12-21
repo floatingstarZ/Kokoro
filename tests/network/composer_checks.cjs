@@ -78,6 +78,7 @@ test("模板只追加，跨标签复用、按项目隔离，窄屏可操作",asy
   const message="<img src=x>\n验证这次发布";
   await p.fill("#prompt",message);
   await p.press("#prompt","Control+/");
+  assert.ok(await p.evaluate(()=>$("dialog").scrollWidth<=$("dialog").clientWidth));
   await p.fill("#templateSave input",'"<svg>');
   await p.click("#templateSave button");
   await p.getByText("已保存模板").waitFor();

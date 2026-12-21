@@ -295,6 +295,12 @@ for(const width of [1280,390,320])test(`${width}px 同首字同进度 Goal 名�
     const name=row.locator(".identity b"),fold=row.locator(".fold");
     assert.equal(await name.innerText(),lead.name);
     assert.ok(await name.evaluate(b=>b.clientWidth>=b.scrollWidth&&b.clientWidth>0),lead.name);
+    const status=page.locator(`button.agent[data-sid="${lead.sid}w"] .identity small`);
+    assert.ok(await status.evaluate(el=>{
+      const r=el.getBoundingClientRect(),row=el.closest(".agent-row");
+      return el.scrollWidth<=el.clientWidth&&r.right<=row.getBoundingClientRect().right&&
+        r.top>=row.querySelector(".logTab").getBoundingClientRect().bottom;
+    }),"Worker status fits below the tab action");
     const avatar=await row.locator(".avatar").boundingBox();
     assert.ok(avatar.x+avatar.width<=(await fold.boundingBox()).x);
     await page.mouse.click(avatar.x+avatar.width/2,avatar.y+avatar.height/2);
