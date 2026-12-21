@@ -24,14 +24,28 @@ export NODE_PATH="$PW_ROOT/node_modules"
 
 [验证入口](../scripts/verify.py) 自动将子进程的 `PYTHONPATH` 指向本树的 `src`。若浏览器安装到非默认目录，运行前将 `PLAYWRIGHT_BROWSERS_PATH` 设为安装时的绝对路径。完整模式会先试启动无头 Chromium，缺依赖时直接失败。
 
+## 本版验收
+
+公开 [PR #1](https://github.com/floatingstarZ/Kokoro/pull/1) 将 v0.13.0 合入 `main`。下表给出当时的结果。两端运行的是同一组用例，快速检查也包含在完整检查内。
+
+| 环境 | 检查 | 结果 |
+| --- | --- | --- |
+| macOS · `28b07d1` | `--full` | 46 套、424 项通过 |
+| Ubuntu 24.04 ARM64 虚拟机 · `28b07d1` | `--full` | 46 套、424 项通过 |
+| macOS · 合并前干净副本 `e534e1c` | `--quick` | 15 套、130 项通过 |
+| 两端各自安装同一个 wheel | [安装检查](../tests/installed.py) | CLI、3 项技能、TUI 样式、18 项 Web 资源和隔离 Space 通过 |
+
+完整回归后至合并提交 `a0f1a7a` 仅追加版本文档。[版本记录](v0.13.0/README.md#维护简化与回归)列出了数据规模、查询次数与浏览器计时条件。要复核历史数字，请使用表中对应的提交。后续新增用例会改变汇总。
+
 ## 功能与套件
 
 下表中网络套件都在 [tests/network](../tests/network/) 下，简称 `web` 对应 `web_checks.py`。浏览器脚本同样省略 `_checks.cjs`。每行列出运行该组所需的最低模式。
 
 | 模式 | 套件 | 覆盖内容 |
 | --- | --- | --- |
-| quick | [tests](../tests/) 的 `test_gate.py`、`test_infra.py`、`test_sessions.py` | 干预策略、回放、代理采集、会话持久化与恢复 |
-| quick | `test_state_queries.py`、`test_web_refresh.py` | 队列索引、跨连接变化、快照失效、条件响应和消息归属 |
+| quick | [tests](../tests/) 的 `test_gate.py`、`test_infra.py`、`test_sessions.py` | 干预策略、回放、代理采集、会话持久化、超时回执和恢复 |
+| quick | `test_workspace.py`、`test_local_code.py` | 旧目录迁移、项目副本隔离、改名、复制后的信任检查与安装版恢复 |
+| quick | `test_state_queries.py`、`test_web_refresh.py` | 读取 100 条记录的查询上限、队列索引、跨连接变化、快照失效、条件响应和消息归属 |
 | quick | [nightly/tests](../nightly/tests/) 的 `test_input.py`、`test_resilience.py`、`test_rules.py`、`test_terminal.py` | 输入协议、故障恢复、定时与触发规则、模拟 CLI 的终端会话 |
 | quick | `launcher`、`subagent` | 后台探测与端口处理、合成原生子代理事件的投影和去重 |
 | quick | `team`、`tui_timer_flow` | Textual 团队导航、定时表单、重复提交与断线处理 |
@@ -58,4 +72,4 @@ export NODE_PATH="$PW_ROOT/node_modules"
 
 每组使用临时 HOME、临时状态根和独立进程，保留工具搜索路径与浏览器缓存位置，不转发调用方的 Codex 会话、密钥或代理设置。模型请求由回环服务响应，浏览器使用无头 Chromium。启动器用例会模拟默认端口 8770 被占用，服务记录按临时工作目录隔离。版本用例只在临时副本中生成 Git 历史。建议串行执行，避免机器负载影响终端与浏览器时序。
 
-这里验证源码树和本机平台。安装包另用 [tests/installed.py](../tests/installed.py) 在源码目录外的全新安装环境验证。这里未覆盖独立 Linux 环境、真实模型与账号、外网、其他浏览器、历史实验和 `nightly/check.sh --soak` 长时场景。原生子代理星图采用模拟事件，分身业务判断质量仍需单独验收。
+每次执行只验证当前平台。跨平台验收需要在目标系统分别运行。安装包另用 [tests/installed.py](../tests/installed.py) 在源码目录外的全新安装环境验证。以上结果未覆盖真实远程 SSH 链路、实体手机、真实模型与账号、外网、其他浏览器、历史实验和 `nightly/check.sh --soak` 长时场景。原生子代理星图采用模拟事件，分身业务判断质量仍需单独验收。

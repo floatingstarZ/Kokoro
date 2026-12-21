@@ -23,21 +23,23 @@ KoKoRo 是一个运行在本机或服务器上的 Codex 协作工作空间。它
 
 比如你准备发布一个版本，最在意的是「第一次安装就能跑起来」。把这个优先级告诉分身，它可以同时找人检查安装脚本、核对测试入口、试读文档。你随时能看到谁在做什么、哪份回信还没到、哪项结论缺少证据。
 
-![协作星图示例。安装检查已回信，发布助手正在等待测试核对和文档校对，右侧显示委托内容及状态。](docs/v0.11.0/star-map.png)
+![v0.13.0 协作星图。发布助手收到了安装检查的回信，测试核对和文档校对仍在进行。](docs/v0.13.0/star-map.png)
 
-*协作星图 · 模拟发布检查。沿橙色箭头看待回信的委托，点右侧的消息可查看原文、状态与关联回信。*
+*模拟发布检查 · 右侧「消息动态」里，安装检查已回信，两条橙色箭头指向还在工作的 Worker。点「追踪」可核对原委托、回信和接收方的处理结果。*
 
-**v0.13.0**　[安装包使用说明](docs/guide.md#使用-wheel-安装) · [发布说明](docs/v0.13.0/README.md) · [升级与回退](docs/guide.md#升级与回退)
+## v0.13.0 已合入 main
 
-- **项目级定制**　每个项目默认运行自己的 [KoKoRo 源码副本](docs/v0.13.0/README.md#每个项目运行自己的-kokoro)。可以让 Agent 只改本项目的 Web、TUI 或协作逻辑。
-- **项目工作空间**　在项目里启动就会创建 `.kokoro/`。停服后带着这个目录搬项目，原会话、Worker 关系和协作成果都能继续用。
-- **分身与巡检**　通过 Web、TUI 或 Skill 新建 Goal 默认启用独立巡检，每 30 分钟核对任务和证据，可在创建时关闭。巡检报告交给分身判断，只有通过验收的 Worker 回信计入成果。
-- **共享偏好**　让不同项目参考你明确说过的取舍。在「共享空间 → 偏好」按作者和关键词核对来源。
-- **独立字号**　点右上角 **Aa**，分别调整记录和终端的字号。同一浏览器记住你的选择。
-- **回看与搜索**　在「记录」里向上翻过最近 100 条，或点「搜索记录」按提问和答复查找。点「回到原处」，继续读原来的位置。
-- **协作星图**　按名称或 SID 找人，聚焦一个团队。点一笔委托或回信，在同一处核对执行结果和负责人的处理。
-- **需要我处理**　从侧栏集中查看待审批和结果未确认的消息。可以直接逐项处理，也可以打开原会话核对上下文。
-- **TUI 定时消息**　填错保留草稿，按提示修正。按 `Tab` 切到定时列表，`Enter` 只读查看，`x` 单独确认取消。
+[版本说明](docs/v0.13.0/README.md#公开主线验收) · [升级与回退](docs/guide.md#升级与回退) · [合并记录](https://github.com/floatingstarZ/Kokoro/pull/1)
+
+| 想做什么 | 从这里开始 |
+| --- | --- |
+| 追一笔委托 | 在 **协作星图** 搜索负责人名称或 SID，点 **聚焦团队**，从一笔委托或回信查看完整关联。展开分身的 **Goal** 还能看到验收依据和原委托。 |
+| 集中处理阻塞 | 在侧栏打开 **需要我处理**。逐条审批，或先核实未确认任务的实际结果，再解除阻塞。 |
+| 找回几百轮前的讨论 | 在 **记录 → 搜索记录** 查当前会话的全部问答。按需翻到最近 100 条之前，点 **回到原处** 继续阅读。右上角 **Aa** 可分别调记录和终端字号。 |
+| 在 SSH 上推进项目 | [TUI](#终端与-ssh) 列表里按 `v` 查读记录、`g` 创建或管理 Goal、`w` 看团队。Web 与 TUI 共用会话、队列与进度。 |
+| 把项目搬到另一台机器 | 停服后带走整个 [`.kokoro/`](#数据与迁移)，包括项目专用代码、会话和协作材料。登录配置和跨项目偏好单独管理。 |
+
+**验收记录**　macOS 和 Ubuntu 24.04 ARM64 各通过 46 套、424 项[隔离测试](docs/verification.md#本版验收)。在同一组合成数据中，Agent 读取 100 条记录时执行的查询从 102 次降至 2 次。[测量条件与限制](docs/v0.13.0/README.md#维护简化与回归)
 
 ## 多个 Agent 怎么配合
 
@@ -55,7 +57,7 @@ KoKoRo 是一个运行在本机或服务器上的 Codex 协作工作空间。它
 > [!IMPORTANT]
 > Web 和 TUI 默认使用 **Full Access**。Agent 可以在项目外读写文件、联网和执行命令，同一 Space 的 Agent 可以互读历史。只在可信环境运行，保护端口和完整访问地址。提示词中的「只读」无法限制系统权限。
 
-首次使用可直接克隆稳定版。下例会在 KoKoRo 源码目录创建 `.kokoro/`。要用空项目和独立状态试跑，见[第一次使用](docs/guide.md#第一次使用)。
+首次使用可直接克隆公开仓库的稳定分支。下例会在 KoKoRo 源码目录创建 `.kokoro/`。要用空项目和独立状态试跑，见[第一次使用](docs/guide.md#第一次使用)。
 
 ```sh
 git clone --branch main https://github.com/floatingstarZ/Kokoro.git
@@ -77,9 +79,11 @@ P="$PWD"
 | [普通](docs/v0.11.0/guide.md#先让分身说说它理解了什么) | 先确认它是否理解你的取舍 | 分身复述目标、计划和疑问，等你反馈 |
 | [Goal](#试一次-goal) | 目标明确，希望它自主推进 | 分身立即派工，按验收通过的成果数推进 |
 
+> **更新后还是旧界面？** 先看 [运行代码的位置](docs/guide.md#更新已有项目的运行代码)。已有项目的 `.kokoro/code/` 会保留本地修改，拉取源码不会自动替换它。
+
 ## 系统架构
 
-KoKoRo 把**同一个工作目录和状态根**下的会话、队列与文件组织成一个 Space。一个 Space 只运行一个本地 Web 服务。打开第二个标签页、进入 TUI、从 SSH 接入终端，操作的都是这批会话。
+KoKoRo 把**同一个工作目录和状态根**下的会话、队列与文件组织成一个 Space。一个 Space 只运行一个本地 Web 服务。打开第二个标签页、进入 TUI、从 SSH 接入终端，操作的都是这批会话。默认从项目的 `.kokoro/code/` 运行程序，`.kokoro/state/` 保存状态，`.kokoro/shared/` 保存协作材料。
 
 ![系统架构图。Web、TUI 与协作脚本接入本地服务，消息队列和原生终端共用一个 Codex App Server。](docs/v0.11.0/architecture.svg)
 
@@ -107,6 +111,7 @@ KoKoRo 把**同一个工作目录和状态根**下的会话、队列与文件组
 | --- | --- | --- |
 | 主 Agent | 你与它长期积累的原生对话 | 讨论目标、约束和关键取舍 |
 | KoKoRo 决策分身 | 创建时带入主会话已完成的问答，此后独立积累记录 | 选任务、派发给自己的 Worker、按证据验收 |
+| Goal 巡检员 | 定时收到检查提醒，按需查看团队状态与已有材料 | 检查团队异常、评价进展并向分身提供建议。创建 Goal 时可调整默认的 30 分钟间隔或关闭巡检 |
 | 持久 Worker | 从空白对话开始，后续复用自己的历史 | 长期负责某类工作，例如实现、验收或文档 |
 | Fork | 继承选定轮次及之前的原生对话 | 从相同前提探索另一条路线 |
 | Codex 原生子代理 | 由 Codex 在执行过程中创建 | 临时拆分任务。星图按可核实的事件展示，不能从这里直接派工 |
@@ -176,7 +181,7 @@ KoKoRo 把**同一个工作目录和状态根**下的会话、队列与文件组
 
 | 你看到的现象 | 判断依据 | 建议操作 |
 | --- | --- | --- |
-| Worker 已完成，分身还没回答 | 原委托和回信有各自的状态 | 从[星图](docs/v0.11.0/guide.md#在星图追踪一条回信)打开原委托，跳到回信。排队中或已取消都不能证明分身已接收 |
+| Worker 已完成，分身还没回答 | 原委托和回信有各自的状态 | 从[星图](docs/guide.md#追踪委托与回信)打开原委托，查看回信。排队中或已取消都不能证明分身已接收 |
 | 收到两封回信，仍然是 1/2 | 一封可能是补充说明，或证据没有被采纳 | 展开 Goal 查看成果名和依据，再检查对应委托 |
 | 一直没收到回信 | 任务失败、中断或没有最终正文时，可能没有自动回信 | 先查原委托的执行结果。即使「待回信」为零也要核对 |
 | 断连后显示「待核对」 | 后台无法确认在途任务是否执行，暂时阻塞该 Agent 的后续队列 | 检查原生记录和实际产物，再点「核对并解除阻塞」。需要补发时另行提交 |
@@ -192,7 +197,7 @@ KoKoRo 把**同一个工作目录和状态根**下的会话、队列与文件组
 - 按 `Ctrl+Q` 回到列表，选中负责人后按 `w` 查看团队进度。
 - 按 `v` 只读查看记录，按 `/` 搜索正文，`n` 和 `N` 前后跳转。
 - 按 `g` 从所选 Agent 创建 Goal。选中分身后再按 `g`，可以看进度和验收依据，按 `p` 暂停、`r` 恢复、`c` 立即巡检。
-- 使用 VS Code Remote‑SSH 时，可在「端口」面板转发 Web 输出的端口，在本机打开完整地址，保留可能出现的 `#key=` 片段。[SSH 与终端指南](docs/v0.11.0/guide.md#在终端和-ssh-中工作)
+- 使用 VS Code Remote‑SSH 时，可在「端口」面板转发 Web 输出的端口，在本机打开完整地址，保留可能出现的 `#key=` 片段。[SSH 与终端指南](docs/guide.md#在终端接着用)
 
 <details>
 <summary>换一个项目、找回地址或停止服务</summary>
@@ -207,7 +212,7 @@ P="$PWD"
 ./nightly.sh web path -C "$P"
 ```
 
-关闭网页后后台仍会工作。保存草稿并确认任务空闲后，用 `./nightly.sh web stop -C "$P"` 停止整个工作空间。[找不到会话时](docs/v0.11.0/guide.md#找到正确的-space) · [判断是否需要重启](docs/v0.11.0/guide.md#刷新页面还是重启后台)
+关闭网页后后台仍会工作。保存草稿并确认任务空闲后，用 `./nightly.sh web stop -C "$P"` 停止整个工作空间。[找不到会话时](docs/guide.md#排障) · [判断是否需要重启](docs/guide.md#更新已有项目的运行代码)
 
 </details>
 
@@ -247,15 +252,18 @@ P="$PWD"
 
 | 想追踪的行为 | 代码入口 | 重点看什么 |
 | --- | --- | --- |
-| 启动、复用和关闭服务 | [nightly.sh](nightly.sh) → [launcher.py](src/kokoro/web/launcher.py) → [server.py](src/kokoro/web/server.py) | 工作目录锁、端口选择、HTTP 服务与后台线程 |
+| 启动、复用和关闭服务 | [nightly.sh](nightly.sh) → [launcher.py](src/kokoro/web/launcher.py) → [local.py](src/kokoro/web/local.py) → [server.py](src/kokoro/web/server.py) | 项目副本选择、目录锁、端口与服务复用 |
 | 管理会话 | [space.py](src/kokoro/core/space.py) · [sessions.py](src/kokoro/core/sessions.py) | Space 状态、会话创建、分叉与恢复 |
 | 发消息、收回信 | [peers.py](shared/skills/kokoro-space/scripts/peers.py) → [space.py](src/kokoro/core/space.py) → [delivery.py](src/kokoro/core/delivery.py) | `peer` 核验身份，`tick` 调度，`dispatch` 启动轮次，`handle_event` 处理完成事件 |
 | 创建决策分身与巡检 | [decision.py](src/kokoro/core/decision.py) · [patrol.py](src/kokoro/core/patrol.py) | `briefing` 取对话记录，`guidance` 补充进度，`accept` 校验成果 |
-| 接入 Codex 和终端 | [client.py](src/kokoro/codex/client.py) · [native_pty.py](src/kokoro/codex/native_pty.py) · [terminal.js](src/kokoro/web/static/terminal.js) · [dashboard.py](src/kokoro/tui/dashboard.py) · [timers.py](src/kokoro/tui/timers.py) | 请求与事件、终端输入权、断开与重连、会话树导航 |
-| 跟踪协作状态 | [network.js](src/kokoro/web/static/network.js) · [collaboration.js](src/kokoro/web/static/collaboration.js) · [team.py](src/kokoro/tui/team.py) · [replies.py](src/kokoro/core/replies.py) | 星图、委托与回信、团队观察台、按完成顺序定位回复 |
+| 接入 Codex 和终端 | [client.py](src/kokoro/codex/client.py) · [native_pty.py](src/kokoro/codex/native_pty.py) · [terminal.js](src/kokoro/web/static/terminal.js) | 轮次事件、终端输入权、断开与重连 |
+| 翻阅与搜索记录 | [history.py](src/kokoro/core/history.py) · [reader.js](src/kokoro/web/static/reader.js) · [history-search.js](src/kokoro/web/static/history-search.js) · [reader.py](src/kokoro/tui/reader.py) | 分页、分叉继承、命中定位和阅读位置 |
+| 处理待办和 Goal | [attention.py](src/kokoro/core/attention.py) · [attention.js](src/kokoro/web/static/attention.js) · [goals.js](src/kokoro/web/static/goals.js) | 审批身份核实、解除阻塞和验收证据 |
+| 跟踪协作状态 | [network.js](src/kokoro/web/static/network.js) · [trace.js](src/kokoro/web/static/trace.js) · [collaboration.js](src/kokoro/web/static/collaboration.js) | 星图、逐条追踪、委托与回信 |
+| 管理终端工作台 | [dashboard.py](src/kokoro/tui/dashboard.py) · [rows.py](src/kokoro/tui/rows.py) · [inputs.py](src/kokoro/tui/inputs.py) · [goals.py](src/kokoro/tui/goals.py) | 快捷键、会话树、表单和 Goal 控制 |
 | 恢复历史和自动化 | [archive.py](src/kokoro/core/archive.py) · [triggers.py](src/kokoro/core/triggers.py) | 线程绑定、会话清单、事件及文件触发 |
 
-[维护说明](docs/maintenance.md)记录了 `main_test` 阶段的模块拆分、启动失败判断和 Web 错误码。当前版本状态见[发布说明](docs/v0.13.0/README.md)。
+遇到启动失败或页面与后台不一致时，先看[维护与排障](docs/maintenance.md)。当前版本状态见[版本说明](docs/v0.13.0/README.md#公开主线验收)。
 
 ### 运行隔离专项测试
 
@@ -286,9 +294,9 @@ PYTHONPATH="$PWD/src" nightly/.venv/bin/python -Bu tests/network/tabs_checks.py 
 
 [稳定分支 main](https://github.com/floatingstarZ/Kokoro/tree/main) · [全部分支](https://github.com/floatingstarZ/Kokoro/branches/all) · [版本索引](docs/README.md) · [开发约定](AGENTS.md)
 
-`main` 提供当前稳定版。各版本在独立分支开发，通过验收后同步到这里。
+`main` 提供当前稳定版。每版从公开 `main` 创建独立的 `version/vX.Y.Z` 分支，完成验收后用 Pull Request 合入。
 
-- **验证**　[本版验证入口](docs/verification.md) · [隔离实验](exps/README.md) · [排障](docs/guide.md#排障) · [v0.11.0 验收记录](docs/v0.11.0/README.md#合入前验收)
+- **验证**　[本版验证入口](docs/verification.md) · [隔离实验](exps/README.md) · [排障](docs/guide.md#排障) · [v0.13.0 验收记录](docs/v0.13.0/README.md#公开主线验收)
 - **扩展**　[创建分身](shared/skills/kokoro/SKILL.md) · [协作脚本](shared/skills/kokoro-space/SKILL.md) · [旧版 nightly](nightly/README.md)
 - **研究**　[项目目标](docs/goal/Kokoro.md) · [历史研究与设计归档](docs/archive/README.md)
 
