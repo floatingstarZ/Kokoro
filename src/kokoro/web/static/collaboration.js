@@ -26,7 +26,7 @@ function sharedView(tab){
   const rules=data.triggers?.rules||[],errors=Object.entries(data.triggers?.errors||{});
   const tabs={...(data.rule_editor?{flow:"协作"}:{}),rules:"触发器",events:"事件",members:"会话"};
   replace("sharedTabs",Object.entries(tabs).map(([key,label])=>`<button type="button" data-tab="${key}" aria-pressed="${key===tab}">${label}</button>`).join("")+
-    (tab==="rules"&&data.rule_editor?'<button type="button" class="primary" id="newRule" '+(data.agents.some(a=>!a.closed_at)?"":"disabled")+'>新建规则</button>':""));
+    (tab==="rules"&&data.rule_editor?'<button type="button" class="primary" id="newRule" '+(data.open.length?"":"disabled")+'>新建规则</button>':""));
   const row=(label,detail,extra,warning=false)=>`<div class="sharedRow"><i class="dot ${warning?"failed":"idle"}"></i>
     <div><b>${esc(label)}</b><small>${esc(detail)}</small></div><time>${esc(extra)}</time></div>`;
   let html="";
@@ -109,7 +109,7 @@ $("preferencesBtn").onclick=()=>{
       const previous=author.value;
       author.replaceChildren(new Option("全部 Agent",""));
       for(const note of notes){
-        note.label=data.agents.find(a=>a.sid===note.sid)?.name||note.name;
+        note.label=data.bySid.get(note.sid)?.name||note.name;
         author.add(new Option(note.label+" · "+note.sid.slice(0,8),note.sid,false,note.sid===previous));
       }
       query.oninput=author.onchange=render;
@@ -130,7 +130,7 @@ async function resultStatus(id,goal,source){
   if(m.id!==id)throw Error("消息 ID 不一致");
   if(goal){
     checkGoalRecord(m,goal,source);
-    if(m.state==="running")return {...m,state:goalJobState(m,data.agents.find(a=>a.sid===m.target_sid))};
+    if(m.state==="running")return {...m,state:goalJobState(m,data.bySid.get(m.target_sid))};
   }
   return m;
 }
@@ -315,12 +315,11 @@ function syncInbox(){
     try{
       if(localStorage.getItem(inbox.key)===null)localStorage.setItem(inbox.key,next.items[0]?.seq||0);
       const baseline=Number(localStorage.getItem(inbox.key)),latest=next.items[0]?.seq||0;
-      const agents=new Set(data.agents.map(a=>a.sid));
       for(const k of Object.keys(localStorage)){
         if(!k.startsWith(inbox.key+":"))continue;
         const [sid,seq]=k.slice(inbox.key.length+1).split(":");
         // A stale tab cannot know about Agents created after its snapshot.
-        if(seq<=baseline||(!agents.has(sid)&&seq<=latest))localStorage.removeItem(k);
+        if(seq<=baseline||(!data.bySid.has(sid)&&seq<=latest))localStorage.removeItem(k);
       }
     }catch{inbox.unavailable=true}
   }else{
@@ -366,7 +365,7 @@ function renderInbox(){
   $("replyHint").textContent=inbox.unavailable?"浏览器无法保存已读标记":"最近 50 条最终回复 · 在新标签页定位后标为已读";
   const source={user:"回复你",timer:"触发任务",peer:"处理委托",reply:"处理回信"};
   replace("replyList",inbox.items.map(r=>{
-    const a=data.agents.find(a=>a.sid===r.sid);
+    const a=data.bySid.get(r.sid);
     if(!a)return "";
     const preview=Array.from(r.preview.trim().replace(/\s+/g," "));
     return `<button type="button" data-reply="${r.seq}">
@@ -399,7 +398,7 @@ window.addEventListener("storage",e=>{
 
 function schedule(fromRules=false){
   const key=crypto.randomUUID();
-  const agents=data.agents.filter(a=>!a.closed_at);
+  const agents=data.open;
   const options=agents.map(a=>`<option value="${a.sid}" ${a.sid===selected?"selected":""}>${esc(a.name)}</option>`).join("");
   show("新建触发器",`<label>触发条件<select name="kind">
     <option value="every">定时消息</option><option value="file">文件出现或更新一次</option>
@@ -413,8 +412,8 @@ function schedule(fromRules=false){
     <label>消息<textarea name="text" rows="3" required maxlength="50000"></textarea></label>
     <small id="ruleHint"></small>`,"创建",async v=>{
       const name=sid=>{
-        const a=data.agents.find(a=>a.sid===sid&&!a.closed_at);
-        if(!a)throw Error("会话已关闭");
+        const a=data.bySid.get(sid);
+        if(!a||a.closed_at)throw Error("会话已关闭");
         return a.name;
       };
       if(v.kind==="every")await api({action:"timer",sid:v.sid,name:name(v.sid),text:v.text,seconds:+v.seconds,count:+v.count,request_id:key});

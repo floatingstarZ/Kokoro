@@ -2,7 +2,7 @@
 // Real map, intercepted traffic. No Space, terminal or model.
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
-const path=require("node:path");
+const serveStatic=require("./static.cjs");
 const {chromium}=require("playwright");
 
 async function fixture(t,width=360,height=740,withIds=false){
@@ -28,9 +28,7 @@ async function fixture(t,width=360,height=740,withIds=false){
   await page.routeWebSocket(/.*/,ws=>{errors.push("terminal");ws.close()});
   await page.route("**/*",route=>{
     const req=route.request(),file=new URL(req.url()).pathname.slice(1)||"index.html";
-    if(["index.html","style.css","app.js","api.js","sessions.js","network.js","collaboration.js","terminal.js"].includes(file))
-      return route.fulfill({path:path.join(__dirname,"../../src/kokoro/web/static",file)});
-    if(file!=="api")return route.fulfill({status:204});
+    if(file!=="api")return serveStatic(route,file);
     const q=req.postDataJSON();
     if(q.action==="state"&&q.panel==="network"&&q.flow&&!q.sid){
       const flow=state.feed.map(({id,sender,name,state,ts,reply_to,return_result,body,sender_sid,target_sid})=>({

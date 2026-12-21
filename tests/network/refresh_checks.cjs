@@ -1,7 +1,7 @@
 // NODE_PATH=... node --test tests/network/refresh_checks.cjs. No service, PTY or model.
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
-const path=require("node:path");
+const serveStatic=require("./static.cjs");
 const {chromium}=require("playwright");
 
 async function fixture(t){
@@ -16,11 +16,7 @@ async function fixture(t){
   await page.routeWebSocket("**/*",()=>lab.errors.push("unexpected PTY"));
   await page.route("**/*",route=>{
     const request=route.request(),file=new URL(request.url()).pathname.slice(1)||"index.html";
-    if(file!=="api"){
-      if(!/^[a-z]+\.(js|css|html)$/.test(file)||file==="xterm.js"||file==="xterm.css")
-        return route.fulfill({status:204});
-      return route.fulfill({path:path.join(__dirname,"../../src/kokoro/web/static",file)});
-    }
+    if(file!=="api")return serveStatic(route,file);
     const body=request.postDataJSON();
     lab.requests.push(body);
     if(body.action!=="state"||lab.fail)return route.fulfill({status:503,json:{error:"短暂故障"}});

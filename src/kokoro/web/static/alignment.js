@@ -34,7 +34,7 @@ $("align").onclick=()=>{
   }
   function list(){
     load("list",{},({points,trials})=>{
-      const agents=data.agents.filter(a=>!a.closed_at);
+      const agents=data.open;
       const options=points.map((p,i)=>`<option value="${esc(p.id)}">#${points.length-i} · ${esc(stamp(p.ts))} · 在「${esc(p.label)}」之后</option>`);
       const choices=agents.map(a=>`<option value="${a.sid}">${esc(a.name)}</option>`);
       const records=trials.map(r=>{

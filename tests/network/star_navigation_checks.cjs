@@ -1,7 +1,7 @@
 // node --test tests/network/star_navigation_checks.cjs. Synthetic snapshots only.
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
-const path=require("node:path");
+const serveStatic=require("./static.cjs");
 const {chromium}=require("playwright");
 
 async function atlas(t,agents,flow=[],width=1280,height=800,lookup){
@@ -21,9 +21,7 @@ async function atlas(t,agents,flow=[],width=1280,height=800,lookup){
       if(data.offline)return route.abort();
       return route.fulfill({json:data});
     }
-    if(!["index.html","style.css","terminal.js","app.js","api.js","sessions.js","collaboration.js","network.js"].includes(file))
-      return route.fulfill({status:204});
-    return route.fulfill({path:path.join(__dirname,"../../src/kokoro/web/static",file)});
+    return serveStatic(route,file);
   });
   t.after(()=>{
     assert.deepEqual(errors,[]);

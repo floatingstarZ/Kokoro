@@ -1,7 +1,7 @@
 // Run with node --test flow_checks.cjs (Playwright + Chromium). All requests stay in memory.
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
-const path = require("node:path");
+const serveStatic=require("./static.cjs");
 const {chromium} = require("playwright");
 
 async function openFlow(t) {
@@ -20,9 +20,7 @@ async function openFlow(t) {
   await page.route("**/*", route => {
     const request = route.request();
     const file = new URL(request.url()).pathname.slice(1) || "index.html";
-    if (["index.html","app.js","style.css","terminal.js","api.js","sessions.js","collaboration.js","network.js"].includes(file))
-      return route.fulfill({path:path.join(__dirname,"../../src/kokoro/web/static",file)});
-    if (file !== "api") return route.fulfill({status:204});
+    if(file!=="api")return serveStatic(route,file);
     const {action,id,flow} = request.postDataJSON();
     requests.push({action,id,flow});
     if (action === "state") {

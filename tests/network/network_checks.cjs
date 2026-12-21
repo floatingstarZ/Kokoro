@@ -1,7 +1,7 @@
 // node --test network_checks.cjs. Isolated browser, no runner or model.
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
-const path=require("node:path");
+const serveStatic=require("./static.cjs");
 const {chromium}=require("playwright");
 
 async function fixture(t,prepare){
@@ -22,9 +22,7 @@ async function fixture(t,prepare){
   await page.routeWebSocket(/.*/,()=>errors.push("unexpected terminal"));
   await page.route("**/*",route=>{
     const file=new URL(route.request().url()).pathname.slice(1)||"index.html";
-    if(["app.js","index.html","style.css","terminal.js","api.js","sessions.js","collaboration.js","network.js"].includes(file))
-      return route.fulfill({path:path.join(__dirname,"../../src/kokoro/web/static",file)});
-    if(file!=="api")return route.fulfill({status:204});
+    if(file!=="api")return serveStatic(route,file);
     const body=route.request().postDataJSON();
     requests.push(body);
     if(data.offline)return route.abort();

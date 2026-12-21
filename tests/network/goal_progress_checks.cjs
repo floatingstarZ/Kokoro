@@ -2,7 +2,7 @@
 // No live Space, browser profile or terminal. Colliding names are deliberate.
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
-const path=require("node:path");
+const serveStatic=require("./static.cjs");
 const {chromium}=require("playwright");
 
 async function fixture(t,width=1280){
@@ -56,9 +56,7 @@ async function fixture(t,width=1280){
   await page.routeWebSocket("**/*",()=>errors.push("unexpected terminal"));
   await page.route("**/*",route=>{
     const req=route.request(),file=new URL(req.url()).pathname.slice(1)||"index.html";
-    if(["app.js","api.js","terminal.js","sessions.js","network.js","collaboration.js","index.html","style.css"].includes(file))
-      return route.fulfill({path:path.join(__dirname,"../../src/kokoro/web/static",file)});
-    if(file!=="api")return route.fulfill({status:204});
+    if(file!=="api")return serveStatic(route,file);
     const {action,sid,id}=req.postDataJSON();
     requests.push({action,id,sid});
     if(action==="state")return route.fulfill({json:{
