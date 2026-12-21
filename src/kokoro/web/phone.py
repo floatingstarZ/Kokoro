@@ -69,14 +69,21 @@ def mobile(api, request):
 
 
 class Link:
-    def __init__(self, api):
+    def __init__(self, api, keys=None):
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         self.api = api
-        self.keys = [AESGCM.generate_key(bit_length=256) for _ in range(2)]
+        self.keys = keys or [AESGCM.generate_key(bit_length=256) for _ in range(2)]
         self.rx, self.tx = map(AESGCM, self.keys)
         self.seen = set()
         self.channel = "kokoro/" + secrets.token_hex(24)
         self.lock = threading.Lock()
+
+    def handle(self, request, nonce):
+        with self.lock:
+            if nonce in self.seen:
+                return None
+            self.seen.add(nonce)
+        return mobile(self.api, request)
 
     def exchange(self, blob):
         from cryptography.exceptions import InvalidTag
@@ -89,12 +96,10 @@ class Link:
             return None
         if not isinstance(request, dict) or type(request.get("sent")) is not int or abs(time.time()-request["sent"]) > 120:
             return None
-        with self.lock:
-            if nonce in self.seen:
-                return None
-            self.seen.add(nonce)
         try:
-            body = mobile(self.api, request)
+            body = self.handle(request, nonce)
+            if body is None:
+                return None
         except ValueError as exc:
             body = {"error": str(exc)}
         except Exception:
@@ -144,16 +149,19 @@ class Handler(BaseHTTPRequestHandler):
         srv.paired.set()
 
 
-def connect(link, endpoint):
+def connect(link, endpoint, user=None, password=None, loopback_port=None):
     import paho.mqtt.client as mqtt
     import certifi
 
     uri = urlsplit(endpoint)
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, transport="websockets")
+    if user:
+        client.username_pw_set(user, password)
     client.ws_set_options(path=uri.path)
-    client.tls_set_context(ssl.create_default_context(cafile=certifi.where()))
+    if not loopback_port:
+        client.tls_set_context(ssl.create_default_context(cafile=certifi.where()))
     proxy = urlsplit(os.getenv("https_proxy") or os.getenv("HTTPS_PROXY", ""))
-    if proxy.scheme == "http":
+    if not loopback_port and proxy.scheme == "http":
         import socks
         client.proxy_set(proxy_type=socks.HTTP, proxy_addr=proxy.hostname, proxy_port=proxy.port or 80)
 
@@ -174,7 +182,10 @@ def connect(link, endpoint):
             c.publish(link.channel + "/out", message.payload[:12] + answer)
 
     client.on_connect, client.on_subscribe, client.on_message = connected, subscribed, receive
-    client.connect_async(uri.hostname, uri.port or 443, 30)
+    if loopback_port:
+        client.connect_async("127.0.0.1", loopback_port, 30)
+    else:
+        client.connect_async(uri.hostname, uri.port or 443, 30)
     client.loop_start()
     if not ready.wait(25):
         client.disconnect()

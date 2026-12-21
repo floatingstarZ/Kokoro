@@ -114,7 +114,7 @@ window.mobilePanels=(()=>{
     return `<div class="card"><small class="lav">${done?"已达成":s.paused?"已暂停":"推进中"}</small>
       <h3>${esc(g.objective)}</h3>${g.focus?`<div class="muted">重点 · ${esc(g.focus)}</div>`:""}
       <p>已验收 ${s.done} / ${s.count}</p><progress value="${s.done}" max="${s.count}"></progress></div>
-      <div class="line">${done?"":`<button class="action" data-toggle="${s.paused?"resume":"pause"}" data-sid="${esc(a.sid)}">${s.paused?"恢复":"暂停"}派工</button>`}
+      <div class="line">${done||state.writable===false?"":`<button class="action" data-toggle="${s.paused?"resume":"pause"}" data-sid="${esc(a.sid)}">${s.paused?"恢复":"暂停"}派工</button>`}
       <button class="action" ${jump(a)}>和${esc(a.name)}聊聊</button></div>
       <h3>验收依据</h3>${g.accepted.map(m=>`<div class="card"><b>${esc(m.title)}</b><p>${esc(m.evidence)}</p></div>`).join("")||"<small>尚无已验收成果</small>"}`;
   }

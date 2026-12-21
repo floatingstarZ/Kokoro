@@ -16,7 +16,7 @@ const dot=a=>'<i class="dot '+(a.state==="running"?"running":a.state==="idle"?""
 const labels=["对话","并排看","协作星图","Goal"];
 const templates=["现在进展怎么样？","继续推进，完成后告诉我。","把验收结果和剩余问题整理一下。"];
 const drafts=new Map(),pending=new Map();
-let agents=[],tab=0,sequence=0,timer,version,historyVersion,font=15;
+let writable=!window.KoKoRo,agents=[],tab=0,sequence=0,timer,version,historyVersion,font=15;
 const initial=new URLSearchParams(location.hash.slice(1));
 let key=initial.get("key"),sid=initial.get("agent");
 if(location.hash)history.replaceState(null,"",location.pathname);
@@ -47,6 +47,7 @@ function resize(){
 function showFrame(goal){
   const a=current(),g=a?.goal;
   $("who").innerHTML=tab?"<b>"+labels[tab]+"</b>":a?"<b>"+esc(a.name)+"</b>"+dot(a)+"<small>"+status(a.state)+"</small>":"KoKoRo";
+  if(!writable&&a)$("who").insertAdjacentHTML("beforeend","<small>只读</small>");
   $("goalStrip").hidden=!!tab||!g;
   if(g){
     const count=Math.min(100,Number(g.count)||0),done=Number(g.done)||0;
@@ -55,7 +56,7 @@ function showFrame(goal){
       (g.incomplete?"进度待核对":(g.paused?"已暂停 · ":"")+done+" / "+count)+'</span>'+icon("chevron")+'</div>'+
       '<div class="progress">'+Array.from({length:segments},(_,i)=>'<i class="'+(i<count&&i<Math.floor(done*segments/count)?"done":"")+'"></i>').join("")+'</div>';
   }
-  $("compose").hidden=!!tab||!a;
+  $("compose").hidden=!!tab||!a||!writable;
   $("tabs").hidden=!a;
   for(const b of $("tabs").children)b.toggleAttribute("aria-current",+b.dataset.tab===tab);
 }
@@ -100,23 +101,30 @@ function chat(rows){
 async function refresh(poll=false){
   clearTimeout(timer);
   const n=++sequence;
-  if(!key){
+  if(!key&&!window.KoKoRo){
     main.textContent="请从电脑重新连接 KoKoRo Mobile。";
     return;
   }
   try{
+    let initialState;
     if(!current()){
       const list=await api({action:"list"});
       if(n!==sequence)return;
       agents=list.agents.filter(a=>!a.closed_at);
       if(!agents.length)throw Error("请先在电脑上创建会话");
       sid=(current()||agents.find(a=>a.name==="手机试用")||agents[0]).sid;
+      if(!tab&&list.initial_sid===sid)initialState=list;
       initChat();
     }
     const extras=tab?window.mobilePanels.request(tab,agents,sid):{};
-    const next=await api({action:"state",sid,...extras,state_version:poll?version:null,history_version:tab?null:historyVersion});
+    const next=initialState||await api({action:"state",sid,...extras,state_version:poll?version:null,history_version:tab?null:historyVersion});
     if(n!==sequence)return;
     notice(pending.get(sid)?.error);
+    if(typeof next.writable==="boolean"&&writable!==next.writable){
+      writable=next.writable;
+      showFrame();
+      if(writable)resize();
+    }
     if(next.unchanged)return;
     if(!Array.isArray(next.agents))throw Error("会话数据暂不可用");
     agents=next.agents.filter(a=>!a.closed_at);
@@ -131,6 +139,16 @@ async function refresh(poll=false){
   }catch(e){
     if(n!==sequence)return;
     version=null;
+    if(window.KoKoRo){
+      closeSheet();
+      writable=false;
+      agents=[];
+      tab=0;
+      input.value="";
+      showFrame();
+      $("latest").hidden=true;
+      main.textContent="等待电脑连接 · 如已解除，请重新配对";
+    }
     notice(e.message+" · 点此重连");
   }finally{
     if(n===sequence&&!document.hidden)timer=setTimeout(()=>refresh(true),current()?.state==="running"?1200:3000);
@@ -160,7 +178,7 @@ function uuid(){
 }
 $("send").onclick=async()=>{
   const a=current(),text=input.value,prev=pending.get(sid);
-  if(!a||!text.trim()||prev?.busy)return;
+  if(!writable||!a||!text.trim()||prev?.busy)return;
   const item={text,id:prev?.text===text?prev.id:uuid(),busy:true};
   pending.set(a.sid,item);
   resize();
