@@ -131,6 +131,7 @@ def api_client(address, cwd):
             if exc.code in (400, 404, 409, 500, 502):
                 body = json.load(exc)
                 if "error" in body:
+                    exc.close()
                     raise ApiError(body) from exc
             raise
 
