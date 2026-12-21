@@ -583,6 +583,25 @@ class Space:
             target = target or self.agent(name)
             rows = self._history(target, max(1, min(100, int(data.get("limit", 5)))))
             return [self.brief(row, target) for row in rows]
+        if op == "status" and sender == "user" and data.get("final_only") is True:
+            if target is None:
+                raise RequestError("请指定会话 SID")
+            if data.get("id") is None:
+                agent = next(a for a in self.agents() if a["sid"] == target["sid"])
+                return dict(target_sid=agent["sid"], state=agent["state"], queued=agent["queued"])
+            # The transcript may contain commentary, deltas or errors. Only a
+            # matching entry in the final-answer index authorizes using output.
+            msg = self.one("""
+                SELECT m.id,m.target_sid,m.state,
+                    CASE WHEN m.state='completed' AND r.seq IS NOT NULL
+                         THEN coalesce(r.answer,m.output) END AS answer
+                FROM messages m LEFT JOIN replies r ON r.message=m.id
+                WHERE m.id=? AND m.target_sid=? AND m.name=? AND m.sender='user'
+                  AND m.depth=0 AND m.timer_id IS NULL
+            """, data["id"], target["sid"], target["name"])
+            if not msg:
+                raise RequestError("未找到该会话的用户任务")
+            return dict(msg)
         if op == "status":
             msg = self.one("SELECT * FROM messages WHERE id=?", data.get("id"))
             if not msg:
