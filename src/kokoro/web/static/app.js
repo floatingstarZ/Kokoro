@@ -47,7 +47,7 @@ window.addEventListener("hashchange", () => { if (acceptKey()) location.reload()
 function agentHash(sid,native,reply=0){
   return "#agent="+encodeURIComponent(sid)+(native?"":"&view=log")+(reply?"&reply="+reply:"");
 }
-function openTab(sid,reply=0){
+function openTab(sid,reply=0,native=!reply&&inCLI){
   // A same-origin blank tab inherits a copy of sessionStorage, including
   // the Linux key. Sever the opener before loading any page scripts.
   const tab=window.open("about:blank","_blank");
@@ -58,7 +58,7 @@ function openTab(sid,reply=0){
     return;
   }
   tab.opener=null;
-  tab.location.replace(location.origin+"/"+agentHash(sid,!reply&&inCLI,reply));
+  tab.location.replace(location.origin+"/"+agentHash(sid,native,reply));
 }
 function replace(id,html){
   const el=$(id);
@@ -357,6 +357,7 @@ document.addEventListener("click",async e=>{
     document.querySelector(`[data-fold="${fold}"]`)?.focus({preventScroll:true});
     return;
   }
+  if(el.dataset.logTab)return openTab(el.dataset.logTab,0,false);
   if(el.dataset.menu)return openMenu(el);
   if(el.dataset.goal)return showGoal(el.dataset.goal);
   if(sid){

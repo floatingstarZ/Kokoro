@@ -38,6 +38,9 @@ nav{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
 .identity b{line-height:1.35;font-weight:570}
 .identity small{font-size:11px;line-height:1.35;overflow:hidden}
 .more{margin-right:5px;flex:none;width:28px;height:28px}
+.logTab{flex:none;width:25px;height:28px;color:var(--muted)}
+.logTab svg{width:15px;height:15px}
+.logTab:hover,.logTab:focus-visible{color:var(--accent);background:#ffffff14}
 .more:hover{background:#ffffff14}
 .pinmark{color:var(--accent);display:inline-flex}
 .pinmark svg,.label svg{width:16px;height:16px}
