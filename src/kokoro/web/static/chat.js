@@ -185,7 +185,11 @@
     const m=p.body.match(/^「引用 #([1-9]\d{0,15})」\n/);
     return m&&Number(m[1])<p.id?{id:Number(m[1]),text:p.body.slice(m[0].length)}:null;
   }
-  const excerpt=p=>author(p)+" · "+(reference(p)?.text||p.body).replace(/\s+/g," ").slice(0,72);
+  function excerpt(p){
+    // Keep copied previews harmless if pasted into a new draft.
+    const text=Array.from((reference(p)?.text||p.body).replace(/\s+/g," "));
+    return (author(p)+" · "+text.slice(0,48).join("")+(text.length>48?"…":"")).replaceAll("@","＠");
+  }
   function resolveReferences(){
     for(const btn of rows.querySelectorAll("[data-ref]:not([data-resolved])")){
       const p=view.nodes.get(Number(btn.dataset.ref))?.post;
@@ -644,9 +648,10 @@
     set($("chSend"),"disabled",busy||!draft?.text.trim()||!!issue||!!fail&&fail.draft===draft);
     put("chSend",busy?"发送中…":"发送");
     const choosing=!picker.hidden&&picker.querySelector("[data-at]");
-    const hint=choosing?"↑↓ 选择 · Enter 确认":issue||(targets.length&&room.title?"将通知 "+targets.length+" 人":
-      (room.title?"点名才唤醒 · ":"")+"Enter 发送 · Shift + Enter 换行");
-    $("chHint").classList.toggle("ch-important",!choosing&&(!!issue||!!room.title&&!!targets.length));
+    const feedback=issue||(room.title&&targets.length?"将通知 "+targets.length+" 人":room.title&&quote?"引用不通知":"");
+    const hint=choosing?"↑↓ 选择 · Enter 确认":feedback||
+      (room.title?"点名才唤醒 · ":"")+"Enter 发送 · Shift + Enter 换行";
+    $("chHint").classList.toggle("ch-important",!choosing&&!!feedback);
     put("chHint",hint);
   }
   function compose(e,quote,picked){
