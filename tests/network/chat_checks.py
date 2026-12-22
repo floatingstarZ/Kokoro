@@ -280,6 +280,8 @@ class Chats(watch_checks.Watch):
         self.do("send", "向导", room=private, text="仅限双方的私聊")
         question = self.post("@向导 @安装检查 跨页提问")
         with self.s.db:
+            for i in range(61):
+                self.s.enqueue(f"formal-{i}", "向导", "安装检查", f"核对协作项 {i+1}", None, 1)
             self.s.enqueue("peer-in", "向导", "安装检查", "两位成员的协作", None, 1)
             self.s.enqueue("peer-out", "向导", "文档校对", "其他组的协作", None, 1)
         for i in range(125):

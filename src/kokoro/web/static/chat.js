@@ -333,10 +333,12 @@
     latest();
     scheduleMark();
   }
-  // Distinguish a user opening receipts from a poll restoring an open list.
+  // A poll can restore an open item. Only a user action should trigger another read.
   rows.addEventListener("click",e=>{
     const detail=e.target.closest(".ch-receipts > summary")?.parentElement;
     if(detail)detail.reveal=!detail.open;
+    const summary=e.target.closest(".ch-event:not([open]) > summary");
+    if(summary)refreshEvent(summary.parentElement);
   });
   // Expanding text or receipts can move the end without scrolling the feed.
   rows.addEventListener("toggle",e=>{
@@ -370,6 +372,21 @@
       navigate(null);
       tell("已无法访问这段聊天");
     }else tell(message(e));
+  }
+  async function refreshEvent(detail){
+    const v=view, row=detail.parentElement, old=row.post;
+    if(!trace||observing()||detail.loading||old.seq>=v.firstRecent)return;
+    detail.loading=true;
+    try{
+      const {events}=await page(old.seq+1);
+      if(!current(v)||!detail.isConnected||row.post!==old)return;
+      const next=events.find(e=>e.seq===old.seq&&e.id===old.id);
+      if(!next)return tell("无法核对这条消息的状态，请重新打开协作记录");
+      const focused=detail.firstElementChild===document.activeElement;
+      updateItem(row,next);
+      if(focused)row.querySelector("summary").focus({preventScroll:true});
+    }catch(e){unavailable(v,e)}
+    finally{detail.loading=false}
   }
   async function older(){
     const v=view;
@@ -507,6 +524,7 @@
       put("chNotice",v.notice?"群公告　"+v.notice:"");
       roster();
       if(writable())writerStatus();
+      if(trace)v.firstRecent=result.events[0]?.seq;
       merge(v,pages.reverse().flat(),more);
       v.ready=true;
       set($("chTitle"),"disabled",!room.title||trace);
@@ -1085,6 +1103,7 @@
       const row=feed.querySelector(`[data-refid="${CSS.escape(d.link)}"]`);
       if(!row)return tell("原消息不在本页，请向上查看");
       row.open=true;row.scrollIntoView({block:"center"});row.animate([{opacity:.3},{opacity:1}],400);
+      refreshEvent(row);
     }
     switch(btn.id){
       case "chAt":return mention("");

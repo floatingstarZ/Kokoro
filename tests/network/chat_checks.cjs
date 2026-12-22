@@ -325,6 +325,23 @@ async function history(browser){
   await p.waitForSelector(".ch-event:has-text('两位成员的协作')");
   assert(!(await p.innerText("#chFeed")).includes("其他组的协作"));
   assert(!await p.isVisible("#chWrite"));
+  assert.equal(await p.locator(".ch-event").count(),50);
+  await p.locator("#chFeed").evaluate(el=>el.scrollTop=0);
+  const ninth=p.locator('[data-refid="formal-8"] summary');
+  assert.match(await ninth.innerText(),/排队中/);
+  const seq=await ninth.evaluate(el=>el.parentElement.parentElement.post.seq);
+  await api({action:"drop",sid:"a",name:"向导",id:"formal-8"});
+  const reads=[];
+  p.on("request",r=>{
+    if(!r.url().endsWith("/api"))return;
+    const {action,room,before,mark,as_sid}=r.postDataJSON();
+    if(action==="chat-trace"&&before)reads.push({room,before,mark,as_sid});
+  });
+  await ninth.press("Enter");
+  await ninth.filter({hasText:"已取消"}).waitFor();
+  assert(await ninth.evaluate(el=>el.parentElement.open&&document.activeElement===el));
+  assert.deepEqual(reads,[{room,before:seq+1,mark:false,as_sid:undefined}]);
+  await shot("trace-cancelled");
   await p.keyboard.press("Escape");
   await p.waitForSelector("#chPresence");
   assert.equal(await p.inputValue("#chText"),"保留这条草稿");
