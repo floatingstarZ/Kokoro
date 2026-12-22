@@ -2,50 +2,88 @@
 (()=>{
   const box=$("chat");
   if(!box)return;
-  const drafts=new Map(), receipts={...states,accepted:"已插入",answered:"已回复",unanswered:"未单独回复",removed:"已移除"};
-  let rooms=[],room=null,trace=false,timer,generation=0,before=[],loading=false;
-  let viewer="user", keepRoom, contacts=false;
+  const compact=matchMedia("(max-width:700px)");
+  const receipts={...states,accepted:"已插入",answered:"已回复",unanswered:"未单独回复",removed:"已移除"};
+  const drafts=new Map(), sending=new Map();
+  let viewer="user", contacts=false, rooms=[], room=null, trace=false;
+  let view, timer, markTimer, loadingIndex=true, pendingContact;
+  const observing=()=>viewer!=="user";
+  const current=v=>v===view&&box.open;
   const nickname=sid=>sid==="user"?"主人":data.bySid.get(sid)?.name||"已移除";
   const statusOf=sid=>sid==="user"?"离线":states[data.bySid.get(sid)?.state]||"未知";
   const members=r=>r.members.filter(s=>s!=="user");
-  const available=r=>members(r).filter(s=>data.bySid.has(s)&&!data.bySid.get(s).closed_at);
+  const eligible=sid=>{
+    const a=data.bySid.get(sid);
+    return !!a&&!a.closed_at&&!a.patrol_sid;
+  };
+  const available=r=>members(r).filter(eligible);
   const other=r=>r.members.find(s=>s!==viewer);
   const title=r=>r.title||nickname(other(r));
-  const observing=()=>viewer!=="user";
+  const author=p=>p.sid==="user"?"主人":p.author;
   const read=fields=>api({...fields,as_sid:observing()?viewer:undefined});
-  const clock=ts=>new Date(ts*1000).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false});
-  const person=name=>{
+  const composing=e=>e.isComposing||e.keyCode===229;
+  const clock=ts=>{
+    const t=new Date(ts*1000);
+    return [t.getHours(),t.getMinutes()].map(n=>String(n).padStart(2,"0")).join(":");
+  };
+  function stamp(ts,brief=false){
+    const t=new Date(ts*1000),today=new Date();
+    if(t.toDateString()===today.toDateString())return clock(ts);
+    today.setDate(today.getDate()-1);
+    const day=t.toDateString()===today.toDateString()?"昨天":
+      (t.getFullYear()===new Date().getFullYear()?"":t.getFullYear()+"/")+(t.getMonth()+1)+"/"+t.getDate();
+    return brief?day:day+" "+clock(ts);
+  }
+  function person(name){
     let tone=0;
     for(const c of name)tone=(tone*31+c.codePointAt(0))%6;
-    return `<i class="ch-face tone${tone}">${esc(Array.from(name)[0])}</i>`;
-  };
+    return `<i aria-hidden="true" class="ch-face tone${tone}">${esc(Array.from(name)[0])}</i>`;
+  }
   function avatar(r){
     if(!r.title)return person(title(r));
-    const tiles=r.members.slice(0,4).map(s=>person(nickname(s)));
-    return '<i class="ch-group">'+tiles.join("")+'</i>';
+    return '<i class="ch-group" aria-hidden="true">'+r.members.slice(0,4).map(s=>person(nickname(s))).join("")+'</i>';
   }
-  const empty=t=>`<div class="ch-empty">${esc(t)}</div>`;
-  const tell=msg=>{$("chError").textContent=msg||""};
-  const run=async fn=>{try{await fn()}catch(e){tell(e.message)}};
-  const short=t=>t.length>180?`<details><summary>${esc(t.slice(0,96))}… <b>查看原文</b></summary>${esc(t)}</details>`:esc(t);
+  const empty=t=>'<div class="ch-empty">'+esc(t)+'</div>';
+  function put(id,text){
+    const el=$(id);
+    if(el.textContent!==text)el.textContent=text;
+  }
+  const tell=msg=>put("chError",msg||"");
+  const failure=e=>e.name==="NetworkError"||e.status===200||e.status>=500;
+  const message=e=>failure(e)?"连接中断，请稍后重试":e.message;
+  const closeButton='<button type="button" data-hide aria-label="关闭">'+icon("close")+'</button>';
   box.innerHTML=`
     <div class="ch-list">
-      <div class="ch-line"><strong>聊天</strong><button id="chCreate" title="发起群聊">＋ 建群</button><button data-exit aria-label="关闭聊天">×</button></div>
+      <div class="ch-line ch-head">
+        <strong>聊天</strong>
+        <button id="chCreate" title="发起群聊">${icon("plus")}建群</button>
+        <button data-exit aria-label="关闭聊天">${icon("close")}</button>
+      </div>
       <label class="ch-view">视角<select aria-label="聊天视角" id="chWho"></select></label>
-      <div class="ch-tabs"><button id="chGroups">群聊</button><button id="chContacts">联系人</button></div>
-      <input type="search" id="chFind" aria-label="搜索聊天">
+      <div class="ch-tabs">
+        <button id="chGroups">群聊<em hidden></em></button>
+        <button id="chContacts">联系人<em hidden></em></button>
+      </div>
+      <label class="ch-search">${icon("searchIcon")}<input type="search" id="chFind" aria-label="搜索聊天" autocomplete="off"></label>
       <div id="chRooms"></div>
     </div>
     <div class="ch-main">
-      <div class="ch-line">
-        <button id="chBack" aria-label="返回聊天列表">‹</button>
+      <div class="ch-line ch-head">
+        <button id="chBack" aria-label="返回聊天列表">${icon("chevron")}</button>
         <button id="chTitle" title="查看成员与公告">KoKoRo</button>
-        <button id="chMore" hidden></button><button id="chTrace" hidden>协作记录</button><button data-exit aria-label="关闭聊天窗口">×</button>
+        <button id="chTrace" hidden>协作记录</button><button id="chMore" hidden></button>
+        <button data-exit aria-label="关闭聊天窗口">${icon("close")}</button>
       </div>
       <div id="chPresence" hidden></div>
       <div id="chReadOnly" hidden></div>
       <button id="chNotice" hidden></button>
-      <div id="chFeed">${empty("从左侧选择 Agent 私聊，或创建一个群")}</div>
+      <div class="ch-history">
+        <div id="chFeed" tabindex="0" aria-label="聊天记录">
+          <button id="chOlder" hidden>更早消息</button><div id="chRows"></div>
+          <div id="chEmpty" class="ch-empty"></div>
+        </div>
+        <button id="chLatest" hidden>回到最新</button>
+      </div>
       <div id="chWrite" hidden>
         <div id="chPicker" hidden></div>
         <textarea id="chText" rows="2" maxlength="8000" aria-label="聊天消息"></textarea>
@@ -54,108 +92,405 @@
           <small id="chHint"></small><button class="primary" id="chSend">发送</button></div>
       </div>
     </div>
-    <div id="chError" role="alert"></div><dialog id="chManage" aria-label="群聊信息"></dialog><dialog id="chChoose" aria-label="选择成员"></dialog>`;
-  function sidebar(){
-    const q=$("chFind").value.trim().toLowerCase(),match=t=>t.toLowerCase().includes(q);
-    $("chGroups").setAttribute("aria-pressed",!contacts);
-    $("chContacts").setAttribute("aria-pressed",contacts);
+    <div id="chError" role="alert"></div>
+    <dialog id="chManage" aria-label="群聊信息"></dialog>
+    <dialog id="chChoose" aria-label="选择成员"></dialog>`;
+  const feed=$("chFeed"), rows=$("chRows"), list=$("chRooms"), input=$("chText");
+  const filters=[{},{}];
+  function saveList(){
+    if(list.clientHeight)filters[+contacts]={query:$("chFind").value,top:list.scrollTop};
+  }
+  function sidebar(restore=false){
+    const saved=filters[+contacts];
+    if(restore)$("chFind").value=saved.query||"";
+    const q=$("chFind").value.trim().toLowerCase(), match=t=>t.toLowerCase().includes(q);
+    for(const [i,tab] of [$("chGroups"),$("chContacts")].entries()){
+      const count=rooms.reduce((n,r)=>n+(Boolean(r.title)===(i===0)?r.unread:0),0);
+      const badge=tab.querySelector("em");
+      tab.setAttribute("aria-pressed",i===+contacts);
+      badge.hidden=!count;
+      if(badge.textContent!==String(count))badge.textContent=String(count);
+    }
     $("chFind").placeholder=contacts?"搜索联系人":"搜索群名或群成员";
     const listed=new Set();
     const recent=rooms.map(r=>{
       if(contacts===Boolean(r.title))return "";
       if(!r.title)listed.add(other(r));
-      if(!match(title(r))&&(!r.title||!r.members.some(s=>match(nickname(s)))))return "";
-      return `<button class="ch-row ${r.id===room?.id?"chosen":""}" data-room="${esc(r.id)}">
-        ${avatar(r)}<span><b>${esc(title(r))}</b><small>${esc((r.title&&r.author?(r.author==="user"?"主人":r.author)+" · ":"")+(r.preview|| (r.title?r.members.length+" 位成员":"开始私聊")))}</small></span>
-        ${r.unread?`<em>${r.unread}</em>`:""}</button>`;
+      const name=title(r);
+      const found=!match(name)&&r.title&&r.members.map(nickname).find(match);
+      if(!found&&!match(name))return "";
+      const by=r.title&&r.author?(r.author==="user"?"主人":r.author)+" · ":"";
+      const preview=found?"群成员 · "+found:by+(r.preview||(r.title?r.members.length+" 位成员":"开始私聊"));
+      return `<button class="ch-row ${r.id===room?.id?"chosen":""}" data-room="${esc(r.id)}" title="${esc(name)}">
+        ${avatar(r)}<span><b>${esc(name)}</b><small>${esc(preview)}</small></span>
+        <i class="ch-side">${r.ts?'<time>'+stamp(r.ts,true)+'</time>':""}
+          ${r.unread?'<em aria-label="'+r.unread+' 条未读">'+r.unread+'</em>':""}</i></button>`;
     }).join("");
-    const people=!contacts||observing()?"":data.open.filter(a=>!a.patrol_sid&&!listed.has(a.sid)&&match(a.name)).map(a=>
-      `<button class="ch-row" data-dm="${esc(a.sid)}">${person(a.name)}<span><b>${esc(a.name)}</b><small>${esc(states[a.state]||"")}</small></span></button>`).join("");
-    replace("chRooms",(contacts&&recent?'<div class="ch-label">最近私聊</div>':"")+recent+(people?'<div class="ch-label">联系人</div>'+people:"")||empty(q?"没有匹配的会话":contacts?"暂无私聊":observing()?"还没有加入群聊":"还没有群聊，点上方「＋ 建群」"));
+    const people=!contacts||observing()||loadingIndex?"":data.open.filter(a=>!a.patrol_sid&&!listed.has(a.sid)&&match(a.name)).map(a=>
+      `<button class="ch-row" data-dm="${esc(a.sid)}" title="${esc(a.name)}" ${pendingContact===a.sid?"disabled":""}>
+        ${person(a.name)}<span><b>${esc(a.name)}</b><small>${pendingContact===a.sid?"正在打开…":esc(statusOf(a.sid))}</small></span></button>`).join("");
+    const html=(contacts&&recent?'<div class="ch-label">最近私聊</div>':"")+recent+
+      (people?'<div class="ch-label">联系人</div>'+people:"");
+    const focus=list.contains(document.activeElement)&&document.activeElement.dataset;
+    replace("chRooms",html||empty(loadingIndex?"正在读取…":q?"没有匹配的会话":contacts?"暂无私聊":observing()?"还没有加入群聊":"还没有群聊，点上方「建群」"));
+    if(restore)list.scrollTop=saved.top||0;
+    if(focus&&!list.contains(document.activeElement)){
+      const key=focus.room?"room":"dm";
+      list.querySelector('[data-'+key+'="'+CSS.escape(focus[key])+'"]')?.focus({preventScroll:true});
+    }
+  }
+
+  // Rows stay in place across polls. The DOM and the index only belong to this view.
+  const short=t=>t.length>300||t.split("\n",10).length>9?
+    `<details class="ch-long"><summary>${esc(t.slice(0,112).trim())}… <b>展开</b></summary>${esc(t)}</details>`:esc(t);
+  function delivery(targets){
+    const labels=targets.map(t=>nickname(t.sid)+" · "+(receipts[t.state]||t.state));
+    if(labels.length<=2)return esc(labels.join("　"));
+    const counts=new Map();
+    for(const t of targets){
+      const state=receipts[t.state]||t.state;
+      counts.set(state,(counts.get(state)||0)+1);
+    }
+    const summary=[...counts].map(([state,n])=>state+" "+n).join(" · ");
+    return `<details class="ch-receipts"><summary>${esc(summary)}</summary>${labels.map(t=>'<span>'+esc(t)+'</span>').join("")}</details>`;
   }
   function bubble(p){
-    if(p.kind==="membership")return `<div class="ch-system">${short(p.body)}</div>`;
-    const self=p.sid===viewer, a=p.sid==="user"?"主人":p.author;
-    const meta=p.targets.map(t=>nickname(t.sid)+" · "+(receipts[t.state]||t.state)).join("　");
+    if(p.kind==="membership")return `<div class="ch-system" data-post="${p.id}">${short(p.body)}</div>`;
+    const self=p.sid===viewer, name=author(p);
     const badge={urgent:"加急",notice:"群公告",announce:"群公告 · 通知全员"}[p.kind];
+    const canMention=!observing()&&!self&&room.title&&room.members.includes(p.sid)&&eligible(p.sid);
     return `<div class="ch-post ${self?"mine":""}" data-post="${p.id}">
-      <button data-at="${esc(p.sid)}" ${observing()||self||!room.title?"disabled":""} aria-label="提及 ${esc(a)}">${person(a)}</button>
-      <div><small title="消息 #${p.id}">${self?"":esc(a)+"　"}${clock(p.ts)}</small>
-      <div class="ch-bubble">${badge?`<b>${badge}</b>　`:""}${p.reply?`<button data-ref="${p.reply}">回复 #${p.reply}</button>`:""}${short(p.body)}</div>
-      ${meta?`<small>${esc(meta)}</small>`:""}</div></div>`;
+      <button data-at="${esc(p.sid)}" ${canMention?"":"disabled"} aria-label="提及 ${esc(name)}" title="${esc(name)}">${person(name)}</button>
+      <div class="ch-body">
+        ${!self&&room.title?'<small class="ch-by">'+esc(name)+'</small>':""}
+        <div class="ch-bubble" title="${stamp(p.ts)} · #${p.id}">${badge?'<b>'+badge+'</b>　':""}${p.reply?`<button data-ref="${p.reply}">回复 #${p.reply}</button>`:""}${short(p.body)}</div>
+        ${p.targets.length?'<div class="ch-status">'+delivery(p.targets)+'</div>':""}
+      </div></div>`;
   }
   function eventRow(e){
-    return `<details class="ch-event" data-refid="${esc(e.id)}"><summary><small>${clock(e.ts)} · ${esc(states[e.state]||e.state)} · ${e.reply_to?"回信":"消息"}</small>
+    return `<details class="ch-event" data-refid="${esc(e.id)}"><summary><small>${stamp(e.ts)} · ${esc(states[e.state]||e.state)} · ${e.reply_to?"回信":"消息"}</small>
       <b>${esc(e.sender)} → ${esc(e.name)}</b><span>${esc(e.body.slice(0,85))}${e.body.length>85?"…":""}</span></summary>
       ${e.reply_to?`<button data-link="${esc(e.reply_to)}">查看委托 ↑</button>`:""}<div>${esc(e.body)}</div></details>`;
   }
-  function paint(result,scroll){
-    const feed=$("chFeed"),first=!before.length;
-    const near=feed.scrollHeight-feed.scrollTop-feed.clientHeight<45;
-    const open=[...feed.querySelectorAll("details[open]")].map(x=>x.dataset.refid||x.closest("[data-post]").dataset.post);
-    const rows=trace?result.events:result.posts;
-    const html=(before.length||result.more?`<div class="ch-pages">${result.more?'<button id="chOlder">更早消息</button>':""}${first?"":'<button id="chNewer">更新消息</button><button id="chLatest">回到最新</button>'}</div>`:"")+
-      (rows.map(trace?eventRow:bubble).join("")||empty(trace?"成员之间还没有正式委托或回信":room.title?"从这里开始讨论，输入 @ 邀请成员回复":"发一条消息开始对话"));
-    replace("chFeed",html);
-    for(const d of feed.querySelectorAll("details"))if(open.includes(d.dataset.refid||d.closest("[data-post]").dataset.post))d.open=true;
-    if(result.more)$("chOlder").onclick=()=>{before.push(rows[0][trace?"seq":"id"]);refreshChat(true)};
-    if(scroll||near&&first&&!trace)feed.scrollTop=feed.scrollHeight;
-    $("chNotice").hidden=trace||!result.notice;
-    $("chNotice").textContent=result.notice?"群公告　"+result.notice:"";
+  const key=row=>trace?row.seq:row.id;
+  const atEnd=()=>feed.scrollHeight-feed.scrollTop-feed.clientHeight<=12;
+  function anchor(){
+    const top=feed.getBoundingClientRect().top;
+    let lo=0,hi=rows.children.length;
+    while(lo<hi){
+      const mid=(lo+hi)>>1;
+      if(rows.children[mid].getBoundingClientRect().bottom<=top)lo=mid+1;
+      else hi=mid;
+    }
+    const node=rows.children[lo]?.lastElementChild;
+    return node&&{node,y:node.getBoundingClientRect().top-top};
   }
-  async function refreshChat(scroll=false){
-    clearTimeout(timer);
-    if(!box.open||document.hidden)return;
-    const gen=++generation;
+  function restore(a){
+    if(a?.node.isConnected)feed.scrollTop+=a.node.getBoundingClientRect().top-feed.getBoundingClientRect().top-a.y;
+  }
+  function separator(el){
+    if(!el||trace)return;
+    const prev=el.previousElementSibling?.post, p=el.post;
+    const show=!prev||p.ts-prev.ts>=300||new Date(p.ts*1000).toDateString()!==new Date(prev.ts*1000).toDateString();
+    const time=el.querySelector(":scope > time");
+    if(show&&!time)el.insertAdjacentHTML("afterbegin",'<time>'+stamp(p.ts)+'</time>');
+    if(!show)time?.remove();
+  }
+  function updateItem(el,p){
+    if(el.post&&!trace){
+      const at=el.querySelector('[data-at]');
+      if(at)at.disabled=observing()||!room.title||p.sid===viewer||!room.members.includes(p.sid)||!eligible(p.sid);
+      if(!p.targets.length)return;
+      const status=delivery(p.targets), meta=el.querySelector(".ch-status");
+      if(meta&&status!==el.status){
+        const open=meta.querySelector("details")?.open;
+        meta.innerHTML=status;
+        if(open&&meta.firstElementChild)meta.firstElementChild.open=true;
+        el.status=status;
+      }
+    }else{
+      const html=trace?eventRow(p):bubble(p);
+      if(!el.post||html!==el.html){
+        const open=el.firstElementChild?.open;
+        el.innerHTML=html;
+        if(open)el.firstElementChild.open=true;
+        if(trace)el.html=html;
+        else if(p.targets.length)el.status=delivery(p.targets);
+      }
+    }
+    el.post=p;
+  }
+  function merge(v,items,more,older=false){
+    const oldFirst=rows.firstElementChild, frag=document.createDocumentFragment();
+    const first=!oldFirst;
+    for(const p of items){
+      const id=key(p);
+      let el=v.nodes.get(id);
+      if(!el){
+        el=document.createElement("div");
+        v.nodes.set(id,el);
+        frag.append(el);
+        if(!older&&!first&&!trace&&p.sid!==viewer&&!v.follow)v.newCount++;
+      }
+      updateItem(el,p);
+    }
+    if(frag.childElementCount){
+      let el=frag.firstElementChild;
+      rows.insertBefore(frag,older?oldFirst:null);
+      for(;el&&el!==oldFirst;el=el.nextElementSibling)separator(el);
+      if(older)separator(oldFirst);
+    }
+    if(first||older)v.more=more;
+    $("chOlder").hidden=!v.more;
+    $("chEmpty").hidden=!!v.nodes.size;
+    if(!v.nodes.size)put("chEmpty",trace?"还没有协作记录":room.title?"输入 @ 邀请成员回复":"发一条消息开始对话");
+  }
+  function latest(){
+    if(!room||!view.ready)return;
+    if(view.follow)view.newCount=0;
+    $("chLatest").hidden=view.follow;
+    put("chLatest",view.newCount?view.newCount+" 条新消息 ↓":"回到最新 ↓");
+  }
+  function bottom(){
+    feed.scrollTop=feed.scrollHeight;
+    view.follow=true;
+    latest();
+    scheduleMark();
+  }
+  new ResizeObserver(()=>{
+    if(current(view)&&view.ready&&view.follow)bottom();
+  }).observe(feed);
+  const page=before=>read({action:trace?"chat-trace":"chat-inbox",room:room.id,before,mark:false});
+  const entries=result=>trace?result.events:result.posts;
+  function unavailable(v,e){
+    if(!current(v))return;
+    if(room&&(e.status===400||e.status===404)){
+      rooms=rooms.filter(r=>r.id!==room.id);
+      navigate(null);
+      tell("已无法访问这段聊天");
+    }else tell(message(e));
+  }
+  async function older(){
+    const v=view;
+    if(!room||!v.ready||v.older||!v.more||!rows.firstElementChild)return;
+    v.older=true;
+    const before=key(rows.firstElementChild.post);
+    $("chOlder").disabled=true;
+    put("chOlder","正在读取…");
     try{
-      const id=room?.id;
-      const [index,detail]=await Promise.all([read({action:"chat-inbox"}),id&&read({
-        action:trace?"chat-trace":"chat-inbox",room:id,before:before.at(-1),mark:!trace&&!before.length
-      })]);
-      if(gen!==generation||!box.open)return;
-      rooms=index.rooms;
-      if(keepRoom){
-        const shared=rooms.find(r=>r.id===keepRoom);
-        keepRoom=null;
-        if(shared)return select(shared);
+      const result=await page(before);
+      if(!current(v)||before!==key(rows.firstElementChild?.post||{}))return;
+      const a=anchor();
+      merge(v,entries(result),result.more,true);
+      restore(a);
+      v.top=feed.scrollTop;
+      v.follow=atEnd();
+      latest();
+      tell("");
+    }catch(e){unavailable(v,e)}
+    finally{
+      if(current(v)){
+        v.older=false;
+        $("chOlder").disabled=false;
+        put("chOlder","更早消息");
       }
-      if(id){
-        room=rooms.find(r=>r.id===id);
-        if(!room)throw Error("房间已不可用");
-        $("chTitle").textContent=title(room)+(room.title?" ("+room.members.length+") ›":"");
-        $("chPresence").hidden=false;
-        replace("chPresence",room.members.map(s=>`<span class="${s==="user"?"offline":data.bySid.get(s)?.state==="running"?"busy":""}">${esc(s===viewer?"我":nickname(s))} · ${esc(statusOf(s))}</span>`).join(""));
-        roster();
-        if(!observing()&&!trace&&!before.length)room.unread=0;
-        paint(detail,scroll);
+    }
+  }
+  feed.onscroll=()=>{
+    if(!room||!view.ready)return;
+    const top=feed.scrollTop, up=top<view.top;
+    view.top=top;
+    view.follow=atEnd();
+    latest();
+    scheduleMark();
+    if(up&&top<96)older();
+  };
+  // Polls and history never acknowledge a room. Only a settled, visible bottom
+  // can advance seen. The server marks through its latest page in one operation.
+  function canMark(v){
+    return current(v)&&room&&!observing()&&!trace&&v.ready&&!v.preview&&v.follow&&atEnd()&&
+      !document.hidden&&document.hasFocus()&&!box.querySelector("dialog[open]")&&
+      room.unread>0&&room.last===rows.lastElementChild?.post.id&&room.last>v.seen;
+  }
+  function scheduleMark(){
+    clearTimeout(markTimer);
+    const v=view;
+    if(!canMark(v)||v.marking)return;
+    markTimer=setTimeout(async()=>{
+      if(!canMark(v))return;
+      v.marking=true;
+      try{
+        const result=await read({action:"chat-inbox",room:room.id,mark:true});
+        if(!current(v))return;
+        v.seen=result.posts.at(-1)?.id||0;
+        if(room.last<=v.seen){room.unread=0;sidebar()}
+        if(v.seen>rows.lastElementChild?.post.id)refreshChat();
+      }catch(e){unavailable(v,e)}
+      finally{v.marking=false}
+    },250);
+  }
+  async function refreshChat(){
+    const v=view;
+    if(!current(v)||document.hidden)return;
+    clearTimeout(timer);
+    const round=++v.round;
+    const valid=()=>current(v)&&round===v.round;
+    try{
+      const index=await read({action:"chat-inbox"});
+      if(!valid()||index.self!==viewer)return;
+      rooms=index.rooms.filter(r=>r.members.includes(viewer));
+      loadingIndex=false;
+      if(v.openId){
+        const target=rooms.find(r=>r.id===v.openId);
+        v.openId=null;
+        if(target)return navigate(target,false,{preview:v.preview});
       }
-      for(const el of $("chChoose").querySelectorAll("[data-state]"))el.textContent=statusOf(el.dataset.state);
+      else if(v.preview&&!room&&!compact.matches&&!contacts&&!$("chFind").value&&!box.querySelector("dialog[open]")){
+        // Desktop can show the most recent group without acknowledging it.
+        v.preview=false;
+        const group=rooms.find(r=>r.title&&r.last);
+        if(group)return navigate(group,false,{preview:true});
+      }
+      if(room){
+        const next=rooms.find(r=>r.id===room.id);
+        if(!next){navigate(null);tell("已无法访问这段聊天");return}
+        if(trace&&room.members.join()!==next.members.join())return navigate(next,true);
+        room=next;
+        if(!observing()&&room.last<=v.seen)room.unread=0;
+      }
       sidebar();
-    }catch(e){if(gen===generation)tell(e.message)}
-    finally{if(box.open&&gen===generation)timer=setTimeout(refreshChat,3000)}
+      for(const el of $("chChoose").querySelectorAll("[data-state]")){
+        const state=statusOf(el.dataset.state);
+        if(el.textContent!==state)el.textContent=state;
+      }
+      if(!room){if(v.failed)tell("");v.failed=false;return}
+
+      const tail=rows.lastElementChild?.post;
+      const result=await page();
+      if(!valid())return;
+      let batch=entries(result), more=result.more;
+      // A burst can span several pages. Bridge it by overlap, never by id+1:
+      // post ids are shared by all conversations.
+      const pages=[batch];
+      while(tail&&more&&batch.length&&key(batch[0])>key(tail)){
+        const earlier=await page(key(batch[0]));
+        if(!valid())return;
+        batch=entries(earlier);
+        pages.push(batch);
+        more=earlier.more;
+      }
+      if(tail&&(!batch.length||key(batch[0])>key(tail)||key(entries(result).at(-1))<key(tail))){
+        // The membership window changed, e.g. removed and re-added between polls.
+        return navigate(room,trace);
+      }
+      const follow=!v.ready||v.follow&&atEnd(), a=follow?null:anchor();
+      v.follow=follow;
+      put("chTitle",title(room)+(room.title?" ("+room.members.length+") ›":""));
+      $("chTitle").title=room.title?title(room)+" · 查看成员与公告":title(room);
+      $("chPresence").hidden=false;
+      const present=[viewer,...room.members.filter(s=>s!==viewer)];
+      replace("chPresence",present.map(s=>`<span class="${s==="user"?"offline":data.bySid.get(s)?.state==="running"?"busy":""}">${esc(s===viewer?"我":nickname(s))} · ${esc(statusOf(s))}</span>`).join(""));
+      v.notice=result.notice||"";
+      $("chNotice").hidden=trace||!v.notice;
+      put("chNotice",v.notice?"群公告　"+v.notice:"");
+      roster();
+      merge(v,pages.reverse().flat(),more);
+      v.ready=true;
+      $("chTitle").disabled=!room.title||trace;
+      $("chMore").disabled=false;
+      if(follow)feed.scrollTop=feed.scrollHeight;
+      else restore(a);
+      v.top=feed.scrollTop;
+      latest();
+      scheduleMark();
+      if(v.failed)tell("");
+      v.failed=false;
+    }catch(e){
+      if(valid()){
+        v.failed=true;
+        if(!v.ready)put("chEmpty","正在重试…");
+        unavailable(v,e);
+      }
+    }finally{
+      if(valid()&&!document.hidden)timer=setTimeout(refreshChat,3000);
+    }
   }
-  function setup(){
-    $("chTrace").hidden=observing()||!room.title;
-    $("chTrace").textContent=trace?"返回聊天":"协作记录";
-    $("chWrite").hidden=trace||observing();
-    $("chAt").hidden=!room.title;
-    $("chText").placeholder=room.title?"输入消息，@ 成员请他回复":"输入消息…";
-    $("chHint").textContent=room.title?"只唤醒 @ 的成员":"Enter 发送";
-    $("chTitle").disabled=!room.title||trace;
-    $("chMore").hidden=trace||(!room.title&&observing());
-    $("chMore").textContent=room.title?"•••":"＋ 建群";
-    $("chMore").setAttribute("aria-label",room.title?"群聊信息":"和该联系人建群");
+
+  // Navigation replaces the token shared by polling, pagination and actions.
+  // Invalidate before clearing dialogs so no delayed callback reopens a room.
+  function navigate(next,activity=false,{openId,reset=false,preview=false}={}){
+    if(!reset)saveList();
+    clearTimeout(timer);
+    clearTimeout(markTimer);
+    pendingContact=null;
+    view={round:0,nodes:new Map(),top:0,follow:true,seen:0,newCount:0,openId,preview};
+    for(const panel of box.querySelectorAll("dialog")){
+      if(panel.open)panel.close();
+      panel.replaceChildren();
+    }
+    room=next;
+    trace=activity;
+    if(room)contacts=!room.title;
+    box.classList.toggle("ch-selected",!!room);
+    $("chWho").value=viewer;
+    $("chCreate").hidden=observing();
+    $("chTrace").hidden=observing()||!room?.title;
+    put("chTrace",trace?"返回聊天":"协作记录");
+    $("chTitle").disabled=$("chMore").disabled=true;
+    put("chTitle",room?title(room):observing()?nickname(viewer)+" 的聊天":"KoKoRo");
+    $("chTitle").title="";
+    $("chMore").hidden=!room||trace||(!room.title&&observing());
+    $("chMore").innerHTML=room?.title?icon("more"):icon("plus")+"建群";
+    $("chMore").setAttribute("aria-label",room?.title?"群聊信息":"和该联系人建群");
+    $("chReadOnly").hidden=!observing();
+    put("chReadOnly",observing()?"正在查看 "+nickname(viewer)+" 的收件箱 · 只读":"");
     $("chPresence").hidden=$("chNotice").hidden=$("chPicker").hidden=true;
-    replace("chFeed","");
-    before=[];tell("");
+    replace("chPresence","");
+    put("chNotice","");
+    $("chPicker").replaceChildren();
+    rows.replaceChildren();
+    $("chOlder").hidden=$("chLatest").hidden=true;
+    $("chOlder").disabled=false;
+    put("chOlder","更早消息");
+    $("chEmpty").hidden=false;
+    put("chEmpty",room?"正在读取…":contacts?"选择联系人":"选择群聊");
+    $("chWrite").hidden=!room||trace||observing();
+    $("chAt").hidden=!room?.title;
+    input.placeholder=room?.title?"输入消息，@ 邀请成员回复":"输入消息…";
+    put("chHint",room?.title?"只唤醒 @ 的成员":"Enter 发送");
+    const draft=room&&!observing()&&drafts.get(room.id);
+    input.value=draft?.text||"";
+    $("chUrgent").checked=!!draft?.urgent;
+    $("chSend").disabled=!!room&&sending.has(room.id);
+    tell("");
+    sidebar(true);
+    if(!preview&&room&&!compact.matches&&!$("chWrite").hidden)input.focus({preventScroll:true});
+    if(box.open)refreshChat();
   }
-  function select(r){
-    if(contacts===Boolean(r.title))$("chFind").value="";
-    contacts=!r.title;
-    room=r;keepRoom=null;trace=false;box.classList.add("ch-selected");setup();
-    const draft=!observing()&&drafts.get(r.id);
-    $("chText").value=draft?.text||"";$("chUrgent").checked=!!draft?.urgent;
-    $("chTitle").textContent=title(r);sidebar();refreshChat(true);
+  function as(sid,openId,preview=false){
+    viewer=sid;
+    rooms=[];
+    loadingIndex=true;
+    filters[0]={};filters[1]={};
+    navigate(null,false,{reset:true,openId,preview:preview||!!openId});
+  }
+  async function openContact(sid){
+    if(observing()||pendingContact===sid||!eligible(sid))return;
+    const v=view;
+    pendingContact=sid;
+    sidebar();
+    tell("");
+    try{
+      const result=await api({action:"chat-dm",sid});
+      if(current(v)&&pendingContact===sid)navigate(null,false,{openId:result.room});
+    }catch(e){
+      if(current(v)&&pendingContact===sid){
+        pendingContact=null;
+        sidebar();
+        tell(message(e));
+        refreshChat();
+      }
+    }
   }
   function compose(){
     if(!room)return;
@@ -174,9 +509,9 @@
     el.setRangeText((at||!prefix||/\s$/.test(prefix)?"":" ")+"@"+(name?name+" ":""),el.selectionStart-(at?.[1].length||0),el.selectionEnd,"end");
     el.focus();compose();
   }
-  const closeButton='<button type="button" data-hide aria-label="关闭">×</button>';
   function choose(mode,initial=[]){
-    const panel=$("chChoose"),create=mode==="create",remove=mode==="remove";
+    if(observing())return;
+    const v=view,panel=$("chChoose"),create=mode==="create",remove=mode==="remove";
     const id=create?null:room.id,selected=new Set(initial);
     const options=remove?members(room):data.open.filter(a=>!a.patrol_sid).map(a=>a.sid);
     const label=create?"发起群聊":remove?"移出成员":"添加成员";
@@ -230,7 +565,7 @@
     };
     search.oninput=()=>{draw();$("chOptions").scrollTop=0};
     search.onkeydown=e=>{
-      if(e.key==="Enter"&&!e.isComposing){
+      if(e.key==="Enter"&&!composing(e)){
         e.preventDefault();
         const hits=$("chOptions").querySelectorAll("input:enabled");
         if(hits.length===1)hits[0].click();
@@ -242,13 +577,14 @@
       submit.disabled=true;form.inert=true;
       try{
         const res=await api({action:"chat-"+mode,room:id,members:[...selected],title:form.elements.title?.value.trim()});
+        if(!current(v)||!panel.open||!form.isConnected)return;
         panel.close();
         if(create){
-          rooms=(await read({action:"chat-inbox"})).rooms;
-          $("chFind").value="";
-          select(rooms.find(r=>r.id===res.room));
+          filters[0]={};
+          navigate(null,false,{openId:res.room,reset:true});
         }else await refreshChat();
       }catch(err){
+        if(!current(v))return;
         if(panel.open)form.querySelector('[role="alert"]').textContent=err.message;
         else tell(err.message);
       }finally{submit.disabled=false;form.inert=false}
@@ -263,7 +599,8 @@
     replace("chRoster",matches.map(s=>`<div>${person(nickname(s))}<span>${esc(nickname(s))}</span><small>${esc(statusOf(s))}</small></div>`).join("")||empty("没有匹配的群成员"));
   }
   function manage(){
-    if(!room?.title||trace)return;
+    if(!room?.title||trace||!view.ready)return;
+    const v=view;
     const panel=$("chManage"),id=room.id,readonly=observing();
     panel.innerHTML=`<form>
       <div class="ch-line"><strong>群聊信息</strong>${closeButton}</div>
@@ -276,7 +613,8 @@
       <div role="alert"></div></form>`;
     panel.showModal();roster();
     $("chLookup").oninput=roster;
-    const pinned=$("chNotice").textContent.slice(4);
+    $("chLookup").onkeydown=e=>{if(e.key==="Enter"&&!composing(e))e.preventDefault()};
+    const pinned=v.notice;
     if(readonly){$("chPinned").textContent=pinned||"暂无公告";return}
     const form=panel.querySelector("form"),key=crypto.randomUUID();
     form.elements.notice.value=pinned;
@@ -285,13 +623,13 @@
     $("chRemove").onclick=()=>choose("remove");
     const save=async(btn,input)=>{
       btn.disabled=true;
-      try{await api({room:id,...input});panel.close();await refreshChat()}
+      try{await api({room:id,...input});if(current(v)&&form.isConnected){panel.close();await refreshChat()}}
       catch(err){form.querySelector('[role="alert"]').textContent=err.message}
       finally{btn.disabled=false}
     };
     $("chRename").onclick=()=>save($("chRename"),{action:"chat-rename",title:form.elements.title.value});
     form.elements.title.onkeydown=e=>{
-      if(e.key==="Enter"&&!e.isComposing){e.preventDefault();$("chRename").click()}
+      if(e.key==="Enter"&&!composing(e)){e.preventDefault();$("chRename").click()}
     };
     form.onsubmit=e=>{
       e.preventDefault();
@@ -302,93 +640,89 @@
   }
 
   async function send(){
+    if(observing()||!room||trace)return;
+    const v=view;
     const draft=drafts.get(room.id),id=room.id;
-    if(observing()||!draft?.text.trim()||loading)return;
+    if(!draft?.text.trim()||sending.has(id))return;
     const requested=new Set([...draft.text.matchAll(/(?:^|[^\p{L}\p{N}_@])@([\p{L}\p{N}_.-]+)/gu)].map(m=>m[1]));
     const targets=available(room).filter(s=>!room.title||requested.has("所有人")||requested.has(nickname(s))).sort();
-    loading=$("chSend").disabled=true;tell("");
+    sending.set(id,draft);
+    $("chSend").disabled=true;tell("");
     try{
       await api({action:"chat-send",room:id,text:draft.text,kind:draft.urgent?"urgent":"normal",targets,request_id:draft.key});
       if(drafts.get(id)===draft){
         drafts.delete(id);
-        if(room?.id===id){$("chText").value="";$("chUrgent").checked=false;$("chPicker").hidden=true}
+        if(!observing()&&room?.id===id){$("chText").value="";$("chUrgent").checked=false;$("chPicker").hidden=true}
       }
-      if(room?.id===id){before=[];refreshChat(true)}
-    }finally{loading=$("chSend").disabled=false}
+      if(current(v))refreshChat();
+    }catch(e){if(current(v))tell(message(e))}
+    finally{
+      sending.delete(id);
+      if(!observing()&&room?.id===id)$("chSend").disabled=false;
+    }
   }
-  box.onclick=e=>run(async()=>{
+
+  box.onclick=e=>{
     const btn=e.target.closest("button");
-    if(!btn)return;
+    if(!btn||btn.disabled)return;
     const d=btn.dataset;
     if("exit" in d)return box.close();
     if("hide" in d)return btn.closest("dialog").close();
-    if(d.room)return select(rooms.find(r=>r.id===d.room));
-    if(d.dm){
-      as("user");
-      const gen=generation;
-      const res=await api({action:"chat-dm",sid:d.dm});
-      if(generation!==gen||!box.open)return;
-      const index=await api({action:"chat-inbox"});
-      if(generation!==gen||!box.open)return;
-      rooms=index.rooms;
-      return select(rooms.find(r=>r.id===res.room));
-    }
-    if(d.at)return mention(d.at==="all"?"所有人":nickname(d.at));
+    if(d.room)return navigate(rooms.find(r=>r.id===d.room));
+    if(d.dm)return openContact(d.dm);
+    if(d.at&&!observing())return mention(d.at==="all"?"所有人":nickname(d.at));
     if(d.ref||d.link){
-      const row=$("chFeed").querySelector(d.ref?`[data-post="${CSS.escape(d.ref)}"]`:`[data-refid="${CSS.escape(d.link)}"]`);
-      if(!row)return tell("原消息不在本页，请翻页查看");
+      const row=feed.querySelector(d.ref?`[data-post="${CSS.escape(d.ref)}"]`:`[data-refid="${CSS.escape(d.link)}"]`);
+      if(!row)return tell("原消息不在本页，请向上查看");
       row.open=true;row.scrollIntoView({block:"center"});row.animate([{opacity:.3},{opacity:1}],400);
     }
     switch(btn.id){
       case "chAt":return mention("");
       case "chSend":return send();
-      case "chBack":as(viewer);return refreshChat();
-      case "chTrace":trace=!trace;setup();return refreshChat(true);
-      case "chNewer":before.pop();return refreshChat(true);
-      case "chLatest":before=[];return refreshChat(true);
+      case "chBack":return navigate(null);
+      case "chTrace":return navigate(room,!trace);
+      case "chOlder":return older();
+      case "chLatest":return bottom();
       case "chGroups":case "chContacts":
         if(contacts===(btn.id==="chContacts"))return;
-        contacts=!contacts;as(viewer);return refreshChat();
+        saveList();
+        contacts=!contacts;
+        return navigate(null,false,{reset:true});
       case "chCreate":return choose("create");
       case "chMore":return room.title?manage():choose("create",[other(room)]);
       case "chTitle":case "chNotice":return manage();
     }
-  });
-  $("chText").oninput=compose;
+  };
+  input.oninput=compose;
   $("chUrgent").onchange=compose;
-  $("chText").onkeydown=e=>{
-    if(e.isComposing)return;
+  input.onkeydown=e=>{
+    if(composing(e))return;
     if(e.key==="Escape"&&!$("chPicker").hidden){e.preventDefault();$("chPicker").hidden=true}
-    if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();run(send)}
+    if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}
   };
-  $("chFind").oninput=sidebar;
-  function as(sid){
-    clearTimeout(timer);generation++;keepRoom=null;viewer=sid;room=null;rooms=[];trace=false;before=[];
-    $("chWho").value=sid;$("chFind").value="";
-    box.classList.remove("ch-selected");
-    $("chTitle").disabled=true;
-    $("chTitle").textContent=observing()?nickname(sid)+" 的聊天":"KoKoRo";
-    $("chCreate").hidden=observing();
-    $("chReadOnly").hidden=!observing();
-    $("chReadOnly").textContent="正在查看 "+nickname(sid)+" 的收件箱 · 只读";
-    $("chMore").hidden=$("chPresence").hidden=$("chTrace").hidden=$("chWrite").hidden=$("chNotice").hidden=true;
-    $("chText").value="";
-    replace("chFeed",empty(contacts?"选择联系人，开始私聊":observing()?"只显示这位成员加入的群":"选择一个群或发起群聊"));
-    tell("");sidebar();
-  }
-  $("chWho").onchange=e=>{
-    const prev=room?.id;as(e.target.value);
-    keepRoom=prev;
-    refreshChat();
-  };
+  $("chFind").oninput=()=>{sidebar();list.scrollTop=0};
+  $("chWho").onchange=e=>as(e.target.value,room?.id);
   $("chatBtn").onclick=()=>{
-    if(!data)return;
+    if(!data||box.open)return;
     $("chWho").innerHTML='<option value="user">我 · 离线</option>'+data.agents.filter(a=>!a.patrol_sid).map(a=>`<option value="${esc(a.sid)}">${esc(a.name)}</option>`).join("");
     contacts=false;
-    if(observing()||!room?.title)as("user");
-    $("chWho").value=viewer;
-    box.showModal();sidebar();refreshChat();
+    box.showModal();
+    as("user",null,true);
   };
-  box.onclose=()=>{clearTimeout(timer);generation++};
+  function engage(){
+    if(view.preview&&room){view.preview=false;scheduleMark()}
+  }
+  for(const type of ["pointerdown","keydown","wheel"])box.querySelector(".ch-main").addEventListener(type,engage);
+  box.oncancel=e=>{
+    if(trace||room&&compact.matches){
+      e.preventDefault();
+      navigate(trace?room:null);
+    }
+  };
+  box.onclose=()=>{
+    if(!box.open)as("user");
+  };
+  box.addEventListener("close",e=>{if(e.target!==box)scheduleMark()},true);
   document.addEventListener("visibilitychange",()=>{if(box.open)refreshChat()});
+  window.addEventListener("focus",()=>{if(box.open)scheduleMark()});
 })();

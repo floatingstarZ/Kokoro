@@ -261,10 +261,23 @@ class Chats(watch_checks.Watch):
         delivery.handle_event(self.s, dict(method="turn/completed", params=dict(threadId="thread-a", turn=turn)))
         self.post("聊一聊今天的进展", kind="notice")
         self.post("你好，今天轮到我了。", sender="安装检查")
+        self.run_browser("chat")
+
+    def test_browser_history(self):
+        self.do("create", title="另一组", members=["c", "d"])
+        private = self.do("dm", "向导", name="安装检查")["room"]
+        self.do("send", "向导", room=private, text="仅限双方的私聊")
+        question = self.post("@向导 跨页提问")
+        for i in range(125):
+            self.post(f"第 {i:03} 条记录" + ("\n长段落" * 90 if i == 118 else ""), sender="安装检查")
+        self.do("reply", "向导", post=question, text="跨页答复")
+        self.run_browser("history")
+
+    def run_browser(self, mode):
         threading.Thread(target=self.http.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.http.shutdown)
         subprocess.run(
-            ["node", Path(__file__).with_suffix(".cjs"), f"http://127.0.0.1:{self.http.server_port}"],
+            ["node", Path(__file__).with_suffix(".cjs"), f"http://127.0.0.1:{self.http.server_port}", mode],
             timeout=60,
             check=True,
         )
