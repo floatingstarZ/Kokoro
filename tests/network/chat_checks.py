@@ -280,12 +280,16 @@ class Chats(watch_checks.Watch):
         with self.s.db:
             self.s.db.executemany(
                 "INSERT INTO agents(name,sid,thread) VALUES(?,?,?)",
-                [(f"验收人员{i:03}", f"x{i}", f"thread-x{i}") for i in range(110)],
+                [(f"验收人员{i:03}", f"x{i}", f"thread-x{i}") for i in range(127)],
             )
         self.post("当前群里的置顶内容", kind="notice")
         self.post("聊聊接下来的进度", sender="安装检查")
         other = self.do("create", title="另一组", members=["c", "d"])["room"]
         self.do("send", room=other, text="只在另一组可见的公告", kind="notice")
+        large = self.do("create", title="批量空群", members=["b", "c"])["room"]
+        self.do("add", room=large, members=[f"x{i}" for i in range(100)])
+        for i in range(13):
+            self.do("create", title=f"其他群 {i}", members=["e"])
         self.run_browser("members")
 
     def test_browser_composer(self):

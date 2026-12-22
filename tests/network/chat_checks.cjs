@@ -16,7 +16,7 @@ async function launch(browser,width,dark=false){
     assert.equal(r.status(),200);
     return r.json();
   };
-  const shot=name=>process.env.WATCH_SHOTS&&p.screenshot({path:process.env.WATCH_SHOTS+"/"+name+"-"+width+".png"});
+  const shot=name=>process.env.WATCH_SHOTS&&p.screenshot({path:process.env.WATCH_SHOTS+"/"+name+"-"+p.viewportSize().width+".png"});
   const done=async()=>{await ctx.close();assert.deepEqual(errors,[])};
   const open=()=>p.locator(".ch-row").filter({hasText:"发布前夜"}).first().click();
   const back=async()=>{if(mobile)await p.click("#chBack")};
@@ -83,6 +83,17 @@ async function exercise(browser,width){
   await p.fill('#chChoose [name=title]',"新群"+width);
   await filter("文档");await pick("c");
   await filter("体验");await pick("d");
+  if(width<=390){
+    await p.setViewportSize({width,height:360});await filter("");
+    assert.equal(await p.locator("#chOptions input:checked").count(),2);
+    const area=await p.locator("#chOptions").boundingBox();
+    const first=await p.locator("#chOptions label").first().boundingBox();
+    const button=await p.locator("#chChoose .primary").boundingBox();
+    assert(first.y>=area.y&&first.y+first.height<=area.y+area.height);
+    assert(button.y>=area.y+area.height&&button.y+button.height<=360);
+    assert(await p.isEnabled("#chChoose .primary"));
+    await p.setViewportSize({width,height:640});
+  }
   await filter("测评10");await p.click("#chBatch");
   assert.equal(await p.locator("#chChips button").count(),12);
   await p.click("#chBatch");
@@ -346,10 +357,17 @@ async function members(browser){
   await p.click("#chManage .primary");await p.click("#chProceed");
   await lost.hit;await lost.release(true);
   await p.waitForSelector("#chManage [role=alert]:has-text('未确认')");
+  await api({action:"chat-add",room,members:["d"]});await refresh(p);
+  await p.waitForSelector("#chCount:has-text('4')");
   await p.click("#chManage .primary");await p.click("#chProceed");
   await p.waitForSelector("#chManage",{state:"hidden"});
   const delivered=(await read()).filter(post=>post.kind==="announce");
   assert.equal(delivered.length,1);
+  const attempts=actions.filter(q=>q.kind==="announce");
+  assert.equal(attempts.length,2);
+  assert.deepEqual(attempts[1],attempts[0]);
+  await api({action:"chat-remove",room,members:["d"]});await refresh(p);
+  await p.waitForSelector("#chTitle:has-text('(3)')");
   assert.deepEqual(delivered[0].targets.map(t=>t.sid).sort(),["a","b"]);
   await p.click("#chMore");
   await p.click("#chAdd");
@@ -383,13 +401,13 @@ async function members(browser){
   await p.click("#chBatch");
   assert.deepEqual(await p.locator("#chChips button").allTextContents(),["文档校对 ×"]);
   await p.click("#chClear");await filter("验收人员");await p.click("#chBatch");
-  assert.equal(await p.locator("#chChips button").count(),110);
+  assert.equal(await p.locator("#chChips button").count(),127);
   await shot("bulk-selected");
   await p.setViewportSize({width:320,height:380});
   assert((await p.locator("#chOptions").boundingBox()).height>=80);
   await p.setViewportSize({width:390,height:760});
   await p.click("#chChoose .primary");
-  await p.waitForSelector("#chCount:has-text('113')");
+  await p.waitForSelector("#chCount:has-text('130')");
   await p.click("#chManage [data-hide]");
   await p.click(".ch-system summary");
   await api({action:"chat-send",room,text:"批量变更后仍可刷新"},true);await refresh(p);
@@ -399,9 +417,9 @@ async function members(browser){
   await p.click(".ch-system summary");
   await p.fill("#chText","@所有人 开始测试");await p.click("#chSend");
   await p.waitForSelector(".ch-receipts");
-  assert.match(await p.innerText(".ch-receipts summary"),/排队中 112/);
+  assert.match(await p.innerText(".ch-receipts summary"),/排队中 129/);
   await p.click(".ch-receipts summary");
-  assert.equal(await p.locator(".ch-receipts span").count(),112);
+  assert.equal(await p.locator(".ch-receipts span").count(),129);
   assert(await p.locator("#chFeed").evaluate(el=>el.scrollWidth<=el.clientWidth));
   await p.waitForFunction(()=>{
     const feed=document.querySelector("#chFeed").getBoundingClientRect();
@@ -410,6 +428,17 @@ async function members(browser){
   });
   assert(!await p.isVisible("#chLatest"));
   await shot("bulk-receipts");
+  const labels=await p.locator(".ch-receipts span").allTextContents();
+  assert.equal(new Set(labels).size,129);
+  for(const i of [0,64,128]){
+    const entry=p.locator(".ch-receipts span").nth(i);
+    await entry.evaluate(el=>el.scrollIntoView({block:"center"}));
+    assert(await entry.evaluate(el=>{
+      const r=el.getBoundingClientRect(),parent=el.parentElement;
+      return r.top>=parent.querySelector("summary").getBoundingClientRect().bottom-1&&
+        r.bottom<=parent.getBoundingClientRect().bottom+1&&el.scrollWidth<=el.clientWidth;
+    }));
+  }
   await p.locator(".ch-receipts").evaluate(list=>list.scrollTop=610);
   await api({action:"chat-reply",post:(await read()).at(-1).id,text:"已经收到"},true);
   await refresh(p);
@@ -436,14 +465,43 @@ async function members(browser){
   await p.click("#chMore");
   assert.equal(await p.inputValue("#chManage textarea"),"只在另一组可见的公告");
   await p.click("#chManage [data-hide]");
+  await p.click(".ch-row:has-text('批量空群')");
+  await p.waitForSelector("#chTitle:has-text('(103)')");
+  await p.click("#chMore");
+  assert.equal(await p.inputValue("#chManage textarea"),"");
+  assert.equal(await p.textContent("#chNotice"),"");
+  const large=(await list()).find(r=>r.title==="批量空群").id;
+  const n=actions.filter(a=>a.action==="chat-send").length;
+  await p.fill("#chManage textarea","这只是草稿");
+  for(const checked of [false,true]){
+    await p.setChecked("#chManage [name=notify]",checked);
+    await p.fill("#chLookup","验收人员012");await p.press("#chLookup","Enter");
+    assert(!await p.isVisible("#chConfirm"));
+    assert.equal(await p.inputValue("#chManage textarea"),"这只是草稿");
+  }
+  await shot("search-103");
+  await p.click("#chManage [data-hide]");
+  assert.equal(actions.filter(a=>a.action==="chat-send").length,n);
+  const actual=await api({action:"chat-inbox",room:large,as_sid:"x12"});
+  assert.equal(actual.notice,"");
+  assert.equal(actual.posts.length,1);
+  assert(actual.posts[0].kind==="membership"&&actual.posts[0].body.length>180);
   await p.click("#chCreate");await filter("文档");await p.press("#chSearch","Enter");
+  await p.press("#chChoose [name=title]","Enter");
+  assert.equal(actions.filter(a=>a.action==="chat-create").length,0);
+  const create=await hold(p,q=>q.action==="chat-create");
+  await p.dblclick("#chChoose .primary");await create.hit;
+  await p.keyboard.press("Enter");
   const old=await hold(p,q=>q.action==="chat-inbox"&&!q.room&&!q.as_sid);
-  await p.click("#chChoose .primary");
-  await old.hit;
+  await create.release();await old.hit;
   await p.waitForSelector("#chChoose",{state:"hidden"});
   await p.selectOption("#chWho","a");
   await p.waitForSelector("#chRooms .ch-row");await old.release();
-  await refresh(p);
+  assert.equal(actions.filter(a=>a.action==="chat-create").length,1);
+  assert.equal((await list()).filter(r=>r.title).length,17);
+  assert.deepEqual(await p.locator("#chRooms b").allTextContents(),["发布前夜"]);
+  await p.waitForResponse(r=>r.url().endsWith("/api")&&r.request().postDataJSON().as_sid==="a");
+  await shot("after-create");
   assert.equal(await p.inputValue("#chWho"),"a");
   assert(!(await p.innerText("#chRooms")).includes("另一组"));
   assert.deepEqual(await p.locator("#chRooms b").allTextContents(),["发布前夜"]);

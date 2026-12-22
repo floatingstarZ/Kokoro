@@ -316,12 +316,21 @@
     latest();
     scheduleMark();
   }
+  // Distinguish a user opening receipts from a poll restoring an open list.
+  rows.addEventListener("click",e=>{
+    const detail=e.target.closest(".ch-receipts > summary")?.parentElement;
+    if(detail)detail.reveal=!detail.open;
+  });
   // Expanding text or receipts can move the end without scrolling the feed.
   rows.addEventListener("toggle",e=>{
     if(!current(view)||!view.ready)return;
     // The last receipt list is bounded in height. Keep it above the composer,
     // but let an expanded long message grow down from its current position.
-    if(view.follow&&e.target.matches(".ch-receipts[open]")&&rows.lastElementChild?.contains(e.target))return bottom();
+    const detail=e.target;
+    if(detail.matches(".ch-receipts[open]")){
+      if((view.follow||detail.reveal)&&rows.lastElementChild?.contains(detail))return bottom();
+      if(detail.reveal)detail.scrollIntoView({block:"nearest"});
+    }
     view.follow=atEnd();
     latest();
     scheduleMark();
@@ -894,7 +903,7 @@
     }else{
       // Don't overwrite edits if someone changed the group in another tab.
       for(const [el,next] of [[panel.querySelector("textarea"),view.notice],[panel.querySelector("[name=title]"),room.title]]){
-        if(el.defaultValue!==next){
+        if(!el.retry&&el.defaultValue!==next){
           if(el.value===el.defaultValue)el.value=next;
           el.defaultValue=next;
         }
@@ -926,16 +935,23 @@
     $("chRemove").onclick=()=>choose("remove");
     async function save(btn,fields){
       if(!valid()||form.inert)return;
-      const caption=btn.textContent;
+      const caption=btn===publish?"发布公告":btn.textContent;
+      if(btn===publish)notice.retry=fields;
       form.inert=true;
       btn.disabled=true;
       btn.textContent="提交中…";
       try{
         await api({room:room.id,...fields});
+        if(btn===publish)notice.retry=null;
         if(valid()){panel.close();refreshChat()}
       }catch(e){
+        if(btn===publish&&!failure(e))notice.retry=null;
         if(valid())error.textContent=failure(e)?"结果未确认，请先核对群聊后再重试":e.message;
-      }finally{btn.disabled=false;btn.textContent=caption;form.inert=false}
+      }finally{
+        btn.disabled=false;
+        btn.textContent=btn===publish&&notice.retry?"重试公告":caption;
+        form.inert=false;
+      }
     }
     $("chRename").onclick=()=>{
       if(!name.value.trim()){error.textContent="请输入群名";name.focus();return}
@@ -944,12 +960,19 @@
     name.onkeydown=e=>{
       if(e.key==="Enter"&&!composing(e)&&!e.repeat){e.preventDefault();$("chRename").click()}
     };
-    let key=crypto.randomUUID();
-    notice.oninput=notify.onchange=()=>{key=crypto.randomUUID();error.textContent=""};
+    // A retry keeps the original recipients as well as the request ID.
+    notice.oninput=notify.onchange=()=>{
+      notice.retry=null;
+      publish.textContent="发布公告";
+      error.textContent="";
+    };
     publish.onclick=()=>{
       if(!notice.value.trim()){error.textContent="请输入公告内容";notice.focus();return}
-      const targets=notify.checked?available(room).sort():[];
-      const fields={action:"chat-send",kind:notify.checked?"announce":"notice",text:notice.value,targets,request_id:key};
+      const fields=notice.retry||{
+        action:"chat-send",kind:notify.checked?"announce":"notice",text:notice.value,
+        targets:notify.checked?available(room).sort():[],request_id:crypto.randomUUID()
+      };
+      const {targets}=fields;
       if(targets.length)review("通知 "+targets.length+" 人","将置顶公告并逐一唤醒以下成员。",targets.map(nickname),()=>save(publish,fields));
       else save(publish,fields);
     };
