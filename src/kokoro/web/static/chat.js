@@ -354,7 +354,12 @@
     latest();
     scheduleMark();
   },true);
+  // Focusing the composer can clamp scrollTop, then the picker shrinks the
+  // feed again. The scroll event arrives before ResizeObserver in that frame.
+  let feedHeight;
+  const resizing=()=>feed.clientHeight!==feedHeight;
   new ResizeObserver(()=>{
+    feedHeight=feed.clientHeight;
     if(current(view)&&view.ready&&view.follow)bottom();
   }).observe(feed);
   const page=before=>read({action:trace?"chat-trace":"chat-inbox",room:room.id,before,mark:false});
@@ -415,7 +420,7 @@
     }
   }
   feed.onscroll=()=>{
-    if(!room||!view.ready)return;
+    if(!room||!view.ready||view.follow&&resizing())return;
     const top=feed.scrollTop, up=top<view.top;
     view.top=top;
     view.follow=atEnd();
@@ -508,7 +513,7 @@
       const before=pendingBefore(batch[0]);
       const older=before&&await page(before);
       if(!valid())return;
-      const follow=!v.ready||v.follow&&atEnd(), a=follow?null:anchor();
+      const follow=!v.ready||v.follow&&(resizing()||atEnd()), a=follow?null:anchor();
       if(older)for(const p of older.posts){
         const el=v.nodes.get(p.id);
         if(el)updateItem(el,p);

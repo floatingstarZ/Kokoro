@@ -836,6 +836,47 @@ async function composer(browser){
   assert(!(await p.textContent("#chat")).includes("仅限私聊"));
   await done();
 }
+async function shortFeed(browser,width,height){
+  const {p,open,api,done}=await launch(browser,width);
+  const room=(await api({action:"chat-inbox"})).rooms[0].id;
+  const size=height=>p.setViewportSize({width,height});
+  const checkBottom=async()=>{
+    await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const gap=await p.locator("#chFeed").evaluate(f=>f.scrollHeight-f.clientHeight-f.scrollTop);
+    assert(Math.abs(gap)<=2,"unexpected bottom gap: "+gap);
+    assert(!await p.isVisible("#chLatest"));
+  };
+  await size(height);await open();await p.waitForSelector("#chFeed .ch-post");
+  await p.waitForSelector("#chRooms .chosen em",{state:"detached"});
+  await checkBottom();
+  // Tap @ directly, without first focusing the textarea.
+  await p.tap("#chAt");await checkBottom();
+  await p.tap("#chPicker [data-at=a]");await checkBottom();
+  await p.keyboard.insertText("短屏点名 "+width);await p.tap("#chSend");
+  await p.waitForSelector('.mine:has-text("短屏点名 '+width+'")');await checkBottom();
+  await size(740);await p.tap("#chText");await size(340);
+  await p.tap("#chAt");await p.keyboard.press("Escape");
+  await p.fill("#chText","正常输入 "+width);await checkBottom();
+  await p.keyboard.press("Enter");await p.waitForSelector('.mine:has-text("正常输入 '+width+'")');
+  await size(height);await checkBottom();
+  // The same resizes must not pull a reader away from earlier posts.
+  await p.locator("#chFeed").evaluate(f=>f.scrollTop-=1250);
+  await p.waitForSelector("#chLatest");
+  const anchor=()=>p.locator("#chFeed").evaluate(f=>{
+    const y=f.getBoundingClientRect().top;
+    const el=[...f.querySelectorAll("[data-post]")].find(e=>e.getBoundingClientRect().top>=y);
+    return [el.dataset.post,Math.round(el.getBoundingClientRect().top-y)];
+  });
+  const before=await anchor();
+  await p.tap("#chAt");await p.keyboard.press("Escape");await p.fill("#chText","");
+  await Promise.all(Array.from({length:6},(_,i)=>api({action:"chat-send",room,text:"新到 "+width+"-"+i},true)));
+  await refresh(p);await p.waitForSelector("#chLatest:has-text('6 条新消息')");
+  assert.deepEqual(await anchor(),before);
+  assert.equal((await api({action:"chat-inbox"})).rooms[0].unread,6);
+  await p.tap("#chLatest");await checkBottom();
+  await p.waitForSelector("#chRooms .chosen em",{state:"detached"});
+  await done();
+}
 async function entry(browser){
   const p=await browser.newPage(),calls=[],errors=[];
   p.setDefaultTimeout(5000);
@@ -935,6 +976,7 @@ async function firstGroup(browser){
   const browser=await chromium.launch();
   try{
     if(process.argv[3]==="entry")await entry(browser);
+    else if(process.argv[3]==="short")for(const [w,h] of [[320,568],[390,430]])await shortFeed(browser,w,h);
     else if(process.argv[3]==="first")await firstGroup(browser);
     else if(process.argv[3]==="history")await history(browser);
     else if(process.argv[3]==="members")await members(browser);

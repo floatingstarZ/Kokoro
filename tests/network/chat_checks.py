@@ -305,6 +305,12 @@ class Chats(watch_checks.Watch):
             self.do("create", title=f"其他群 {i}", members=["e"])
         self.run_browser("members")
 
+    def test_browser_short_feed(self):
+        self.do("add", room=self.room, members=["d"])
+        for i in range(70):
+            self.post(f"短屏记录 {i}", sender="安装检查")
+        self.run_browser("short")
+
     def test_browser_composer(self):
         with self.s.db:
             self.s.db.executemany(
