@@ -3,6 +3,7 @@ package io.kokoro.mobile
 import android.app.AlertDialog
 import android.app.KeyguardManager
 import android.content.pm.ApplicationInfo
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.hardware.biometrics.BiometricManager.Authenticators
@@ -50,6 +51,7 @@ class MainActivity : ComponentActivity() {
     private val record by lazy { File(noBackupFilesDir, "pair.bin") }
     private val secure get() = getSystemService(KeyguardManager::class.java).isDeviceSecure
     private val debug get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    private val diagnostics by lazy { if (debug) connectionDebug() else null }
     private val store by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
     private var bridge: NativeBridge? = null
     private var web: WebView? = null
@@ -86,6 +88,7 @@ class MainActivity : ComponentActivity() {
                 else AlertDialog.Builder(this@MainActivity)
                     .setTitle("设备管理")
                     .setMessage("退出到后台会关闭当前连接。未发送的草稿不会保留。")
+                    .apply { diagnostics?.let { setView(it.toggle()) } }
                     .setNegativeButton("返回对话", null)
                     .setNeutralButton("忘记配对") { _, _ -> forget() }
                     .setPositiveButton("断开") { _, _ -> closeSession() }
@@ -153,6 +156,11 @@ class MainActivity : ComponentActivity() {
         } else button("扫码连接", true) {
             scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                 .setPrompt("扫描电脑上的 KoKoRo 配对码").setBeepEnabled(false))
+        }
+        diagnostics?.toggle()?.apply {
+            setTextColor(0xffb5b8ca.toInt())
+            buttonTintList = ColorStateList.valueOf(0xffb4a5ff.toInt())
+            page.addView(this, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)))
         }
         frame.removeAllViews()
         frame.addView(ScrollView(this).apply { isFillViewport = true; addView(page) })
@@ -294,7 +302,7 @@ class MainActivity : ComponentActivity() {
         bridge = native
         web = view
         frame.removeAllViews()
-        frame.addView(view)
+        frame.addView(diagnostics?.attach(view, native) ?: view)
         view.loadUrl(HOME)
     }
 
@@ -307,10 +315,11 @@ class MainActivity : ComponentActivity() {
             expiresAt = SystemClock.elapsedRealtime() + RECONNECT_MS
             frame.postDelayed(expire, RECONNECT_MS)
         } else temporary = null
+        diagnostics?.detach()
         bridge?.close()
         bridge = null
         web?.let {
-            frame.removeView(it)
+            (it.parent as? android.view.ViewGroup)?.removeView(it)
             it.removeJavascriptInterface("KoKoRo")
             it.destroy()
         }

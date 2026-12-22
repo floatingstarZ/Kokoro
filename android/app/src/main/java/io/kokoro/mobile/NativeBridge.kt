@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -30,8 +31,17 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
     private var paired = false
     @Volatile private var closed = false
 
+    internal enum class Stage(val label: String) {
+        CONNECT("连接中"), PAIR("验证设备"), READY("已连接"), REPLY("已响应"),
+        ERROR("请求失败"), TIMEOUT("超时"), LOST("已断开")
+    }
+    @Volatile internal var trace: ((Stage, Long, Int) -> Unit)? = null
+    private var attempts = 0
+
     // An entry with no JavaScript ID is the native handshake. Never retry a write on reconnect.
-    private class Call(val id: String?, val packet: ByteString, val home: Boolean)
+    private class Call(val id: String?, val packet: ByteString, val home: Boolean) {
+        val started = SystemClock.elapsedRealtime()
+    }
     private val calls = mutableMapOf<ByteString, Call>()
 
     @JavascriptInterface
@@ -47,6 +57,8 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
                 if (paired) relay?.publish(call.packet)
                 else if (relay == null) {
                     require(settings.getString("endpoint").matches(phoneEndpoint))
+                    trace?.invoke(Stage.CONNECT, 0, attempts)
+                    attempts++
                     relay = Relay(worker, settings, ::handshake, ::receive, ::disconnect)
                 }
             } catch (_: Exception) {
@@ -58,6 +70,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
 
     private fun handshake() {
         if (paired || calls.values.any { it.id == null }) return
+        trace?.invoke(Stage.PAIR, 0, attempts - 1)
         val body = JSONObject().put("action", "pair").put("name", Build.MODEL)
         body.put("home", calls.values.any { it.home })
         relay?.publish(prepare(null, body).packet)
@@ -74,7 +87,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         calls[token] = call
         worker.postDelayed({
             if (calls.containsKey(token)) {
-                disconnect(if (paired) "电脑未响应，请检查连接" else "配对超时，请检查电脑或重新扫码")
+                disconnect(if (paired) "电脑未响应，请检查连接" else "配对超时，请检查电脑或重新扫码", Stage.TIMEOUT)
             }
         }, if (paired) 20_000 else 45_000)
         return call
@@ -93,6 +106,11 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         }
         val result = InflaterInputStream(compressed.inputStream()).bufferedReader().use { JSONObject(it.readText()) }
         calls.remove(token)
+        trace?.invoke(when {
+            result.has("error") -> Stage.ERROR
+            call.id == null -> Stage.READY
+            else -> Stage.REPLY
+        }, SystemClock.elapsedRealtime() - call.started, attempts - 1)
         if (call.id != null) return respond(call.id, result)
         if (!result.optBoolean("ok")) return disconnect(result.optString("error", "设备未授权，请重新配对"))
         paired = true
@@ -105,7 +123,8 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         }
     }
 
-    private fun disconnect(reason: String) {
+    private fun disconnect(reason: String, stage: Stage = Stage.LOST) {
+        trace?.invoke(stage, 0, (attempts - 1).coerceAtLeast(0))
         relay?.close()
         relay = null
         paired = false
@@ -125,6 +144,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
 
     fun close() {
         closed = true
+        trace = null
         worker.post {
             relay?.close()
             calls.clear()
