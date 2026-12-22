@@ -992,8 +992,10 @@
         targets:notify.checked?available(room).sort():[],request_id:crypto.randomUUID()
       };
       const {targets}=fields;
-      if(targets.length)review("通知 "+targets.length+" 人","将置顶公告并逐一唤醒以下成员。",targets.map(nickname),()=>save(publish,fields));
-      else save(publish,fields);
+      if(!targets.length)return save(publish,fields);
+      const label=notice.retry?"重试公告":"通知 "+targets.length+" 人";
+      const note=notice.retry?"沿用原名单（"+targets.length+" 人）。若公告已发布，不会重复唤醒成员。":"将置顶公告并逐一唤醒以下成员。";
+      review(label,note,targets.map(nickname),()=>save(publish,fields));
     };
   }
 

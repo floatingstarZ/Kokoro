@@ -308,6 +308,19 @@ async function history(browser){
   assert.equal((await ids()).length,182);
   await p.click("#chLatest");
   await p.waitForSelector("#chRooms .chosen em",{state:"detached"});
+  await p.fill("#chText","正在选人 @");await p.waitForSelector("#chPicker [data-at]");
+  await post("点名候选遮挡中");await refresh(p);
+  const covered=p.locator(".ch-bubble:has-text('点名候选遮挡中')");
+  await covered.waitFor();
+  assert(await covered.evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return $("chPicker").contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  }));
+  await p.waitForTimeout(400); // Past the settled-bottom acknowledgement delay.
+  assert.equal((await group()).unread,1);
+  await p.keyboard.press("Escape");await refresh(p);
+  await p.waitForSelector("#chRooms .chosen em",{state:"detached"});
+  assert.equal((await group()).unread,0);
   await p.fill("#chText","保留这条草稿");await p.click("#chTrace");
   await p.waitForSelector(".ch-event:has-text('两位成员的协作')");
   assert(!(await p.innerText("#chFeed")).includes("其他组的协作"));
@@ -317,6 +330,7 @@ async function history(browser){
   assert.equal(await p.inputValue("#chText"),"保留这条草稿");
   await p.click("#chMore");await post("弹窗遮挡中");await refresh(p);
   await p.waitForSelector(".ch-bubble:has-text('弹窗遮挡中')",{state:"attached"});
+  await p.waitForTimeout(400);
   assert.equal((await group()).unread,1);
   await p.keyboard.press("Escape");
   await p.waitForSelector("#chManage",{state:"hidden"});
@@ -382,7 +396,11 @@ async function members(browser){
   await p.waitForSelector("#chManage [role=alert]:has-text('未确认')");
   await api({action:"chat-add",room,members:["d"]});await refresh(p);
   await p.waitForSelector("#chCount:has-text('4')");
-  await p.click("#chManage .primary");await p.click("#chProceed");
+  await p.click("#chManage .primary");
+  assert.match(await p.innerText("#chConfirm"),/原名单.*2 人.*不会重复唤醒/);
+  assert.equal(await p.innerText("#chConfirm .ch-review"),"向导、安装检查");
+  await shot("notice-retry");
+  await p.click("#chProceed");
   await p.waitForSelector("#chManage",{state:"hidden"});
   const delivered=(await read()).filter(post=>post.kind==="announce");
   assert.equal(delivered.length,1);
