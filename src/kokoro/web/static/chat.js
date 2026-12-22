@@ -38,9 +38,9 @@
     return brief?day:day+" "+clock(ts);
   }
   // Keep the suffix visible for names that differ only by a number.
-  function label(name){
+  function label(name,limit=8){
     const chars=Array.from(name);
-    return chars.length<=8?esc(name):`<span class="ch-prefix">${esc(chars.slice(0,-4).join(""))}</span>${esc(chars.slice(-4).join(""))}`;
+    return chars.length<=limit?esc(name):`<span class="ch-prefix">${esc(chars.slice(0,-4).join(""))}</span>${esc(chars.slice(-4).join(""))}`;
   }
   function person(name){
     let tone=0;
@@ -116,6 +116,11 @@
     <dialog id="chOriginal" aria-label="查看原消息"></dialog>`;
   const feed=$("chFeed"), rows=$("chRows"), list=$("chRooms"), input=$("chText");
   const filters=[{},{}];
+  function syncViewers(){
+    replace("chWho",'<option value="user">我 · 离线</option>'+data.agents.filter(a=>!a.patrol_sid).map(a=>`<option value="${esc(a.sid)}">${esc(a.name)}</option>`).join(""));
+    set($("chWho"),"value",viewer);
+    put("chReadOnly",observing()?"只读 · "+nickname(viewer)+" 的收件箱":"");
+  }
   function saveList(){
     if(list.clientHeight)filters[+contacts]={query:$("chFind").value,top:list.scrollTop};
   }
@@ -403,6 +408,7 @@
     try{
       const index=await read({action:"chat-inbox"});
       if(!valid()||index.self!==viewer)return;
+      syncViewers();
       rooms=index.rooms.filter(r=>r.members.includes(viewer));
       loadingIndex=false;
       if(v.openId){
@@ -459,7 +465,7 @@
         if(el)updateItem(el,p);
       }
       v.follow=follow;
-      replace("chTitle",label(title(room))+(room.title?" ("+room.members.length+") ›":""));
+      replace("chTitle",label(title(room),6)+(room.title?" ("+room.members.length+") ›":""));
       set($("chTitle"),"title",room.title?title(room)+" · 查看成员与公告":title(room));
       set($("chPresence"),"hidden",false);
       const present=participants();
@@ -509,18 +515,17 @@
     trace=activity;
     if(room)contacts=!room.title;
     box.classList.toggle("ch-selected",!!room);
-    $("chWho").value=viewer;
+    syncViewers();
     $("chCreate").hidden=observing();
     $("chTrace").hidden=observing()||!room?.title;
     put("chTrace",trace?"返回聊天":"协作记录");
     $("chTitle").disabled=$("chMore").disabled=true;
-    replace("chTitle",room?label(title(room)):observing()?label(nickname(viewer))+" 的聊天":"KoKoRo");
+    replace("chTitle",room?label(title(room),6):observing()?label(nickname(viewer))+" 的聊天":"KoKoRo");
     $("chTitle").title="";
     $("chMore").hidden=!room||trace||(!room.title&&observing());
     $("chMore").innerHTML=room?.title?icon("more"):icon("plus")+"建群";
     $("chMore").setAttribute("aria-label",room?.title?"群聊信息":"和该联系人建群");
     $("chReadOnly").hidden=!observing();
-    put("chReadOnly",observing()?"只读 · "+nickname(viewer)+" 的收件箱":"");
     $("chPresence").hidden=$("chNotice").hidden=true;
     replace("chPresence","");
     put("chNotice","");
@@ -858,8 +863,10 @@
     const matches=participants().filter(s=>nickname(s).toLowerCase().includes(q));
     put("chCount","群成员（"+room.members.length+"）");
     replace("chRoster",matches.map(s=>`<div>${person(nickname(s))}<span>${esc(nickname(s))}</span><small>${esc(statusOf(s))}</small></div>`).join("")||empty("没有匹配的群成员"));
-    if(observing())put("chPinned",view.notice||"暂无公告");
-    else{
+    if(observing()){
+      set(panel.querySelector(".ch-group-name"),"textContent",room.title);
+      put("chPinned",view.notice||"暂无公告");
+    }else{
       // Don't overwrite edits if someone changed the group in another tab.
       for(const [el,next] of [[panel.querySelector("textarea"),view.notice],[panel.querySelector("[name=title]"),room.title]]){
         if(el.defaultValue!==next){
@@ -1084,7 +1091,6 @@
   $("chWho").onchange=e=>as(e.target.value,room?.id);
   $("chatBtn").onclick=()=>{
     if(!data||box.open)return;
-    $("chWho").innerHTML='<option value="user">我 · 离线</option>'+data.agents.filter(a=>!a.patrol_sid).map(a=>`<option value="${esc(a.sid)}">${esc(a.name)}</option>`).join("");
     contacts=false;
     box.showModal();
     as("user",null,true);

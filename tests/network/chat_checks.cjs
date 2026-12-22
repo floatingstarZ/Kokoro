@@ -287,6 +287,12 @@ async function history(browser){
   await api({action:"chat-add",room,members:["a"]});await refresh(p);
   await open();await p.waitForSelector(".ch-system");
   assert.equal(await p.locator(".ch-post").count(),0);
+  await p.click("#chMore");
+  assert.equal(await p.locator("#chAdd,#chRemove,#chRename,#chManage textarea").count(),0);
+  await api({action:"chat-rename",room,title:"长记录与跨页引用"});await refresh(p);
+  await p.waitForSelector(".ch-group-name:has-text('长记录与跨页引用')");
+  assert.match(await p.textContent("#chTitle"),/长记录与跨页引用 \(3\)/);
+  await p.keyboard.press("Escape");
   await p.click("#chContacts");
   await p.waitForSelector(".ch-row:has-text('仅限双方的私聊')");
   await p.selectOption("#chWho","user");
