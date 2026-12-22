@@ -116,6 +116,11 @@
     <dialog id="chOriginal" aria-label="查看原消息"></dialog>`;
   const feed=$("chFeed"), rows=$("chRows"), list=$("chRooms"), input=$("chText");
   const filters=[{},{}];
+  const start=`<div id="chStart">
+    <button id="chFirst" class="primary">${icon("plus")}创建第一个群聊</button>
+    <button id="chGoContacts">去联系人</button>
+  </div>`;
+  compact.addEventListener("change",()=>{if(box.open&&!room)sidebar()});
   function syncViewers(){
     replace("chWho",'<option value="user">我 · 离线</option>'+data.agents.filter(a=>!a.patrol_sid).map(a=>`<option value="${esc(a.sid)}">${esc(a.name)}</option>`).join(""));
     set($("chWho"),"value",viewer);
@@ -155,8 +160,15 @@
         ${person(a.name)}<span><b>${label(a.name)}</b><small>${pendingContact===a.sid?"正在打开…":esc(statusOf(a.sid))}</small></span></button>`).join("");
     const html=(contacts&&recent?'<div class="ch-label">最近私聊</div>':"")+recent+
       (people?'<div class="ch-label">联系人</div>'+people:"");
+    const canCreate=!observing()&&data.open.some(a=>!a.patrol_sid);
+    set($("chCreate"),"hidden",!canCreate);
+    set($("chMore"),"hidden",!room||trace||!room.title&&(!canCreate||!eligible(other(room))));
+    const first=canCreate&&!loadingIndex&&!contacts&&!room&&!q&&!html;
+    const hint=loadingIndex?"正在读取…":q?"没有匹配的会话":contacts?"暂无私聊":
+      observing()?"还没有加入群聊":canCreate?"还没有群聊":"暂无可邀请的联系人";
+    if(!room)replace("chEmpty",first&&!compact.matches?start:html?(contacts?"选择联系人":"选择群聊"):"");
     const focus=list.contains(document.activeElement)&&document.activeElement.dataset;
-    replace("chRooms",html||empty(loadingIndex?"正在读取…":q?"没有匹配的会话":contacts?"暂无私聊":observing()?"还没有加入群聊":"还没有群聊，点上方「建群」"));
+    replace("chRooms",html||(first&&compact.matches?start:empty(hint)));
     if(restore)list.scrollTop=saved.top||0;
     if(focus&&!list.contains(document.activeElement)){
       const key=focus.room?"room":"dm";
@@ -306,7 +318,7 @@
     if(first||older)v.more=more;
     set($("chOlder"),"hidden",!v.more);
     set($("chEmpty"),"hidden",!!v.nodes.size);
-    if(!v.nodes.size)put("chEmpty",trace?"还没有协作记录":room.title?"输入 @ 邀请成员回复":"发一条消息开始对话");
+    if(!v.nodes.size)replace("chEmpty",trace?"还没有协作记录":room.title?"输入 @ 邀请成员回复":"发一条消息开始对话");
   }
   function latest(){
     if(!room||!view.ready)return;
@@ -509,7 +521,7 @@
     }catch(e){
       if(valid()){
         v.failed=true;
-        if(!v.ready)put("chEmpty","正在重试…");
+        if(!v.ready)replace("chEmpty","正在重试…");
         unavailable(v,e);
       }
     }finally{
@@ -537,13 +549,11 @@
     if(room)contacts=!room.title;
     box.classList.toggle("ch-selected",!!room);
     syncViewers();
-    $("chCreate").hidden=observing();
     $("chTrace").hidden=observing()||!room?.title;
     put("chTrace",trace?"返回聊天":"协作记录");
     $("chTitle").disabled=$("chMore").disabled=true;
     replace("chTitle",room?label(title(room),6):observing()?label(nickname(viewer))+" 的聊天":"KoKoRo");
     $("chTitle").title="";
-    $("chMore").hidden=!room||trace||(!room.title&&observing());
     $("chMore").innerHTML=room?.title?icon("more"):icon("plus")+"建群";
     $("chMore").setAttribute("aria-label",room?.title?"群聊信息":"和该联系人建群");
     $("chReadOnly").hidden=!observing();
@@ -555,7 +565,7 @@
     $("chOlder").disabled=false;
     put("chOlder","更早消息");
     $("chEmpty").hidden=false;
-    put("chEmpty",room?"正在读取…":contacts?"选择联系人":"选择群聊");
+    if(room)replace("chEmpty","正在读取…");
     $("chWrite").hidden=!room||trace||observing();
     $("chAt").hidden=!room?.title;
     input.placeholder=room?.title?"输入消息，@ 邀请成员回复":"输入消息…";
@@ -1090,7 +1100,8 @@
         saveList();
         contacts=!contacts;
         return navigate(null,false,{reset:true});
-      case "chCreate":return choose("create");
+      case "chGoContacts":$("chContacts").click();$("chContacts").focus();return;
+      case "chCreate":case "chFirst":return choose("create");
       case "chMore":return room.title?manage():choose("create",[other(room)]);
       case "chTitle":case "chNotice":return manage();
     }

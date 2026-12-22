@@ -82,7 +82,10 @@
 #chFeed{padding:4px 22px 20px;flex:1;min-width:0;overflow-anchor:none;container-type:size}
 #chat .ch-empty{text-align:center;line-height:1.8;padding:26px 12px;color:var(--ch-dim);font-size:13px}
 #chat:not(.ch-selected) #chEmpty{position:absolute;inset:0;display:grid;place-content:center;gap:10px}
-#chat:not(.ch-selected) #chEmpty:before{content:"";margin:auto;display:block;width:52px;height:38px;background:var(--ch-edge);border-radius:14px 14px 14px 2px}
+#chat #chStart{min-height:100%;display:grid;align-content:center;justify-items:center;gap:6px}
+#chat #chStart button{min-height:40px}
+#chat #chGoContacts{color:var(--ch-accent)}
+#chat:not(.ch-selected) #chEmpty:before,#chRooms #chStart:before{content:"";margin:auto;display:block;width:52px;height:38px;background:var(--ch-edge);border-radius:14px 14px 14px 2px}
 #chat #chOlder,#chat #chLatest{display:flex;margin:6px auto;color:var(--ch-accent);font-size:13px}
 #chat #chLatest{margin:0;flex:none;color:var(--ch-accent);background:var(--ch-side);border-top:1px solid var(--ch-edge);border-radius:0;padding:5px 14px}
 #chRows>div>time{display:block;text-align:center;font-size:12px;padding:14px 0 0}
@@ -235,6 +238,7 @@
  #chat #chText{height:58px}
 }
 @media(max-height:480px){
+ #chRooms #chStart:before{display:none}
  #chat #chText{height:34px}
  #chat #chWrite{padding-block:5px}
  #chat #chPicker{max-height:32dvh}

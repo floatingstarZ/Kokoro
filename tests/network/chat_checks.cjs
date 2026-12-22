@@ -72,8 +72,11 @@ async function exercise(browser,width){
     if(process.env.WATCH_SHOTS)await p.screenshot({path:process.env.WATCH_SHOTS+"/chat-"+width+sid+".png"});
     await back();
   }
-  await p.selectOption("#chWho","e");
-  await p.waitForSelector("#chRooms .ch-empty");
+  // The three widths share a Space. The private-chat flow below gives e a
+  // group, so use a non-member and wait for a settled list, not its spinner.
+  await p.selectOption("#chWho","x109");
+  await p.waitForSelector("#chRooms .ch-empty:has-text('还没有加入群聊')");
+  assert.equal(await p.locator("#chFirst,#chCreate:visible").count(),0);
   assert(!await p.locator("#chRooms").innerText().then(t=>t.includes("发布前夜")));
   await p.selectOption("#chWho","user");
   await p.click("#chCreate");
@@ -725,10 +728,38 @@ async function composer(browser){
   assert(!(await p.textContent("#chat")).includes("仅限私聊"));
   await done();
 }
+async function firstGroup(browser){
+  const {p,api,shot,done}=await launch(browser,1220);
+  await p.waitForSelector("#chFirst");
+  assert(!await p.locator("#chat").getByText("选择群聊").isVisible());
+  await shot("first");
+  await p.fill("#chFind","不存在");
+  assert(!await p.isVisible("#chFirst"));
+  assert.match(await p.innerText("#chRooms"),/没有匹配/);
+  await p.fill("#chFind","");
+  await p.click("#chGoContacts");
+  await p.waitForSelector("#chRooms [data-dm]");
+  assert.equal((await api({action:"chat-inbox"})).rooms.length,0);
+  await p.click("#chGroups");await p.click("#chFirst");
+  await p.waitForSelector("#chChoose[open]");await p.keyboard.press("Escape");
+  await p.selectOption("#chWho","a");await p.waitForSelector("#chRooms .ch-empty:has-text('还没有加入群聊')");
+  assert.equal(await p.locator("#chat :is(#chCreate,#chFirst,#chGoContacts):visible").count(),0);
+  await p.selectOption("#chWho","user");await p.waitForSelector("#chFirst");
+  await p.setViewportSize({width:320,height:340});
+  await p.waitForSelector("#chRooms #chFirst");await shot("first");
+  await p.click("#chFirst");await p.check("#chOptions [value=a]");
+  await p.click("#chChoose .primary");await p.waitForSelector("#chPresence");
+  assert.match(await p.innerText("#chTitle"),/向导/);
+  await p.click("#chBack");
+  assert(!await p.isVisible("#chFirst"));
+  assert.equal(await p.locator("#chRooms .ch-row").count(),1);
+  await done();
+}
 (async()=>{
   const browser=await chromium.launch();
   try{
-    if(process.argv[3]==="history")await history(browser);
+    if(process.argv[3]==="first")await firstGroup(browser);
+    else if(process.argv[3]==="history")await history(browser);
     else if(process.argv[3]==="members")await members(browser);
     else if(process.argv[3]==="compose")await composer(browser);
     else for(const width of [1220,390,320])await exercise(browser,width);
