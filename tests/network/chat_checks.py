@@ -273,6 +273,18 @@ class Chats(watch_checks.Watch):
         self.do("reply", "向导", post=question, text="跨页答复")
         self.run_browser("history")
 
+    def test_browser_members(self):
+        with self.s.db:
+            self.s.db.executemany(
+                "INSERT INTO agents(name,sid,thread) VALUES(?,?,?)",
+                [(f"验收人员{i:03}", f"x{i}", f"thread-x{i}") for i in range(110)],
+            )
+        self.post("当前群里的置顶内容", kind="notice")
+        self.post("聊聊接下来的进度", sender="安装检查")
+        other = self.do("create", title="另一组", members=["c", "d"])["room"]
+        self.do("send", room=other, text="只在另一组可见的公告", kind="notice")
+        self.run_browser("members")
+
     def run_browser(self, mode):
         threading.Thread(target=self.http.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.http.shutdown)

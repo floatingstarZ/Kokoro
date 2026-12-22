@@ -94,7 +94,8 @@
     </div>
     <div id="chError" role="alert"></div>
     <dialog id="chManage" aria-label="群聊信息"></dialog>
-    <dialog id="chChoose" aria-label="选择成员"></dialog>`;
+    <dialog id="chChoose" aria-label="选择成员"></dialog>
+    <dialog id="chConfirm" aria-label="确认操作"></dialog>`;
   const feed=$("chFeed"), rows=$("chRows"), list=$("chRooms"), input=$("chText");
   const filters=[{},{}];
   function saveList(){
@@ -359,6 +360,7 @@
         if(!observing()&&room.last<=v.seen)room.unread=0;
       }
       sidebar();
+      if($("chChoose").open)$("chChoose").sync();
       for(const el of $("chChoose").querySelectorAll("[data-state]")){
         const state=statusOf(el.dataset.state);
         if(el.textContent!==state)el.textContent=state;
@@ -509,136 +511,234 @@
     el.setRangeText((at||!prefix||/\s$/.test(prefix)?"":" ")+"@"+(name?name+" ":""),el.selectionStart-(at?.[1].length||0),el.selectionEnd,"end");
     el.focus();compose();
   }
+
+  // Member search and announcements are independent actions. None of the
+  // search fields can trigger an implicit submit, including during IME input.
+  const panelHead=label=>`<div class="ch-line"><strong>${label}</strong>${closeButton}</div>`;
+  function review(label,description,names,action){
+    const panel=$("chConfirm");
+    panel.innerHTML=`${panelHead(esc(label))}<p>${esc(description)}</p>
+      <div class="ch-review">${esc(names.join("、"))}</div>
+      <div class="ch-line"><button data-hide autofocus>返回修改</button>
+        <button id="chProceed" class="primary danger">确认${esc(label)}</button></div>`;
+    $("chProceed").onclick=()=>{panel.close();action()};
+    panel.showModal();
+  }
   function choose(mode,initial=[]){
-    if(observing())return;
-    const v=view,panel=$("chChoose"),create=mode==="create",remove=mode==="remove";
-    const id=create?null:room.id,selected=new Set(initial);
-    const options=remove?members(room):data.open.filter(a=>!a.patrol_sid).map(a=>a.sid);
+    const panel=$("chChoose"),v=view,create=mode==="create",remove=mode==="remove";
+    if(observing()||panel.open||!create&&!room?.title)return;
+    const id=create?null:room.id,selected=new Set(initial.filter(eligible));
     const label=create?"发起群聊":remove?"移出成员":"添加成员";
-    panel.innerHTML=`<form>
-      <div class="ch-line"><strong>${label}</strong>${closeButton}</div>
-      ${create?'<input name="title" maxlength="48" placeholder="群名称（选填，默认使用成员名）" aria-label="群名称">':""}
-      <input type="search" id="chSearch" placeholder="搜索 Agent 名称" aria-label="搜索 Agent 名称" autofocus>
+    panel.innerHTML=`<div class="ch-panel">
+      ${panelHead(label)}
+      ${create?'<input name="title" maxlength="48" placeholder="群名可选，留空按成员命名" aria-label="群名称">':""}
+      <input type="search" id="chSearch" placeholder="搜索 Agent 名称" aria-label="搜索 Agent 名称" autocomplete="off" autofocus>
       <div id="chChips"></div>
-      <div class="ch-line"><small id="chTotal"></small><button type="button" id="chBatch">全选结果</button></div>
+      <div class="ch-line ch-counts">
+        <button id="chSelected" aria-pressed="false"></button><small id="chTotal"></small>
+        <button id="chBatch"></button>
+      </div>
       <div class="ch-members" id="chOptions"></div>
-      <small>${create?"你自动加入群聊，始终显示离线。":remove?"移出后无法再访问本群，已有发言保留。":"新成员能看当前公告和加入后的消息。"}</small>
+      <small class="ch-help">${create?"你会自动加入群聊，始终显示离线。":remove?"移出后无法访问本群，历史发言保留。":"新成员可见当前公告和入群后的消息。"}</small>
       <div role="alert"></div>
-      <div class="ch-line"><button type="button" id="chClear">清空已选</button>
-      <button class="primary ${remove?"danger":""}"></button></div>
-    </form>`;
-    const form=panel.querySelector("form"),submit=form.querySelector(".primary"),search=$("chSearch");
+      <div class="ch-line"><button id="chClear">清空已选</button>
+        <button class="primary ${remove?"danger":""}"></button></div>
+    </div>`;
+    const form=panel.firstElementChild,submit=form.querySelector(".primary"),search=$("chSearch");
+    const error=form.querySelector('[role="alert"]'),options=$("chOptions");
+    const valid=()=>current(v)&&panel.open&&form.isConnected&&!observing();
+    let choices,existing,signature,selectedOnly=false,query="";
     function draw(){
-      const query=search.value.trim().toLowerCase();
-      const matches=options.filter(s=>nickname(s).toLowerCase().includes(query));
-      const existing=new Set(mode==="add"?room.members:[]);
-      const available=matches.filter(s=>!existing.has(s));
-      $("chTotal").textContent=`${matches.length} 位联系人`;
-      const all=available.every(s=>selected.has(s));
-      $("chBatch").hidden=remove||!available.length;
-      $("chBatch").textContent=all?"取消全选":query?"全选结果":"全选";
+      const q=search.value.trim().toLowerCase();
+      const matches=(selectedOnly?[...selected]:choices).filter(s=>nickname(s).toLowerCase().includes(q));
+      const selectable=matches.filter(s=>!existing.has(s));
+      const all=selectable.every(s=>selected.has(s));
+      const count=selected.size;
+      put("chTotal",matches.length+" 人");
+      $("chSelected").disabled=!count&&!selectedOnly;
+      $("chSelected").setAttribute("aria-pressed",selectedOnly);
+      put("chSelected",selectedOnly?"‹ 全部":"已选 "+count+(count?" ›":""));
+      $("chBatch").hidden=remove||selectedOnly||!selectable.length;
+      put("chBatch",(all?"取消全选":q?"全选结果":create?"全选":"全选未加入")+" ("+selectable.length+")");
       $("chBatch").onclick=()=>{
-        for(const s of available)all?selected.delete(s):selected.add(s);
+        for(const sid of selectable)all?selected.delete(sid):selected.add(sid);
         draw();
       };
-      $("chChips").innerHTML=[...selected].map(s=>`<button type="button" data-drop="${esc(s)}" aria-label="取消选择 ${esc(nickname(s))}">${esc(nickname(s))} ×</button>`).join("");
-      $("chOptions").innerHTML=matches.map(s=>`<label>
+      $("chChips").hidden=selectedOnly;
+      $("chChips").innerHTML=[...selected].map(s=>`<button data-drop="${esc(s)}" aria-label="取消选择 ${esc(nickname(s))}">${esc(nickname(s))} ×</button>`).join("");
+      options.innerHTML=matches.map(s=>`<label>
         <input type="checkbox" value="${esc(s)}" ${existing.has(s)?"disabled checked":selected.has(s)?"checked":""}>
         ${person(nickname(s))}<span>${esc(nickname(s))}</span>
         ${existing.has(s)?"<small>已在群内</small>":`<small data-state="${esc(s)}">${esc(statusOf(s))}</small>`}
-      </label>`).join("")||empty("没有匹配的联系人");
-      $("chClear").disabled=!selected.size;
-      submit.disabled=!selected.size;
-      submit.textContent=`${create?"创建群聊":remove?"移出":"添加"}（${selected.size}）`;
+      </label>`).join("")||empty(selectedOnly&&!count?"暂无已选成员":"没有匹配的联系人");
+      const last=remove&&count===choices.length;
+      $("chClear").disabled=!count;
+      submit.disabled=!count||last;
+      submit.textContent=last?"至少保留一位 Agent":(create?"创建群聊":remove?"移出":"添加")+"（"+count+"）";
     }
-    $("chClear").onclick=()=>{selected.clear();draw()};
-    $("chOptions").onchange=e=>{
-      const el=e.target;
-      el.checked?selected.add(el.value):selected.delete(el.value);
+    panel.sync=()=>{
+      if(form.inert)return;
+      const ids=remove?members(room):data.open.filter(a=>!a.patrol_sid).map(a=>a.sid);
+      const joined=mode==="add"?room.members:[];
+      const version=JSON.stringify([ids,ids.map(nickname),joined]);
+      if(version===signature)return;
+      signature=version;
+      choices=ids;
+      existing=new Set(joined);
+      for(const sid of selected)if(!choices.includes(sid)||existing.has(sid)){
+        selected.delete(sid);
+        error.textContent="成员有变化，请核对已选名单。";
+      }
       draw();
-      [...$("chOptions").querySelectorAll("input")].find(x=>x.value===el.value)?.focus({preventScroll:true});
-      $("chChips").scrollTop=$("chChips").scrollHeight;
+    };
+    function toggleSelected(){
+      selectedOnly=!selectedOnly;
+      [query,search.value]=[search.value,query];
+      search.placeholder=selectedOnly?"搜索已选成员":"搜索 Agent 名称";
+      draw();
+      options.scrollTop=0;
+    }
+    $("chSelected").onclick=toggleSelected;
+    $("chClear").onclick=()=>{selected.clear();if(selectedOnly)toggleSelected();else draw()};
+    function toggle(sid,checked){
+      if(checked)selected.add(sid);else selected.delete(sid);
+      draw();
+      if(checked)$("chChips").scrollTop=$("chChips").scrollHeight;
+    }
+    options.onchange=e=>{
+      const el=e.target;
+      toggle(el.value,el.checked);
+      const same=options.querySelector('[value="'+CSS.escape(el.value)+'"]');
+      (same||options.querySelector("input:enabled")||search).focus({preventScroll:true});
     };
     $("chChips").onclick=e=>{
       const sid=e.target.closest("button")?.dataset.drop;
-      if(sid){selected.delete(sid);draw()}
+      if(sid)toggle(sid,false);
     };
-    search.oninput=()=>{draw();$("chOptions").scrollTop=0};
+    search.oninput=()=>{draw();options.scrollTop=0};
     search.onkeydown=e=>{
-      if(e.key==="Enter"&&!composing(e)){
-        e.preventDefault();
-        const hits=$("chOptions").querySelectorAll("input:enabled");
-        if(hits.length===1)hits[0].click();
+      if(e.key!=="Enter"||composing(e))return;
+      e.preventDefault();
+      if(e.repeat)return;
+      const hits=options.querySelectorAll("input:enabled");
+      if(hits.length===1){
+        toggle(hits[0].value,!hits[0].checked);
+        search.select();
       }
     };
-    form.onsubmit=async e=>{
-      e.preventDefault();
-      if(!selected.size||submit.disabled)return;
-      submit.disabled=true;form.inert=true;
-      try{
-        const res=await api({action:"chat-"+mode,room:id,members:[...selected],title:form.elements.title?.value.trim()});
-        if(!current(v)||!panel.open||!form.isConnected)return;
-        panel.close();
-        if(create){
-          filters[0]={};
-          navigate(null,false,{openId:res.room,reset:true});
-        }else await refreshChat();
-      }catch(err){
-        if(!current(v))return;
-        if(panel.open)form.querySelector('[role="alert"]').textContent=err.message;
-        else tell(err.message);
-      }finally{submit.disabled=false;form.inert=false}
+    submit.onclick=()=>{
+      const ids=[...selected],version=signature;
+      if(!valid()||submit.disabled||!ids.length||form.inert)return;
+      async function save(){
+        if(!valid()||form.inert)return;
+        panel.sync();
+        if(signature!==version){error.textContent="成员有变化，请重新确认。";return}
+        const caption=submit.textContent;
+        form.inert=true;
+        submit.disabled=true;
+        submit.textContent="正在提交…";
+        error.textContent="";
+        try{
+          const result=await api({action:"chat-"+mode,room:id,members:ids,title:form.querySelector('[name="title"]')?.value.trim()});
+          if(!valid())return;
+          panel.close();
+          if(create){
+            filters[0]={};
+            contacts=false;
+            navigate(null,false,{openId:result.room,reset:true});
+          }else refreshChat();
+        }catch(e){
+          if(!valid())return;
+          if(create&&failure(e)){
+            // Creation has no idempotency key. Recheck the list before another attempt.
+            panel.close();
+            tell("建群结果未确认，请先核对群聊列表");
+            refreshChat();
+          }else error.textContent=message(e);
+        }finally{
+          form.inert=false;
+          submit.disabled=false;
+          submit.textContent=caption;
+        }
+      }
+      if(remove)review("移出 "+ids.length+" 人","将取消他们在本群的排队任务。已发送的消息会保留。",ids.map(nickname),save);
+      else save();
     };
-    draw();panel.showModal();
+    panel.onclose=()=>{if(!panel.open){panel.sync=null;panel.replaceChildren()}};
+    panel.sync();
+    panel.showModal();
   }
   function roster(){
-    if(!$("chManage").open)return;
+    const panel=$("chManage");
+    if(!panel.open)return;
     const q=$("chLookup").value.trim().toLowerCase();
     const matches=room.members.filter(s=>nickname(s).toLowerCase().includes(q));
-    $("chCount").textContent=`群成员（${room.members.length}）`;
+    put("chCount","群成员（"+room.members.length+"）");
     replace("chRoster",matches.map(s=>`<div>${person(nickname(s))}<span>${esc(nickname(s))}</span><small>${esc(statusOf(s))}</small></div>`).join("")||empty("没有匹配的群成员"));
+    if(observing())put("chPinned",view.notice||"暂无公告");
+    else{
+      // Don't overwrite edits if someone changed the group in another tab.
+      for(const [el,next] of [[panel.querySelector("textarea"),view.notice],[panel.querySelector("[name=title]"),room.title]]){
+        if(el.defaultValue!==next){
+          if(el.value===el.defaultValue)el.value=next;
+          el.defaultValue=next;
+        }
+      }
+    }
   }
   function manage(){
-    if(!room?.title||trace||!view.ready)return;
-    const v=view;
-    const panel=$("chManage"),id=room.id,readonly=observing();
-    panel.innerHTML=`<form>
-      <div class="ch-line"><strong>群聊信息</strong>${closeButton}</div>
-      ${readonly?"":'<div class="ch-line"><input name="title" maxlength="48" aria-label="群名称"><button type="button" id="chRename">改群名</button></div>'}
-      <div class="ch-line"><b id="chCount"></b>${readonly?"":'<button type="button" id="chAdd">＋ 添加</button><button type="button" id="chRemove">− 移出</button>'}</div>
-      <input id="chLookup" type="search" placeholder="搜索群成员" aria-label="搜索群成员">
+    const panel=$("chManage"),v=view,readonly=observing();
+    if(panel.open||!room?.title||trace||!v.ready)return;
+    panel.innerHTML=`<div class="ch-panel">
+      ${panelHead("群聊信息")}
+      ${readonly?'<strong class="ch-group-name">'+esc(room.title)+'</strong>':'<div class="ch-line"><input name="title" maxlength="48" aria-label="群名称"><button id="chRename">改群名</button></div>'}
+      <div class="ch-line"><b id="chCount"></b>${readonly?"":'<button id="chAdd">＋ 添加</button><button id="chRemove">− 移出</button>'}</div>
+      <input id="chLookup" type="search" placeholder="搜索群成员" aria-label="搜索群成员" autocomplete="off">
       <div id="chRoster" class="ch-members"></div>
       <strong>群公告</strong>
-      ${readonly?'<p id="chPinned"></p>':'<textarea name="notice" required maxlength="1000" placeholder="写下本组目标或约定"></textarea><label><input type="checkbox" name="notify"> 通知全员，逐一唤醒</label><button class="primary">发布公告</button>'}
-      <div role="alert"></div></form>`;
-    panel.showModal();roster();
+      ${readonly?'<p id="chPinned"></p>':'<textarea name="notice" aria-label="群公告" maxlength="1000" placeholder="写下本群的目标或约定"></textarea><label><input type="checkbox" name="notify"> 通知全员，逐一唤醒</label><button class="primary">发布公告</button>'}
+      <div role="alert"></div>
+    </div>`;
+    panel.showModal();
+    roster();
     $("chLookup").oninput=roster;
-    $("chLookup").onkeydown=e=>{if(e.key==="Enter"&&!composing(e))e.preventDefault()};
-    const pinned=v.notice;
-    if(readonly){$("chPinned").textContent=pinned||"暂无公告";return}
-    const form=panel.querySelector("form"),key=crypto.randomUUID();
-    form.elements.notice.value=pinned;
-    form.elements.title.value=room.title;
+    if(readonly)return;
+    const form=panel.firstElementChild,notice=form.querySelector("textarea"),name=form.querySelector("[name=title]");
+    const notify=form.querySelector("[name=notify]"),publish=form.querySelector(".primary");
+    const error=form.querySelector('[role="alert"]');
+    const valid=()=>current(v)&&panel.open&&form.isConnected&&!observing();
     $("chAdd").onclick=()=>choose("add");
     $("chRemove").onclick=()=>choose("remove");
-    const save=async(btn,input)=>{
+    async function save(btn,fields){
+      if(!valid()||form.inert)return;
+      const caption=btn.textContent;
+      form.inert=true;
       btn.disabled=true;
-      try{await api({room:id,...input});if(current(v)&&form.isConnected){panel.close();await refreshChat()}}
-      catch(err){form.querySelector('[role="alert"]').textContent=err.message}
-      finally{btn.disabled=false}
+      btn.textContent="提交中…";
+      try{
+        await api({room:room.id,...fields});
+        if(valid()){panel.close();refreshChat()}
+      }catch(e){
+        if(valid())error.textContent=failure(e)?"结果未确认，请先核对群聊后再重试":e.message;
+      }finally{btn.disabled=false;btn.textContent=caption;form.inert=false}
+    }
+    $("chRename").onclick=()=>{
+      if(!name.value.trim()){error.textContent="请输入群名";name.focus();return}
+      save($("chRename"),{action:"chat-rename",title:name.value.trim()});
     };
-    $("chRename").onclick=()=>save($("chRename"),{action:"chat-rename",title:form.elements.title.value});
-    form.elements.title.onkeydown=e=>{
-      if(e.key==="Enter"&&!composing(e)){e.preventDefault();$("chRename").click()}
+    name.onkeydown=e=>{
+      if(e.key==="Enter"&&!composing(e)&&!e.repeat){e.preventDefault();$("chRename").click()}
     };
-    form.onsubmit=e=>{
-      e.preventDefault();
-      const notify=form.elements.notify.checked;
-      save(form.querySelector(".primary"),{action:"chat-send",kind:notify?"announce":"notice",text:form.elements.notice.value,
-        targets:notify?available(room).sort():[],request_id:key});
+    let key=crypto.randomUUID();
+    notice.oninput=notify.onchange=()=>{key=crypto.randomUUID();error.textContent=""};
+    publish.onclick=()=>{
+      if(!notice.value.trim()){error.textContent="请输入公告内容";notice.focus();return}
+      const targets=notify.checked?available(room).sort():[];
+      const fields={action:"chat-send",kind:notify.checked?"announce":"notice",text:notice.value,targets,request_id:key};
+      if(targets.length)review("通知 "+targets.length+" 人","将置顶公告并逐一唤醒以下成员。",targets.map(nickname),()=>save(publish,fields));
+      else save(publish,fields);
     };
   }
-
   async function send(){
     if(observing()||!room||trace)return;
     const v=view;
