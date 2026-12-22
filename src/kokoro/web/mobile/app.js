@@ -143,7 +143,6 @@ async function refresh(poll=false){
       closeSheet();
       writable=false;
       agents=[];
-      tab=0;
       input.value="";
       showFrame();
       $("latest").hidden=true;

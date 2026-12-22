@@ -64,9 +64,22 @@ test("Android handshake, permissions, pause and resume",async t=>{
   assert.equal(await page.evaluate(()=>actions.includes("send")),false);
   for(const tab of [1,2,3,0]){
     await page.locator('#tabs [data-tab="'+tab+'"]').click();
-    if(tab)await page.locator("#mp"+tab).waitFor();
-    else await message.waitFor();
+    if(tab){
+      const panel=page.locator("#mp"+tab);
+      await panel.waitFor();
+      await refresh("paused");
+      await page.getByText(/已暂停/).waitFor();
+      assert.equal(await panel.count(),0);
+      await refresh("read");
+      await page.locator("#tabs").waitFor();
+      assert.equal(await page.locator("#tabs [aria-current]").getAttribute("data-tab"),String(tab));
+      await panel.waitFor();
+    }else await message.waitFor();
     assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth));
   }
+  await refresh("write");
+  await page.locator("#compose").waitFor();
+  assert.equal(await page.locator("#msg").inputValue(),"草稿");
+  assert.equal(await page.evaluate(()=>actions.includes("send")),false);
   assert.deepEqual(errors,[]);
 });
