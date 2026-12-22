@@ -26,6 +26,18 @@ export NODE_PATH="$PW_ROOT/node_modules"
 
 ## 本版验收
 
+v0.14.0 开发版 · 2026-12-21 · 运行源码与测试的最终提交为 `fef5c2c`。各平台分别计数。
+
+| 环境 | 检查 | 结果 |
+| --- | --- | --- |
+| macOS | `--full` | 50 套、438 项通过 |
+| Ubuntu 24.04.4 ARM64 虚拟机 | `--full` | 50 套、438 项通过 |
+| 两端各自安装从 `06f1d26` 构建的同一个 wheel | [安装检查](../tests/installed.py) | CLI、3 项技能、TUI 样式、25 项 Web 资源和隔离 Space 通过 |
+
+[版本日志](v0.14.0/README.md#验证记录)列出多窗口、草稿、记忆点、安装和状态查询的验证条件。
+
+### v0.13.0 历史基线
+
 公开 [PR #1](https://github.com/floatingstarZ/Kokoro/pull/1) 将 v0.13.0 合入 `main`。下表给出当时的结果。两端运行的是同一组用例，快速检查也包含在完整检查内。
 
 | 环境 | 检查 | 结果 |
@@ -53,6 +65,8 @@ export NODE_PATH="$PW_ROOT/node_modules"
 | full | `web` | Web 服务、迁移、分叉、直接删除、权限、队列、文件触发、终端接入和 TUI |
 | full | `peer`、`rework`、`preferences` | 委托回信、重试、返工上限、偏好读写与身份边界 |
 | full | `decision`、`alignment`、`version` 及同名浏览器脚本 | 分身、Goal、巡检、对齐试验、版本提示与后台变更 |
+| full | `watch` 及同名浏览器脚本 | 并排预览的条数、查询与正文上限，运行优先、掉线恢复、兼容旧后台 |
+| full | Node 的 `guide`、`marks`、`composer` | 首次创建与慢响应，跨会话星标、备注与定位，模板、草稿与未确认投递 |
 | full | `tabs` 驱动 `tabs`、`delete`、`preferences`、`reply`、`reply_window`、`history_scroll`，`reading_resume` 驱动同名脚本 | 多标签页、删除冲突、偏好展示、回信窗口、桌面与窄屏阅读位置 |
 | full | `history_page`、`history_search`、`needs_attention` 及其浏览器脚本 | 翻页、分叉、上下文、审批替换、旧记录核对和重复点击 |
 | full | `goal_summary` 及 Node 的 `goal_progress`、`font`、`refresh` | 验收证据、遗漏状态、字号、原生终端尺寸与多页刷新 |
@@ -73,3 +87,13 @@ export NODE_PATH="$PW_ROOT/node_modules"
 每组使用临时 HOME、临时状态根和独立进程，保留工具搜索路径与浏览器缓存位置，不转发调用方的 Codex 会话、密钥或代理设置。模型请求由回环服务响应，浏览器使用无头 Chromium。启动器用例会模拟默认端口 8770 被占用，服务记录按临时工作目录隔离。版本用例只在临时副本中生成 Git 历史。建议串行执行，避免机器负载影响终端与浏览器时序。
 
 每次执行只验证当前平台。跨平台验收需要在目标系统分别运行。安装包另用 [tests/installed.py](../tests/installed.py) 在源码目录外的全新安装环境验证。以上结果未覆盖真实远程 SSH 链路、实体手机、真实模型与账号、外网、其他浏览器、历史实验和 `nightly/check.sh --soak` 长时场景。原生子代理星图采用模拟事件，分身业务判断质量仍需单独验收。
+
+## 合入前复验
+
+v0.14.0 · 2026-12-22 · 运行源码与测试基线 `3e567b7`。前面的 438 项为较早的 Web 阶段结果，以下各组覆盖范围有重叠，分别计数。
+
+- Ubuntu 24.04.4 ARM64 临时虚拟机运行 `scripts/verify.py --quick`，17 套、150 项通过。此次未重跑 Linux 全量浏览器和原生 Codex 检查。
+- macOS 和 Ubuntu 各通过 15 项可选依赖检查。分别运行 `tests/direct_link.py`、`tests/android_link.py`、`tests/phone_link.py` 和 `tests/feishu_sdk.py`。使用隔离数据、回环服务和飞书 SDK 模拟事件，未向真实租户发送消息。
+- 两端在全新环境安装同一份 wheel 并执行 `tests/installed.py`，CLI、3 项技能、TUI 样式、隔离项目和 25 项 Web 资源通过。
+- Android 调试包与未签名发布包构建通过。两种构建的 lint 均为 0 错误、3 条警告，涉及 SDK 版本和备份声明。调试包签名校验通过。[手机断线恢复实测](v0.14.0/README.md#2026-12-22--手机断线恢复)单独记录。
+- macOS 执行 `nightly/.venv/bin/python -Bu scripts/verify.py --full`，54 套、478 项通过，无跳过。覆盖原生 CLI 和 App Server、Web、TUI、手机管理页及移动界面。手机管理页 19 项和移动界面 1 项已包含在 478 项内。

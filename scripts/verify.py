@@ -15,12 +15,12 @@ UNIT = Path("tests")
 NIGHTLY = Path("nightly/tests")
 NET = UNIT / "network"
 QUICK = ("launcher", "subagent", "team", "tui_timer_flow")
-FULL = ("web", "peer", "rework", "preferences", "decision", "alignment", "tabs",
+FULL = ("web", "watch", "peer", "rework", "preferences", "decision", "alignment", "tabs",
         "reading_resume", "history_page", "history_search", "needs_attention", "goal_summary", "star_summary",
         "version", "tui_pty", "tui_reader", "tui_goal_control")
 # The value names the Python test that starts this browser script.
 BROWSER = {
-    "alignment": "alignment.browser", "decision": "decision.browser",
+    "watch": "watch.browser", "alignment": "alignment.browser", "decision": "decision.browser",
     "version": "version.browser", "reading_resume": "reading_resume.desktop",
     "tabs": "tabs.browser", "delete": "tabs.delete", "preferences": "tabs.preferences",
     "reply": "tabs.replies", "reply_window": "tabs.reply_window",
@@ -29,7 +29,8 @@ BROWSER = {
     "history_scroll": "tabs.history_scroll", "history_page": "history_page.desktop",
 }
 NODE = ("flow", "flow_trace", "network", "subagent", "compare",
-        "goal_progress", "font", "refresh", "star_navigation", "network_trace")
+        "goal_progress", "font", "refresh", "star_navigation", "network_trace",
+        "guide", "marks", "composer")
 
 
 def suites(full):

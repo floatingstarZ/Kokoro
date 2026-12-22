@@ -1,0 +1,21 @@
+.mp{overflow-wrap:anywhere}
+.mp .cardTop b,.mp .node span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.mp .cardTop small{white-space:nowrap;flex:none}
+.mp .mpText{display:-webkit-box;line-height:1.65;font-size:var(--size,15px);margin-top:9px;white-space:pre-wrap;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
+.mp .mpText.lav{-webkit-line-clamp:2}
+.mpPicker,.mpChoose{color:var(--accent);font-size:14px;margin:0 0 12px}
+.mpPicker{display:flex;align-items:center;gap:12px}
+.mpPicker select,.mpChoose input[type=search]{border:1px solid #393c49;background:#20232c;border-radius:10px;color:#e7e8ef;padding:10px;min-width:0;font:inherit;font-size:16px}
+.mpPicker select{flex:1;text-overflow:ellipsis}
+.mpChoose input[type=search]{width:100%;margin:6px 0}
+.mpChoose summary{min-height:42px;justify-content:space-between}
+.mpChoose summary:after{content:'⌄'}
+.mpChoose[open] summary:after{transform:rotate(180deg)}
+.mpChoose>div{max-height:33dvh;overflow-y:auto}
+.mpChoose label{display:flex;align-items:center;gap:10px;min-height:44px;color:#e7e8ef}
+.mpChoose label[hidden]{display:none}
+.mpChoose input[type=checkbox]{width:19px;height:19px;flex:none;accent-color:var(--accent)}
+.mp progress{width:100%;height:10px;accent-color:var(--accent)}
+.mp .action{min-width:0;min-height:44px}
+.mp .node span:last-child{box-sizing:border-box}
+@media(prefers-reduced-motion:reduce){.mp .map circle{display:none}}

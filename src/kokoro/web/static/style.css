@@ -36,8 +36,15 @@ nav{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
 .agent:hover{background:transparent}
 .identity{min-width:0;flex:1;display:grid;grid-template-columns:minmax(0,1fr);gap:3px}
 .identity b{line-height:1.35;font-weight:570}
-.identity small{font-size:11px;line-height:1.35;overflow:hidden}
+.hasDraft b:before{content:"草稿";color:var(--mint);font-size:11px;margin-right:5px}
+/* Use the second line below the action buttons for the full status. */
+.identity small{font-size:11px;line-height:1.35;gap:2px 4px;flex-wrap:wrap;white-space:normal;margin-right:-50px}
+.agent-row:has(>.fold) .identity small{margin-right:-83px}
+.agent-row>.icon,.agent-row>.fold,.agent-row>.pinmark{align-self:flex-start;margin-top:5px;height:24px}
 .more{margin-right:5px;flex:none;width:28px;height:28px}
+.logTab{flex:none;width:25px;height:28px;color:var(--muted)}
+.logTab svg{width:15px;height:15px}
+.logTab:hover,.logTab:focus-visible{color:var(--accent);background:#ffffff14}
 .more:hover{background:#ffffff14}
 .pinmark{color:var(--accent);display:inline-flex}
 .pinmark svg,.label svg{width:16px;height:16px}
@@ -269,8 +276,9 @@ header,#current{gap:6px}
 .fold svg,.parentLink svg{width:14px;height:14px;stroke-width:2}
 .fold[aria-expanded=true] svg{transform:rotate(90deg)}
 .branches:not(.deep){margin-left:40px}
-.branches .branches:not(.deep){margin-left:32px}
-.branches .agent{gap:9px;padding:7px 3px 7px 6px}
+.branches .branches:not(.deep){margin-left:22px}
+.branches .branches .agent-row:has(>.fold) .avatar,.branches .branches .branches .avatar{display:none}
+.branches .agent{gap:6px;padding:9px 3px 6px 5px}
 .branches .avatar{width:26px;height:26px;border-radius:8px;font-size:13px}
 .branches .identity b{font-size:13px}
 .branches .more{margin-right:2px;width:25px}
@@ -682,7 +690,19 @@ body.networkMode>aside,body.networkMode>main{display:none}
 button.nativeChange{width:100%;border-radius:0}
 button.nativeChange:hover,button.nativeChange:focus-visible{background:#1c2c45}
 
-.spaceLinks{display:flex;gap:6px;margin:0 3px 14px}
+.spaceLinks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0 3px 14px}
+#repliesBtn[hidden]+#networkLink{grid-column:1/-1}
+#watchBtn,#marksBtn{font-size:13px;color:#dad8f4;border:1px solid #423f5d;background:#262638;gap:6px;padding:6px 2px}
+#watchBtn:hover,#marksBtn:hover{border-color:var(--accent)}
+#watchBtn svg,#marksBtn svg{width:16px;height:16px;color:var(--accent)}
+#watchCount,#markCount{font-size:11px;color:var(--accent)}
+#watchCount:empty,#markCount:empty{display:none}
+@media(max-height:660px){
+  aside{overflow-y:auto}
+  aside nav{min-height:105px}
+  aside .brand{min-height:42px}
+  aside .spaceLinks{gap:3px}
+}
 .spaceLinks #networkLink,#repliesBtn{flex:1;margin:0;gap:6px;padding:9px 5px;justify-content:center;white-space:nowrap;font-size:13px}
 #repliesBtn{background:#29283e;color:#e3deff;border:1px solid #49436c}
 #repliesBtn:hover{border-color:var(--accent)}
@@ -909,3 +929,16 @@ main:has(#historyPane:not([hidden])) #goalBar{display:none}
   #attentionBar{font-size:12px}
   #attentionBar:not([hidden])~#bottom #approval:not(:empty){padding:8px 10px}
 }
+
+#dialog:has(#templateList){width:min(490px,95vw);padding:clamp(14px,4vw,24px)}
+#fields:has(#templateList)>small{white-space:normal}
+#templateSave button{flex:none}
+#templatesBtn{padding:6px;font-size:13px;color:var(--accent)}
+#templateList{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;max-height:48dvh;overflow:auto;margin:10px 0}
+#templateList>div{display:flex;align-items:center;gap:4px}
+#templateList button:first-child{display:grid;text-align:left;flex:1;min-width:0;grid-template-columns:1fr;gap:3px;background:var(--panel);overflow-wrap:anywhere}
+#templateList button:first-child:hover{background:#34324c}
+#templateList span{color:#b7bccd;font-size:12px;white-space:pre-wrap}
+#templateSave{display:flex;gap:6px}
+#templateSave input{flex:1;min-width:0}
+@media(max-width:560px),(min-width:741px) and (max-width:850px){#align span{display:none}.tools small{display:none}#send{margin-left:auto}}

@@ -1,0 +1,52 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#15161b"><title>KoKoRo · Mobile</title>
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/panels.css">
+<script defer src="/panels.js"></script>
+<script defer src="/mqtt.min.js"></script>
+<script defer src="/wire.js"></script>
+<script defer src="/app.js"></script>
+<body>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+ <symbol id="logo" viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#5849df"/><path fill="white" d="M7 15C7 8 14 7 18 12C22 7 29 8 29 15C29 20 22 25 18 28C14 25 7 20 7 15"/><path d="M15 15v3m6-3v3" stroke="#5849df" stroke-width="2.5" stroke-linecap="round"/></symbol>
+ <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+ <symbol id="decisionIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m16.5 7.5-2.8 6.2-6.2 2.8 2.8-6.2z"/></symbol>
+ <symbol id="workerIcon" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="14" rx="3"/><path d="M12 3v4m-4 6v2m8-2v2M1 12v4m22-4v4"/></symbol>
+ <symbol id="more" viewBox="0 0 24 24"><path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3.3"/></symbol>
+ <symbol id="openTab" viewBox="0 0 24 24"><path d="M11 4H4v16h16v-7M14 3h7v7M21 3 10 14"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+ <symbol id="searchIcon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+ <symbol id="refreshIcon" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></symbol>
+ <symbol id="cliIcon" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6M12 18h8"/></symbol>
+ <symbol id="listIcon" viewBox="0 0 24 24"><path d="M7 6h14M7 12h14M7 18h14M3 6h.1M3 12h.1M3 18h.1"/></symbol>
+ <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+ <symbol id="boardIcon" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="10" rx="2"/><rect x="14" y="3" width="7" height="6" rx="2"/><rect x="3" y="17" width="7" height="4" rx="2"/><rect x="14" y="13" width="7" height="8" rx="2"/></symbol>
+ <symbol id="panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+ <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+ <symbol id="arrow" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+
+<symbol id="chat" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-8 8l-4-1-5 1 1-5a8.5 8.5 0 1 1 16-3Z"/><path d="M8 10h8M8 14h5"/></symbol>
+<symbol id="stars" viewBox="0 0 24 24"><circle cx="6" cy="7" r="3"/><circle cx="18" cy="5" r="2"/><circle cx="15" cy="17" r="4"/><path d="m9 6 7-1M8 9l5 6m4-8-1 6"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+</svg>
+<div class="app" id="app">
+  <header>
+    <button class="plain" data-act="tree" aria-label="打开会话树"><svg class="ico"><use href="#panel"/></svg></button>
+    <button id="who" data-act="tree">KoKoRo</button>
+    <button class="plain right" id="size" data-act="font" aria-label="对话字号">Aa</button>
+  </header>
+  <button id="goalStrip" data-tab="3" hidden></button>
+  <button id="notice" role="status" data-act="retry" hidden></button>
+  <main id="main"><p class="muted">正在连接 KoKoRo…</p></main>
+  <button id="latest" data-act="latest" hidden>↓ 返回最新</button>
+  <div id="compose" hidden>
+    <button class="plain" data-act="template" aria-label="常用消息"><svg class="ico"><use href="#plus"/></svg></button>
+    <textarea id="msg" rows="1" maxlength="10000" autocapitalize="off" autocomplete="off" aria-label="消息"></textarea>
+    <button id="send" aria-label="发送" disabled><svg class="ico"><use href="#arrow"/></svg></button>
+  </div>
+  <nav id="tabs" hidden></nav>
+  <div id="shade" hidden><section id="sheet" role="dialog" aria-modal="true" aria-label="选项"></section></div>
+</div>
+</body></html>

@@ -1,0 +1,36 @@
+.brand{gap:7px;padding-inline:6px}
+#guideBtn{flex:none;width:26px;height:26px;padding:0;border-radius:50%;border:1px solid #454858;color:#c4c7d6;font-size:15px}
+#guideBtn:hover,#guideStart:hover{color:#eeeaff;background:#332f4c}
+#welcome{overflow:auto;max-width:100%;text-wrap:balance}
+#welcome small{display:block;white-space:normal;max-width:330px;margin:20px auto 0}
+.welcomeActions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+#guideStart{border:1px solid #534977;color:#c8bdff;padding:9px 16px;font-weight:550}
+#dialog:has(#guide){width:min(480px,95vw);max-height:95dvh;padding:0}
+#modal:has(#guide){display:flex;flex-direction:column;max-height:calc(95dvh - 2px);padding:clamp(14px,4vw,24px)}
+#fields:has(#guide){overflow:auto}
+#guide{padding:2px}
+#guideNote+.guideStep{margin-top:0}
+.guideStep{display:grid;grid-template-columns:24px minmax(0,1fr);gap:9px;margin:16px 0;font-weight:600;overflow-wrap:anywhere}
+.guideStep>b{font:600 13px/22px ui-monospace,monospace;color:var(--accent)}
+.guideStep label{font-size:14px;margin:0}
+.guideStep strong{color:var(--mint)}
+.guidePicks{display:flex;gap:4px;margin-top:9px;flex-wrap:wrap}
+.guidePicks button{font-size:13px;padding:6px 9px;font-weight:500;color:#c8cbd6;background:#181a21}
+.guidePicks [aria-pressed=true]{color:#e3ddff;background:#403869;box-shadow:inset 0 0 0 1px #897bd4}
+#guide p,#guideNote,.guideSafety{font-size:13px;margin:5px 0 0;font-weight:400;color:#b7bbca}
+#guide #guidePreview{padding:10px 12px;background:#191b23;border-radius:9px;line-height:1.7;color:#ddd9f6;margin-top:10px}
+.guideSafety{background:#ffd28c0a;color:#e4c392;padding:10px 12px;border-radius:10px}
+.guideHints{display:grid;gap:7px;margin:14px 0}
+.guideHints summary{color:var(--accent);cursor:pointer;font-size:13px}
+#guideNote:not(:empty){margin-bottom:9px;color:#ffcc90}
+#modal:has(#guide) #confirm{flex:1}
+#modal:has(#guide) #error:empty{margin:6px 0 0}
+@media(max-width:390px){
+  .guidePicks button{padding:6px;font-size:12px}
+  .guideStep{margin:9px 0}
+  #modal:has(#guide) h2{margin-bottom:8px}
+  #guide #guidePreview,.guideSafety{padding:6px 9px}
+  .guideHints{margin:8px 0;gap:4px}
+  #welcome svg[viewBox]{width:206px}
+  .brand{gap:5px;padding:0}
+}

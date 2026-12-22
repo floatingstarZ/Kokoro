@@ -146,3 +146,17 @@ v0.11.0 从 `22535d5` 起支持在侧栏[跨 Agent 查看最新回复](v0.11.0/g
 2026-12-21 · [公开仓库 PR #1](https://github.com/floatingstarZ/Kokoro/pull/1) 已合入 [main（a0f1a7a）](https://github.com/floatingstarZ/Kokoro/commit/a0f1a7a79374d35275ca3f7f4b6034c9fca2c057)。从本版起，开发与合并均在公开仓库进行。各版从稳定的 `main` 创建 `version/vX.Y.Z` 分支，验收后经 Pull Request 合入。页首的 nightly 和包版本信息属于早期记录。当前包版本由 [WEB_VERSION](../src/kokoro/runtime.py) 提供。
 
 [项目迁移与运行代码](v0.13.0/README.md) · [记录检索与字号](guide.md#找会话和找记录) · [星图与 Goal 验收](guide.md#追踪委托与回信) · [TUI 与 SSH](guide.md#在终端接着用) · [两端验证及限制](verification.md#本版验收) · [维护与排障](maintenance.md)
+
+### v0.14.0 · 多窗口和上手体验
+
+2026-12-21 · [版本日志与验证](v0.14.0/README.md) · [第一次使用](guide.md#第一次使用) · [多开和并排看](guide.md#多开和并排看) · [记忆点、模板与草稿](guide.md#记忆点模板与草稿) · [更新已有项目](guide.md#更新已有项目的运行代码)
+
+2026-12-21 · [Android 跨网络原型与 USB 配对](v0.14.0/README.md#2026-12-21--android-跨网络原型)
+
+2026-12-21 · [Android App 与设备管理](v0.14.0/README.md#2026-12-21--android-app-与电脑设备管理) · [安装、配对和访问控制](../android/README.md)
+
+2026-12-21 · [飞书私聊与任务回传](feishu.md) · [手机直连与固定入口](../android/README.md#方式一--kokoro-直连) · [集成验证与限制](v0.14.0/README.md#联合验证)
+
+2026-12-22 · [Android 真机直连验收](v0.14.0/README.md#2026-12-22--android-真机直连与调试) · [调试模式与日志](../android/README.md#真机调试)
+
+2026-12-22 · [手机断线恢复与实测](v0.14.0/README.md#2026-12-22--手机断线恢复) · [合入前复验](verification.md#合入前复验)

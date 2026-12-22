@@ -1,0 +1,13 @@
+.meta .markStar{appearance:none;flex:none;cursor:pointer;background:transparent;border:0;margin:-3px;
+  width:24px;height:24px;padding:0;display:grid;place-items:center;color:var(--muted);font:18px/1 sans-serif}
+.markStar::before{content:"☆"}
+.meta .markStar:checked,.meta .markStar:hover{color:#ffd280;background:#ffce7012}
+.markStar:checked::before{content:"★"}
+#dialog:has(#markList){width:min(510px,95vw);padding:clamp(14px,4vw,24px)}
+#markList{max-height:50dvh;overflow:auto;overscroll-behavior:contain;margin-block:10px}
+.markRow{display:flex;align-items:center;border-bottom:1px solid var(--line)}
+.markRow .markJump{min-width:0;flex:1;align-items:flex-start;text-align:left;flex-direction:column;gap:3px;
+  padding:12px 8px;overflow-wrap:anywhere}
+.markJump b{font-weight:550}
+.markJump b::before{content:"★";color:#ffd280;margin-right:7px}
+#markList+small,.markJump small{white-space:normal}

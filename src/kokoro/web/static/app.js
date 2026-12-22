@@ -47,7 +47,7 @@ window.addEventListener("hashchange", () => { if (acceptKey()) location.reload()
 function agentHash(sid,native,reply=0){
   return "#agent="+encodeURIComponent(sid)+(native?"":"&view=log")+(reply?"&reply="+reply:"");
 }
-function openTab(sid,reply=0){
+function openTab(sid,reply=0,native=!reply&&inCLI){
   // A same-origin blank tab inherits a copy of sessionStorage, including
   // the Linux key. Sever the opener before loading any page scripts.
   const tab=window.open("about:blank","_blank");
@@ -58,7 +58,7 @@ function openTab(sid,reply=0){
     return;
   }
   tab.opener=null;
-  tab.location.replace(location.origin+"/"+agentHash(sid,!reply&&inCLI,reply));
+  tab.location.replace(location.origin+"/"+agentHash(sid,native,reply));
 }
 function replace(id,html){
   const el=$(id);
@@ -131,6 +131,8 @@ $("stats").onclick=()=>{
 const button=(action,text,id)=>'<button type="button" data-action="'+action+'" data-id="'+esc(id)+'">'+text+'</button>';
 function render(){
   const a=current();
+  syncMarks();
+  renderWatch();
   $("align").hidden=!data.alignment;
   replace("version",data.web_version?"v"+data.web_version+" · Web":"Web");
   document.title=(a?a.name+" · ":"")+"KoKoRo";
@@ -239,7 +241,8 @@ function stateRequest(poll){
     review_id:focus?.kind==="review"?focus.id:undefined,
     approval_key:focus?.kind==="approval"?focus.id:undefined,
     reply_version:network?undefined:inbox?.version||null,reply:reading&&replyFocus||undefined,
-    subagents:network&&expandedSid||undefined
+    subagents:network&&expandedSid||undefined,
+    ...watchRequest()
   };
 }
 // Samples, elapsed times and local PTY readiness change independently of the snapshot.
@@ -264,12 +267,15 @@ async function refresh(poll=false){
     const links=$("resultLinks");
     if(links?.dataset.message)refreshResult(links);
     if(next.unchanged)return renderLive(request.panel,next.system);
+    const initial=!data;
     data=snapshot(next);
+    if(initial)restoreDrafts();
     if(request.panel==="network"){networkWidth=innerWidth;return drawNetwork()}
     if(selected&&!current()){resetAttention();cli.close();inCLI=true}
     if(!selected && data.agents.length){
       const old=sessionStorage.getItem("agent:"+data.cwd);
       selectAgent((data.bySid.get(old)||data.open[0]||data.agents[0]).sid);
+      if($("dialog").open&&$("guide"))inCLI=false;
       if(!inCLI)return refresh();
     }
     const a=current();
@@ -306,6 +312,7 @@ async function refresh(poll=false){
     if($("terminalPanel"))replace("terminalPanel",esc(e.message));
     $("connection").className="dot offline";
     $("connectionText").textContent=retry?"重新连接中":"刷新失败";
+    watchOffline();
     syncAttention(null);
     if(!inCLI&&current()?.goal)goalUnavailable("Goal 加载失败");
     notice(e.message+(retry?"，正在重试。":""));
@@ -357,6 +364,7 @@ document.addEventListener("click",async e=>{
     document.querySelector(`[data-fold="${fold}"]`)?.focus({preventScroll:true});
     return;
   }
+  if(el.dataset.logTab)return openTab(el.dataset.logTab,0,false);
   if(el.dataset.menu)return openMenu(el);
   if(el.dataset.goal)return showGoal(el.dataset.goal);
   if(sid){
@@ -378,6 +386,31 @@ document.addEventListener("click",async e=>{
   if(action==="cancel")request.timer_id=id;
   try{await api(request);error=""}catch(e){error=e.message}
   refresh();
+});
+// Snapshot at navigation only. A record tab opened from here inherits sessionStorage.
+const draftKey="kokoro:drafts";
+window.addEventListener("pagehide",()=>{
+  if(!data)return;
+  const entries=[...drafts].filter(([sid,text])=>
+    text&&data.bySid.has(sid)&&pending.get(sid)?.text!==text);
+  try{
+    if(entries.length)sessionStorage.setItem(draftKey,JSON.stringify({cwd:data.cwd,entries}));
+    else sessionStorage.removeItem(draftKey);
+  }catch{} // Storage can be disabled or full.
+});
+function restoreDrafts(){
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(draftKey));
+    sessionStorage.removeItem(draftKey);
+    if(saved?.cwd!==data.cwd||!Array.isArray(saved?.entries))return;
+    for(const [sid,text] of saved.entries){
+      if(data.bySid.has(sid)&&typeof text==="string")drafts.set(sid,text);
+    }
+    if(drafts.has(selected))$("prompt").value=drafts.get(selected);
+  }catch{} // Ignore invalid browser state.
+}
+window.addEventListener("pageshow",e=>{
+  if(e.persisted)try{sessionStorage.removeItem(draftKey)}catch{}
 });
 function updateComposer(){
   const input=$("prompt");

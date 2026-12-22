@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from kokoro.core.space import Space
+from kokoro.errors import RequestError
 from kokoro.runtime import space_dir
 from kokoro.web.server import Handler, WebServer
 
@@ -76,6 +77,31 @@ class StateQueries(unittest.TestCase):
         self.assertEqual(updated["agents"][0]["state"], "failed")
         self.assertEqual(updated["messages"][0]["output"], "新结果")
         self.assertEqual(s.action(dict(action="list"))["agents"], s.agents())
+
+    def test_scoped_status_only_returns_indexed_final_answers(self):
+        s = self.s
+        query = dict(action="status", sid=self.sid, final_only=True)
+        mid = s.action(dict(action="send", sid=self.sid, text="私密问题"))["id"]
+        self.assertEqual(s.action(query), dict(target_sid=self.sid, state="queued", queued=1))
+        with self.assertRaises(RequestError):
+            s.action(dict(query, sid=None, id=mid))
+        with self.assertRaises(RequestError):
+            s.action(dict(query, sid=self.other, id=mid))
+        with s.db:
+            s.enqueue("peer", "甲", "乙", "委托", None, 1)
+            s.enqueue("timer", "甲", "user", "定时", "timer", 1)
+        for key in ("peer", "timer", "missing"):
+            with self.assertRaises(RequestError):
+                s.action(dict(query, id=key))
+        for state in ("running", "failed", "unknown", "completed"):
+            with s.db:
+                s.db.execute("UPDATE messages SET state=?,output='过程或报错' WHERE id=?", (state, mid))
+            self.assertEqual(s.action(dict(query, id=mid)),
+                             dict(target_sid=self.sid, id=mid, state=state, answer=None))
+        with s.db:
+            s.replies.add(mid, 1, "最终答复")
+        self.assertEqual(s.action(dict(query, id=mid))["answer"], "最终答复")
+        self.assertEqual(s.action(dict(action="status", id=mid))["output"], "过程或报错")
 
     def test_read_does_not_query_agent_for_each_message(self):
         with self.s.db:

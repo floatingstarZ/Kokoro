@@ -1,6 +1,6 @@
 # KoKoRo 源码与故障排查
 
-本文对应公开仓库的 [v0.13.0](v0.13.0/README.md#公开主线验收)。新用户请从[首次使用](guide.md)开始。早期 `main_test` 的验证记录保留在文末。
+本文对应[v0.14.0 开发版](v0.14.0/README.md)。新用户请从[首次使用](guide.md)开始。早期 `main_test` 的验证记录保留在文末。
 
 ## 从入口找到实现
 
@@ -20,6 +20,10 @@
 | 状态或待办对不上 | [space.py](../src/kokoro/core/space.py) 生成快照，[attention.py](../src/kokoro/core/attention.py) 核对原任务、会话与审批，[server.py](../src/kokoro/web/server.py) 决定是否复用页面快照。写入时会再次校验。 |
 | 回信没有对应委托 | [delivery.py](../src/kokoro/core/delivery.py) 处理完成事件，[network.js](../src/kokoro/web/static/network.js) 按双方 SID 画线，[trace.js](../src/kokoro/web/static/trace.js) 依消息 ID 查询委托与回信。避免按显示名称关联同名会话。 |
 | 检索命中后位置跳动 | [history.py](../src/kokoro/core/history.py) 负责分页与继承记录标识，[reader.js](../src/kokoro/web/static/reader.js) 保存可见位置，[history-search.js](../src/kokoro/web/static/history-search.js) 处理命中与返回。 |
+| 新页打开了终端 | [sessions.js](../src/kokoro/web/static/sessions.js) 渲染箭头，[app.js](../src/kokoro/web/static/app.js) 的 `openTab` 决定视图。检查使用的是 ↗ 还是沿用当前视图的菜单。 |
+| 并排卡片缺失 | [watch.js](../src/kokoro/web/static/watch.js) 只在面板打开且有勾选时随状态请求传 SID。[watch.py](../src/kokoro/core/watch.py) 在同一快照内按名称索引读取，再核对 SID。检查后台是否有新版资源和对应独立消息。 |
+| 记忆点或模板换端口后不可见 | [marks.js](../src/kokoro/web/static/marks.js) 与 [templates.js](../src/kokoro/web/static/templates.js) 使用浏览器本地存储，先回到原地址和项目。恢复记录草稿依赖同页 `sessionStorage`。 |
+| 新手示例无法填入 | 在 [guide.js](../src/kokoro/web/static/guide.js) 中检查原草稿、会话身份和并发创建结果。实际发送仍走常规记录输入框。 |
 | TUI 的选中行或表单异常 | [dashboard.py](../src/kokoro/tui/dashboard.py) 管导航，[rows.py](../src/kokoro/tui/rows.py) 管会话树，[inputs.py](../src/kokoro/tui/inputs.py) 管输入。记录与 Goal 分别见 [reader.py](../src/kokoro/tui/reader.py) 和 [goals.py](../src/kokoro/tui/goals.py)。 |
 
 对应测试见[功能与套件](verification.md#功能与套件)。[当前验收](verification.md#本版验收)列出两端实测结果。
