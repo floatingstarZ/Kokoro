@@ -779,7 +779,8 @@
       const selectable=matches.filter(s=>!existing.has(s));
       const all=selectable.every(s=>selected.has(s));
       const count=selected.size;
-      put("chTotal",matches.length+" 人");
+      const joined=matches.length-selectable.length;
+      put("chTotal",joined?"已在群内 "+joined+" 人":matches.length+" 人");
       $("chSelected").disabled=!count&&!selectedOnly;
       $("chSelected").setAttribute("aria-pressed",selectedOnly);
       put("chSelected",selectedOnly?"‹ 全部":"已选 "+count+(count?" ›":""));
@@ -810,6 +811,8 @@
       signature=version;
       choices=ids;
       existing=new Set(joined);
+      // Keep the contact order within both groups, with disabled rows last.
+      if(mode==="add")choices.sort((a,b)=>existing.has(a)-existing.has(b));
       for(const sid of selected)if(!choices.includes(sid)||existing.has(sid)){
         selected.delete(sid);
         error.textContent="成员有变化，请核对已选名单。";

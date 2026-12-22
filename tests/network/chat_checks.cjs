@@ -371,6 +371,14 @@ async function members(browser){
   assert.deepEqual(delivered[0].targets.map(t=>t.sid).sort(),["a","b"]);
   await p.click("#chMore");
   await p.click("#chAdd");
+  const options=p.locator("#chOptions input");
+  assert.equal(await options.first().getAttribute("value"),"c");
+  assert.deepEqual(await options.evaluateAll(items=>items.slice(-2).map(e=>[e.value,e.checked,e.disabled])),
+    [["a",true,true],["b",true,true]]);
+  await p.fill("#chSearch","安装检查");await p.press("#chSearch","Enter");
+  assert.match(await p.innerText("#chOptions"),/已在群内/);
+  assert(!await p.isVisible("#chBatch"));
+  assert.equal(await p.locator("#chChips button").count(),0);
   await p.fill("#chSearch","文档");await p.keyboard.press("Escape");
   assert(!await p.isVisible("#chChoose"));
   assert(await p.isVisible("#chManage"));
