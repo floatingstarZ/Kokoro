@@ -265,10 +265,89 @@ class Chats(watch_checks.Watch):
         delivery.handle_event(self.s, dict(method="turn/completed", params=dict(threadId="thread-a", turn=turn)))
         self.post("聊一聊今天的进展", kind="notice")
         self.post("你好，今天轮到我了。", sender="安装检查")
+        self.run_browser("chat")
+
+    def test_browser_entry(self):
+        changes = self.s.db.total_changes
+        self.run_browser("entry")
+        self.assertEqual(self.s.db.total_changes, changes)
+
+    def test_browser_first_group(self):
+        with self.s.db:
+            self.s.db.execute("DELETE FROM members WHERE room=?", (self.room,))
+            self.s.db.execute("DELETE FROM rooms WHERE id=?", (self.room,))
+        self.run_browser("first")
+
+    def test_browser_history(self):
+        self.do("create", title="另一组", members=["c", "d"])
+        private = self.do("dm", "向导", name="安装检查")["room"]
+        self.do("send", "向导", room=private, text="仅限双方的私聊")
+        question = self.post("@向导 @安装检查 跨页提问")
+        with self.s.db:
+            for i in range(61):
+                self.s.enqueue(f"formal-{i}", "向导", "安装检查", f"核对协作项 {i+1}", None, 1)
+            self.s.enqueue("peer-in", "向导", "安装检查", "两位成员的协作", None, 1)
+            self.s.enqueue("peer-out", "向导", "文档校对", "其他组的协作", None, 1)
+        for i in range(125):
+            self.post(f"第 {i:03} 条记录" + ("\n长段落" * 90 if i == 118 else ""), sender="安装检查")
+        self.do("reply", "向导", post=question, text="跨页答复")
+        self.run_browser("history")
+
+    def test_browser_members(self):
+        with self.s.db:
+            self.s.db.executemany(
+                "INSERT INTO agents(name,sid,thread) VALUES(?,?,?)",
+                [(f"验收人员{i:03}", f"x{i}", f"thread-x{i}") for i in range(127)],
+            )
+        self.post("当前群里的置顶内容", kind="notice")
+        self.post("聊聊接下来的进度", sender="安装检查")
+        other = self.do("create", title="另一组", members=["c", "d"])["room"]
+        self.do("send", room=other, text="只在另一组可见的公告", kind="notice")
+        large = self.do("create", title="批量空群", members=["b", "c"])["room"]
+        self.do("add", room=large, members=[f"x{i}" for i in range(100)])
+        for i in range(13):
+            self.do("create", title=f"其他群 {i}", members=["e"])
+        self.run_browser("members")
+
+    def test_browser_short_feed(self):
+        self.do("add", room=self.room, members=["d"])
+        self.post("@向导 旧点名")
+        for i in range(70):
+            self.post(f"短屏记录 {i}", sender="安装检查")
+        self.run_browser("short")
+
+    def test_browser_composer(self):
+        with self.s.db:
+            self.s.db.executemany(
+                "INSERT INTO agents(name,sid,thread) VALUES(?,?,?)",
+                [(f"验收协作组-数据清理.记录核验_{i}", f"r{i}", None) for i in range(2)]
+                + [("前端设计", "f", None), ("前端复核", "g", None), ("前端设计-移动端", "h", None)],
+            )
+            for sid in ("r0", "r1", "f", "g", "h"):
+                self.s.archive.bind(self.s.by_sid(sid))
+            self.s.db.execute("INSERT INTO agents(name,sid,thread) VALUES('所有人','z','thread-z')")
+        self.do("add", room=self.room, members=["r0", "r1", "z", "f", "g", "h"])
+        self.post("容易误点的同名成员", sender="所有人")
+        self.post("入群前的记录，@向导 请查收", sender="安装检查")
+        self.do("add", room=self.room, members=["c"])
+        self.run_browser("compose")
+
+    def test_browser_first_scroll(self):
+        with self.s.db:
+            for i in range(62):
+                self.s.enqueue(f"formal-{i}", "向导", "安装检查", f"核对协作项 {i+1}", None, 1)
+        self.run_browser("first-scroll")
+
+    def test_browser_quick_return(self):
+        for i in range(24):
+            self.post(f"集合安排 {i}")
+        self.run_browser("quick-return")
+
+    def run_browser(self, mode):
         threading.Thread(target=self.http.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.http.shutdown)
         subprocess.run(
-            ["node", Path(__file__).with_suffix(".cjs"), f"http://127.0.0.1:{self.http.server_port}"],
+            ["node", Path(__file__).with_suffix(".cjs"), f"http://127.0.0.1:{self.http.server_port}", mode],
             timeout=60,
             check=True,
         )
