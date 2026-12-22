@@ -41,6 +41,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
     // An entry with no JavaScript ID is the native handshake. Never retry a write on reconnect.
     private class Call(val id: String?, val packet: ByteString, val home: Boolean) {
         val started = SystemClock.elapsedRealtime()
+        var read: JSONObject? = null
     }
     private val calls = mutableMapOf<ByteString, Call>()
 
@@ -55,16 +56,20 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
                 if (calls.size >= 32) return@post reject(id, "请求过多，请稍后重试")
                 val call = prepare(id, body)
                 if (paired) relay?.publish(call.packet)
-                else if (relay == null) {
-                    require(settings.getString("endpoint").matches(phoneEndpoint))
-                    trace?.invoke(Stage.CONNECT, 0, attempts)
-                    attempts++
-                    relay = Relay(worker, settings, ::handshake, ::receive, ::disconnect)
-                }
+                else if (relay == null) connect()
             } catch (_: Exception) {
                 if (calls.values.any { it.id == id }) disconnect("配对信息无效，请重新配对")
                 else reject(id, "手机请求无效")
             }
+        }
+    }
+
+    private fun connect() {
+        require(settings.getString("endpoint").matches(phoneEndpoint))
+        trace?.invoke(Stage.CONNECT, 0, attempts)
+        attempts++
+        relay = Relay(worker, settings, ::handshake, ::receive) { reason ->
+            if (!retryRead(calls.values.singleOrNull())) disconnect(reason)
         }
     }
 
@@ -76,7 +81,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         relay?.publish(prepare(null, body).packet)
     }
 
-    private fun prepare(id: String?, body: JSONObject): Call {
+    private fun prepare(id: String?, body: JSONObject, retry: Boolean = false): Call {
         body.put("sent", System.currentTimeMillis() / 1000).put("device", device)
         val nonce = ByteArray(12).apply { random.nextBytes(this) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -85,12 +90,36 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         val call = Call(id, payload.toByteString(), body.getString("action") == "list")
         val token = nonce.toByteString()
         calls[token] = call
+        if (paired && id != null && body.getString("action") == "state" &&
+            settings.getString("endpoint").endsWith("/link")) {
+            call.read = body
+            worker.postDelayed({ retryRead(call) }, 5_000)
+        }
         worker.postDelayed({
             if (calls.containsKey(token)) {
                 disconnect(if (paired) "电脑未响应，请检查连接" else "配对超时，请检查电脑或重新扫码", Stage.TIMEOUT)
             }
-        }, if (paired) 20_000 else 45_000)
+        }, if (retry) 15_000 else if (paired) 20_000 else 45_000)
         return call
+    }
+
+    // One fresh handshake and read. A write or another pending call must never be disturbed.
+    private fun retryRead(call: Call?): Boolean {
+        val id = call?.id ?: return false
+        val body = call.read ?: return false
+        if (closed || !paired || calls.values.singleOrNull() !== call) return false
+        calls.clear()
+        relay?.close()
+        relay = null
+        paired = false
+        try {
+            prepare(id, body, retry = true)
+            connect()
+        } catch (_: Exception) {
+            calls.clear()
+            reject(id, "重连失败，请检查连接")
+        }
+        return true
     }
 
     private fun receive(packet: ByteString) {
