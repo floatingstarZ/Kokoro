@@ -181,7 +181,7 @@ async function exercise(browser,width){
 
 // Hold a real reply in transit. The backend and all side effects still run in
 // the disposable test Space. Other requests, including state polls, continue.
-async function hold(p,match){
+async function hold(p,match,beforeSend=false){
   let release,notify,finish;
   const gate=new Promise(resolve=>release=resolve);
   const hit=new Promise((resolve,reject)=>{
@@ -194,11 +194,11 @@ async function hold(p,match){
   const handler=async route=>{
     if(held||!match(route.request().postDataJSON()))return route.fallback();
     held=true;
-    const response=await route.fetch();
+    const response=beforeSend?null:await route.fetch();
     notify();
     const drop=await gate;
     if(drop)await route.abort("failed");
-    else await route.fulfill({response});
+    else await route.fulfill({response:response||await route.fetch()});
     finish();
   };
   await p.route("**/api",handler);
@@ -327,6 +327,19 @@ async function history(browser){
   await p.waitForTimeout(400); // Past the settled-bottom acknowledgement delay.
   assert.equal((await group()).unread,1);
   await p.keyboard.press("Escape");await refresh(p);
+  await p.waitForSelector("#chRooms .chosen em",{state:"detached"});
+  assert.equal((await group()).unread,0);
+  // A late acknowledgement must not consume a post sent after we left.
+  const late=await hold(p,q=>q.room===room&&q.mark,true);
+  const visible=await post("切换前看到的消息");await refresh(p);
+  await late.hit;
+  assert.equal(marks.at(-1).seen_through,visible.id);
+  await p.click(".ch-row:has-text('另一组')");
+  await p.waitForSelector("#chTitle:has-text('另一组')");
+  await post("切走后才到的消息");
+  await late.release();
+  assert.equal((await group()).unread,1);
+  await open();await p.waitForSelector(".ch-bubble:has-text('切走后才到的消息')");
   await p.waitForSelector("#chRooms .chosen em",{state:"detached"});
   assert.equal((await group()).unread,0);
   await p.fill("#chText","保留这条草稿");await p.click("#chTrace");

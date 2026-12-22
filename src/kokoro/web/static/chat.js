@@ -435,7 +435,7 @@
     if(up&&top<96)older();
   };
   // Polls and history never acknowledge a room. Only a settled, visible bottom
-  // can advance seen. The server marks through its latest page in one operation.
+  // can advance seen, up to the last post actually shown.
   function canMark(v){
     if(!current(v)||!room||observing()||trace||!v.ready||v.preview||v.older||!v.follow||
        !room.unread||document.hidden||!document.hasFocus()||!picker.hidden||box.querySelector("dialog[open]"))return false;
@@ -452,7 +452,7 @@
       if(!canMark(v))return;
       v.marking=true;
       try{
-        await read({action:"chat-inbox",room:room.id,mark:true});
+        await read({action:"chat-inbox",room:room.id,mark:true,seen_through:room.last});
         // Only the index carries authoritative unread counts. Supersede any
         // in-flight poll without guessing which messages the server marked.
         if(current(v))refreshChat();

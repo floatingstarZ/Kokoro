@@ -38,6 +38,29 @@ class Chats(watch_checks.Watch):
         self.assertFalse(self.do("inbox", "向导")["rooms"][0]["unread"])
         self.assertEqual(self.do("inbox", "安装检查")["rooms"][0]["unread"], 2)
 
+    def test_delayed_read(self):
+        first = self.post("已显示")
+        other = self.do("create", title="另一组", members=["a"])["room"]
+        foreign = self.do("send", room=other, text="另一组的消息")["id"]
+        for i in range(55):
+            last = self.post(str(i))
+
+        def mark(post):
+            self.do("inbox", "向导", room=self.room, mark=True, seen_through=post)
+
+        def unread():
+            return next(r["unread"] for r in self.do("inbox", "向导")["rooms"] if r["id"] == self.room)
+
+        for invalid in (foreign, last + 1, True, None):
+            with self.assertRaises(RequestError):
+                mark(invalid)
+        self.assertEqual(unread(), 56)
+        mark(first)
+        self.assertEqual(unread(), 55)
+        mark(last)
+        mark(first)
+        self.assertEqual(unread(), 0)
+
     def test_mention(self):
         self.post("通知", kind="notice")
         msg = self.post("@向导 @向导 看看", request_id="once")

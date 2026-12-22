@@ -484,9 +484,16 @@ def handle(s, data, sender):
         }
         result["states"] = presence(s, result["people"])
     if not observer and result["posts"] and data.get("mark") and "before" not in data:
+        # Acknowledgements can arrive after newer posts or a change of room.
+        latest = result["posts"][-1]["id"]
+        seen = data.get("seen_through", latest)
+        if type(seen) is not int or not room["joined_after"] < seen <= latest:
+            raise RequestError("已读位置无效")
+        if seen != latest and not s.one("SELECT 1 FROM posts WHERE room=? AND id=?", room["id"], seen):
+            raise RequestError("已读位置不属于当前聊天")
         with s.db:
             s.db.execute(
                 "UPDATE members SET seen=? WHERE room=? AND sid=? AND seen<?",
-                (result["posts"][-1]["id"], room["id"], sid, result["posts"][-1]["id"]),
+                (seen, room["id"], sid, seen),
             )
     return result
