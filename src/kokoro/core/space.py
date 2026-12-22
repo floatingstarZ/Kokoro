@@ -14,7 +14,7 @@ from pathlib import Path
 
 from kokoro.codex.capture import Capture
 from kokoro.codex.client import Codex
-from kokoro.core import attention, chat, decision, delivery, heartbeat, patrol, rework
+from kokoro.core import attention, chat, decision, delivery, heartbeat, patrol, rework, team_scope
 from kokoro.core.alignment import Alignment
 from kokoro.core.archive import Archive
 from kokoro.core.history import apply_live, inherited_prefix
@@ -90,6 +90,7 @@ class Space:
             CREATE TABLE IF NOT EXISTS definitions(
             id TEXT PRIMARY KEY,file TEXT UNIQUE,enabled INTEGER,body TEXT);
             CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, sid TEXT UNIQUE, thread TEXT UNIQUE);
+            CREATE TABLE IF NOT EXISTS team_scope(lead TEXT PRIMARY KEY, observer TEXT);
             CREATE TABLE IF NOT EXISTS peer_keys(
                 sid TEXT, request_id TEXT, signature TEXT, receipt TEXT, PRIMARY KEY(sid,request_id));
             CREATE TABLE IF NOT EXISTS reworks(
@@ -112,7 +113,7 @@ class Space:
         """)
         # Additive migration for existing Spaces. Preserve SIDs, turns and timer receipts.
         migrations = {
-            "agents": dict(parent_sid="TEXT", owner_sid="TEXT", decision_sid="TEXT", goal="TEXT",
+            "agents": dict(parent_sid="TEXT", observer_sid="TEXT", owner_sid="TEXT", decision_sid="TEXT", goal="TEXT",
                            patrol_sid="TEXT", patrol_due="REAL", naming_id="TEXT", closed_at="REAL",
                            pinned="INTEGER DEFAULT 0"),
             "messages": dict(retire="INTEGER", rework="TEXT", decision="TEXT", started="REAL", sender_sid="TEXT",
@@ -132,6 +133,7 @@ class Space:
             CREATE UNIQUE INDEX IF NOT EXISTS one_patrol ON agents(patrol_sid) WHERE patrol_sid IS NOT NULL;
             CREATE INDEX IF NOT EXISTS patrol_clock ON agents(patrol_due) WHERE patrol_due IS NOT NULL;
         """)
+        self.scope = self.one("SELECT lead,observer FROM team_scope")
         chat.init(self.db)
         self.client = None
         self.loaded = set()
@@ -205,6 +207,8 @@ class Space:
         row = self.one("SELECT * FROM agents WHERE name=?", name)
         role = decision.ROLE if row and row["decision_sid"] else None
         config = {"agents.enabled": False}
+        if self.scope and row and row["owner_sid"]:
+            role = "你是被动实验 Worker。按负责人委托执行，只在最终答复汇报，系统会自动回传。不要设置心跳、主动联络或查阅其他会话。"
         if row and row["patrol_sid"]:
             role = patrol.ROLE
             _, goal = patrol.binding(self, row)
@@ -421,6 +425,7 @@ class Space:
             shared=str(self.archive.root),
             supports_workers=True,
             supports_heartbeat=True,
+            supports_team_scope=True,
             supports_decisions=True,
             supports_patrol=True,
         )
@@ -522,6 +527,8 @@ class Space:
             return chat.handle(self, data, sender)
         if op == "list":
             return dict(self._overview(self._pending()), self=sender, supports_return_result=True, supports_team=True)
+        if op == "team-scope" and sender == "user":
+            return team_scope.enable(self, data)
         if op == "team" and sender == "user":
             return self.team(data.get("sid"), data.get("selected"), data.get("detail"))
         if op in ("goal-pause", "goal-resume") and sender == "user":
@@ -564,7 +571,7 @@ class Space:
                 raise RequestError("只能解除自己的 Worker")
             with self.db:
                 rework.revoke(self, worker["sid"])
-                self.db.execute("UPDATE agents SET owner_sid=NULL WHERE sid=?", (worker["sid"],))
+                self.db.execute("UPDATE agents SET owner_sid=NULL, observer_sid=NULL WHERE sid=?", (worker["sid"],))
                 released = self.agent(name)
                 self.archive.bind(released)
             self.archive.emit("worker.released", name)
@@ -785,6 +792,10 @@ class Space:
         if op == "timer" and (active["sender"] != "user" or active["timer_id"]):
             raise RequestError("转发或定时任务不能创建定时器")
         twin = self.agent(active["name"])
+        if self.scope:
+            result = team_scope.peer(self, twin, data)
+            if result is not None:
+                return result
         if twin["patrol_sid"] and op not in ("list", "read", "status"):
             raise RequestError("巡检报告由后台转交，派工和验收由决策分身负责")
         if op in ("heartbeat", "retire"):

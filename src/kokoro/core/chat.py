@@ -80,6 +80,8 @@ def selected(data):
 
 def eligible(s, sid):
     agent = s.by_sid(sid)
+    if s.scope and agent["owner_sid"]:
+        raise Conflict("被动实验 Worker 不参与聊天")
     if agent["closed_at"] or agent["patrol_sid"]:
         raise Conflict(f"{agent['name']} 已关闭或仅限巡检，请重新选择")
     return agent["name"]

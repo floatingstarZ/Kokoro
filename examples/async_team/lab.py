@@ -16,11 +16,12 @@ from pathlib import Path
 def start(api, prompts):
     """Only initialize a fresh team. Master creates its own Worker after alignment."""
     status = api("list")
-    if not status.get("supports_heartbeat"):
+    if not status.get("supports_team_scope"):
         raise ValueError("请先升级此 Space 的 KoKoRo 后台")
-    if any(a["name"] in (*prompts, "Servant") for a in status["agents"]):
-        raise ValueError("已有实验角色，请检查现有会话，不重复投递")
+    if status["agents"]:
+        raise ValueError("请使用独立空白 Space，不在现有会话中重复投递")
     team = {name: api("create", name=name)["sid"] for name in prompts}
+    api("team-scope", lead=team["Master"], observer=team["Steward"])
     room = api("chat-create", title="实验讨论", members=list(team.values()))["room"]
     for name, sid in team.items():
         api("send", sid=sid, text=f"实验群 {room}\n{prompts[name]}", request_id="start-" + sid)
