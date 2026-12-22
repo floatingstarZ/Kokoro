@@ -211,6 +211,9 @@
   border-left:3px solid var(--ch-accent);border-radius:4px;padding:5px 8px;margin-bottom:6px;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap
 }
+#chat .ch-excerpt{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;overflow:hidden;text-align:left;line-height:1.4}
+#chat .ch-source{display:inline-flex;max-width:75%;vertical-align:top;white-space:nowrap}
+#chat .ch-excerpt small{display:inline;white-space:nowrap;color:inherit;opacity:.75;font-size:11px}
 #chat #chOriginal{width:min(500px,94vw);max-height:86dvh;padding:16px 18px;overflow:auto;overscroll-behavior:contain}
 #chOriginal>div+div{margin-top:12px}
 #chat .ch-original-text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.7;margin:8px 0}
@@ -237,9 +240,31 @@
  #chat #chPicker .ch-face{height:30px;width:30px}
  #chat #chText{height:58px}
 }
+@media(max-width:360px){
+ #chat #chTitle{padding-inline:2px;font-size:14px}
+ #chat #chTrace{padding-inline:3px}
+}
+/* Let the picker share the available height with the conversation. */
+@media(height < 640px){
+ #chat .ch-main:has(#chText:focus,#chPicker:not([hidden])) :is(#chPresence,#chNotice){display:none}
+ #chat #chPicker{position:static;width:100%;max-height:max(84px,25dvh);margin-bottom:4px;padding:3px;box-shadow:none;border-radius:8px}
+ #chat #chPicker button{min-height:38px;padding:4px 6px}
+}
+@media(max-width:700px) and (height < 640px){
+ #chat .ch-main:has(#chText:focus,#chPicker:not([hidden])) #chTitle{position:relative;padding-block:2px 16px}
+ #chat .ch-main:has(#chText:focus,#chPicker:not([hidden])) #chTitle:after{content:"我 · 离线";position:absolute;bottom:2px;left:3px;color:var(--ch-dim);font-size:11px;font-weight:400;line-height:14px}
+}
 @media(max-height:480px){
  #chRooms #chStart:before{display:none}
  #chat #chText{height:34px}
  #chat #chWrite{padding-block:5px}
- #chat #chPicker{max-height:32dvh}
+ #chat .ch-main>.ch-head{min-height:44px}
+ #chat #chFeed{padding-bottom:8px}
+ #chat #chLatest{min-height:28px;padding-block:3px}
+}
+@media(max-width:700px) and (max-height:480px){
+ #chat #chWrite:has(#chPicker [data-at]){display:flex;flex-wrap:wrap;align-items:center}
+ #chat #chQuote,#chat #chFailed{width:100%}
+ #chat #chWrite:has(#chPicker [data-at]) #chText{flex:1;margin:0}
+ #chat #chWrite:has(#chPicker[hidden]) #chText:not(:placeholder-shown){field-sizing:content;height:auto;min-height:34px;max-height:58px}
 }

@@ -23,7 +23,7 @@ async function launch(browser,width,dark=false){
   return {p,open,back,api,shot,done};
 }
 async function exercise(browser,width){
-  const {p,open,back,done}=await launch(browser,width);
+  const {p,open,back,shot,done}=await launch(browser,width);
   assert.equal(await p.getAttribute("#chGroups","aria-pressed"),"true");
   assert.equal(await p.locator("[data-dm]").count(),0);
   await p.fill("#chFind","向导");await open();
@@ -35,9 +35,29 @@ async function exercise(browser,width){
   assert.match(await intro.innerText(),/安装检查 · 排队中/);
   if(width===320){
     await intro.locator(".ch-reply").tap();
+    await p.tap("#chAt");
+    await p.setViewportSize({width,height:340});
+    await p.waitForSelector("#chPicker [data-at=b]");
+    assert(await p.evaluate(()=>{
+      const feed=document.getElementById("chFeed").getBoundingClientRect();
+      const list=document.getElementById("chPicker");
+      return feed.height>=50&&feed.bottom<=list.getBoundingClientRect().top&&list.scrollHeight>list.clientHeight&&
+        ["chQuoteOpen","chText","chSend"].every(id=>document.getElementById(id).getBoundingClientRect().bottom<=innerHeight);
+    }));
+    assert.match(await p.textContent("#chQuoteOpen"),/^向导 · 大家好.*引用 #\d+$/u);
+    await shot("short-mention");
+    await p.tap("#chQuoteOpen");
+    await p.waitForSelector("#chOriginal .ch-original-text:has-text('大家好')");
+    await p.tap("#chOriginal [data-hide]");
+    await p.tap("#chAt");await p.tap("#chCancelQuote");
+    assert(!await p.isVisible("#chQuote"));
+    await p.fill("#chText","");
+    await intro.locator(".ch-reply").tap();
     await p.tap("#chAlsoAt");
     assert.equal(await p.inputValue("#chText"),"@向导 ");
     await p.tap("#chCancelQuote");
+    await p.setViewportSize({width,height:640});
+    await p.waitForSelector("#chNotice");
     await p.fill("#chText","");
     await p.tap("#chAt");
     await p.tap('#chPicker [data-at="b"]');
@@ -693,7 +713,7 @@ async function composer(browser){
   // Quoting the announcement must not inherit its mentions or create a reply.
   const source=await api({action:"chat-send",room,kind:"notice",text:"@所有人 @不存在 @向导 明天复查",targets:[]});
   await refresh(p);
-  const quote='[data-quote="'+source.id+'"]',preview="引用 #"+source.id+" · 主人 · ＠所有人 ＠不存在 ＠向导 明天复查";
+  const quote='[data-quote="'+source.id+'"]',preview="主人 · ＠所有人 ＠不存在 ＠向导 明天复查 引用 #"+source.id;
   await p.click(quote);
   assert.equal(await p.textContent("#chQuoteOpen"),preview);
   assert.match(await p.innerText("#chHint"),/引用不通知/);

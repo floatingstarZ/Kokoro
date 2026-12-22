@@ -2,7 +2,7 @@
 (()=>{
   const box=$("chat");
   if(!box)return;
-  const compact=matchMedia("(max-width:700px)");
+  const compact=matchMedia("(max-width:700px)"), shortScreen=matchMedia("(height < 640px)");
   const receipts={...states,accepted:"已插入",answered:"已回复",unanswered:"未单独回复",removed:"已移除"};
   const drafts=new Map(), sending=new Map(), failures=new Map();
   let viewer="user", contacts=false, rooms=[], room=null, trace=false;
@@ -200,14 +200,15 @@
   function excerpt(p){
     // Keep copied previews harmless if pasted into a new draft.
     const text=Array.from((reference(p)?.text||p.body).replace(/\s+/g," "));
-    return (author(p)+" · "+text.slice(0,48).join("")+(text.length>48?"…":"")).replaceAll("@","＠");
+    return {by:author(p).replaceAll("@","＠"),text:text.slice(0,48).join("").replaceAll("@","＠")+(text.length>48?"…":"")};
   }
+  const quoteLabel=({by,text},ref)=>`<span class="ch-excerpt"><span class="ch-source">${label(by)}</span> · ${esc(text)} <small>${esc(ref)}</small></span>`;
   function resolveReferences(){
     for(const btn of rows.querySelectorAll("[data-ref]:not([data-resolved])")){
       const p=view.nodes.get(Number(btn.dataset.ref))?.post;
       if(!p)continue;
       btn.dataset.resolved="";
-      btn.textContent+=" · "+excerpt(p);
+      btn.innerHTML=quoteLabel(excerpt(p),btn.textContent);
     }
   }
   function bubble(p){
@@ -641,7 +642,7 @@
     input.value=draft?.text||"";
     urgent.checked=!!draft?.urgent;
     $("chQuote").hidden=$("chFailed").hidden=true;
-    put("chQuoteOpen","");put("chFailedText","");put("chHint","");
+    replace("chQuoteOpen","");put("chFailedText","");put("chHint","");
     if(writable())writerStatus();
   }
   function writerStatus(){
@@ -649,7 +650,7 @@
     const {targets,issue}=addressing(draft);
     const quote=draft?.quote;
     set($("chQuote"),"hidden",!quote);
-    put("chQuoteOpen",quote?"引用 #"+quote.id+" · "+quote.preview:"");
+    replace("chQuoteOpen",quote?quoteLabel(quote.preview,"引用 #"+quote.id):"");
     set($("chAlsoAt"),"hidden",!quote||!room.title||!canMention(quote.sid)||targets.includes(quote.sid));
     set($("chFailed"),"hidden",!fail);
     put("chFailedText",fail?fail.message+(fail.draft===draft?"":" · "+fail.draft.text.slice(0,38)):"");
@@ -1115,12 +1116,19 @@
   };
   input.onkeyup=e=>{if(!composing(e)&&["ArrowLeft","ArrowRight","Home","End"].includes(e.key))showPicker()};
   picker.onmousedown=e=>e.preventDefault();
-  box.addEventListener("pointerdown",e=>{
+  // Restoring the short-screen header on blur can move a history button
+  // between mousedown and click. Keep focus until its action runs.
+  box.querySelector(".ch-history").onmousedown=e=>{
+    if(shortScreen.matches&&document.activeElement===input&&e.target.closest("button,summary"))e.preventDefault();
+  };
+  // On short screens closing the picker moves the quote controls. Wait until
+  // the tap has a click target, then dismiss before the button's own action.
+  box.addEventListener("click",e=>{
     if(!picker.hidden&&!e.target.closest("#chPicker,#chText")){
       hidePicker();
       if(writable())writerStatus();
     }
-  });
+  },true);
   // Native search fields normally consume Escape to clear the query first.
   // Here it should unwind just the top layer, even after focus has moved.
   box.addEventListener("keydown",e=>{
