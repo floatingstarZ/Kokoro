@@ -583,12 +583,26 @@
   const packed=d=>(d.quote?"「引用 #"+d.quote.id+"」\n":"")+d.text.trim();
   // Match chat.mentions, including punctuation before @ and dots in names.
   const requested=text=>new Set([...text.matchAll(/(?<![\p{L}\p{N}_@])@([\p{L}\p{N}_.-]+)/gu)].map(m=>m[1]));
+  // Keep a resolved mention bound while its token survives edits and polls.
+  // A second person may have taken the old name since it was picked.
+  function bindMentions(text,old,picked){
+    const bound=new Map(),names=requested(text);
+    if(!room.title||!names.size)return bound;
+    for(const [name,sid] of old||[])if(names.has(name))bound.set(name,sid);
+    for(const sid of available(room)){
+      const name=nickname(sid);
+      if(name!=="所有人"&&names.has(name)&&(!bound.has(name)||sid===picked))bound.set(name,sid);
+    }
+    return bound;
+  }
   function addressing(draft){
     const names=requested(draft?.text||"");
     const all=names.has("所有人"), candidates=available(room);
     const targets=candidates.filter(s=>!room.title||all||names.has(nickname(s))).sort();
     let issue="";
     if(!room.title&&!targets.length)issue="对方已关闭，暂不能发送";
+    else if(draft&&[...draft.bound].some(([name,sid])=>!targets.includes(sid)||nickname(sid)!==name))
+      issue="成员有变，请重新点名";
     else if(room.title&&!all&&names.size!==targets.length)issue="请核对点名，名字后留空格";
     else if(draft?.urgent&&targets.length!==1)issue="加急请指定一位成员";
     if(draft?.quote&&Array.from(packed(draft)).length>8000)issue="含引用最多 8000 字";
@@ -623,15 +637,18 @@
     $("chHint").classList.toggle("ch-important",!choosing&&(!!issue||!!room.title&&!!targets.length));
     put("chHint",hint);
   }
-  function compose(e,quote){
+  function compose(e,quote,picked){
     if(!writable())return;
     const old=drafts.get(room.id),editing=old&&sending.get(room.id)===old&&input.value!==old.text;
     if(editing)urgent.checked=false;
     const text=input.value;
     if(quote===undefined)quote=editing?null:old?.quote;
-    if(old?.text!==text||old?.urgent!==urgent.checked||old?.quote!==quote){
+    if(picked||old?.text!==text||old?.urgent!==urgent.checked||old?.quote!==quote){
       if(!text&&!quote&&!urgent.checked)drafts.delete(room.id);
-      else drafts.set(room.id,{text,quote,urgent:urgent.checked,key:crypto.randomUUID()});
+      else{
+        const bound=bindMentions(text,editing?null:old?.bound,picked);
+        drafts.set(room.id,{text,quote,bound,urgent:urgent.checked,key:crypto.randomUUID()});
+      }
     }
     if(!view.ime&&!e?.isComposing)showPicker();
     else writerStatus();
@@ -692,7 +709,7 @@
     const insert=(token||!prefix||/[^\p{L}\p{N}_@]$/u.test(prefix)?"":" ")+"@"+(name?name+" ":"");
     input.setRangeText(insert,token?.index??input.selectionStart,input.selectionEnd,"end");
     input.focus({preventScroll:true});
-    compose();
+    compose(null,undefined,sid);
   }
 
   // Member search and announcements are independent actions. None of the

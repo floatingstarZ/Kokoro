@@ -578,6 +578,21 @@ async function composer(browser){
   assert(await p.locator("#chFeed").evaluate(f=>f.scrollWidth<=f.clientWidth));
   await p.click("#chLatest");
   assert(await p.locator("#chFeed").evaluate(f=>Math.abs(f.scrollHeight-f.clientHeight-f.scrollTop)<2));
+  // Selected names must not follow a reassignment to a different SID.
+  const oldName="验收协作组-数据清理.记录核验_0";
+  await type("@验收");await p.click("#chPicker [data-at=r0]");
+  await p.keyboard.insertText("请核对");
+  const beforeRename=sends().length;
+  await api({action:"rename",sid:"r0",name:oldName,new_name:"原验收人"});
+  await api({action:"rename",sid:"r1",name:"验收协作组-数据清理.记录核验_1",new_name:oldName});
+  await p.waitForFunction(name=>data.bySid.get("r1").name===name,oldName,{timeout:8000});
+  await p.keyboard.insertText("一遍");await press("Enter");
+  assert(await p.isDisabled("#chSend"));
+  assert.match(await p.innerText("#chHint"),/重新点名/);
+  assert.equal(sends().length,beforeRename);
+  await type("@原验");await press("Enter");await p.keyboard.insertText("请核对");
+  await press("Enter");await sent();
+  assert.deepEqual(sends().at(-1).targets,["r0"]);
   await p.click("#chContacts");await p.fill("#chFind","仅限私聊");
   assert.equal(await p.locator("#chRooms .ch-row").count(),1);
   await p.press("#chFind","ArrowDown");
