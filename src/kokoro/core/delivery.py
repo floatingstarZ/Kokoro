@@ -33,7 +33,7 @@ def dispatch(space, m):
     state, turn, error = "failed", None, ""
     try:
         tid = space.load(m["name"])
-        text = m["body"]
+        text = chat.delivery_text(space, m)
         if m["sender"] != "user" and not m["id"].startswith("chat-") and not (m["timer_id"] or "").startswith("heartbeat-"):
             text = f"[KoKoRo peer: {m['sender']}]\n{text}"
             if m["return_result"]:

@@ -328,6 +328,31 @@ class PeerLab(web_checks.WebLab):
         self.assertEqual(self.s.history("dev")[-1]["reply_to"], job)
         self.assertFalse(self.s.schedules())
 
+    def test_chat_history(self):
+        sid = self.s.agent("dev")["sid"]
+        room = self.s.action(dict(action="chat-create", title="实验群", members=[sid]))["room"]
+        for i in range(104):
+            self.s.action(dict(action="chat-send", room=room, text=f"line-{i}"))
+        self.s.action(dict(action="chat-send", room=room, text="@dev 看看"))
+        self.until(lambda: len(self.server.inputs) == 1)
+        def history(*args):
+            return subprocess.check_output(
+                [sys.executable, self.server.script, "chat-history", *args], text=True, timeout=10,
+                env=dict(os.environ, KOKORO_PORT=str(self.http.server_port), CODEX_THREAD_ID=self.s.agent("dev")["thread"]),
+            ).splitlines()
+        page = history()
+        self.assertEqual(len(page), 11)
+        self.assertIn("主人 · @dev 看看", page[-2])
+        self.assertNotIn("chat-inbox", str(page))
+        lines = page[:-1]
+        for _ in range(2):
+            page = history("--before", page[-1].split()[-1], "--limit", "50")
+            lines = [line for line in page if line.startswith("#")] + lines
+        self.assertEqual([line.split(" · ")[-1] for line in lines], [f"line-{i}" for i in range(104)] + ["@dev 看看"])
+        self.assertEqual(self.s.action(dict(action="chat-inbox"), sender="dev")["rooms"][0]["unread"], 105)
+        self.server.release.set()
+        self.until(lambda: self.done("dev", 1))
+
     def test_chat_retire(self):
         sid = self.s.agent("dev")["sid"]
         room = self.s.action(dict(action="chat-create", title="实验群", members=[sid]))["room"]

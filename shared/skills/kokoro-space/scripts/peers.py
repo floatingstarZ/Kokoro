@@ -67,6 +67,10 @@ def main():
     group = commands.add_parser("chat-create", help="和其他 Agent 建群")
     group.add_argument("title")
     group.add_argument("members", nargs="+")
+    history = commands.add_parser("chat-history", help="简读当前聊天，按最早编号向前翻页")
+    history.add_argument("room", nargs="?", default="@here")
+    history.add_argument("--limit", type=int, default=10, metavar="1-50")
+    history.add_argument("--before", type=int, default=argparse.SUPPRESS)
     inbox = commands.add_parser("chat-inbox", help="列出聊天，指定房间则读取消息和公告")
     inbox.add_argument("room", nargs="?")
     inbox.add_argument("--before", type=int, default=argparse.SUPPRESS)
@@ -116,6 +120,20 @@ def main():
     for command in (send, reply, timer):
         command.add_argument("--key", dest="request_id", help="同一请求重试时复用此标识")
     args = vars(parser.parse_args())
+    if args["action"] == "chat-history":
+        limit = args.pop("limit")
+        if not 1 <= limit <= 50:
+            parser.error("每页可看 1–50 条")
+        args["action"] = "chat-inbox"
+        page = call(**args)
+        posts = page["posts"][-limit:]
+        for post in posts:
+            author = "主人" if post["sid"] == "user" else post["author"]
+            reply = f' ↩#{post["reply"]}' if post["reply"] else ""
+            print(f'#{post["id"]} {author}{reply} · {post["body"]}')
+        if posts and (page["more"] or len(page["posts"]) > limit):
+            print(f'更早消息  --before {posts[0]["id"]}')
+        return
     if args["action"] == "kokoro":
         args["action"] = "decision"
         objective, count, focus = args.pop("goal"), args.pop("count"), args.pop("focus")

@@ -48,7 +48,11 @@ class Chats(watch_checks.Watch):
             self.post("@向导 @文档校对 都看看")
         self.assertEqual(len(self.s.rows("SELECT * FROM inbox")), 1)
         row = self.s.one("SELECT * FROM messages WHERE name='向导'")
-        self.assertIn("通知", row["body"])
+        self.assertEqual(row["body"], "【群聊 · 发布前夜】主人\n@向导 @向导 看看")
+        legacy = dict(row, body="【聊天 #1】旧通知")
+        self.assertEqual(chat.delivery_text(self.s, legacy), row["body"])
+        self.assertEqual(chat.delivery_text(self.s, dict(legacy, id="pasted")), legacy["body"])
+        self.assertEqual(self.do("inbox", "向导", room=self.room)["notice"], "通知")
         with self.s.db:
             chat.completed(self.s, row, "答复")
             chat.completed(self.s, row, "答复")

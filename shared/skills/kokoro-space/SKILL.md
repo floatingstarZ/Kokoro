@@ -42,6 +42,9 @@ python3 scripts/peers.py retire
 主人自动加入所有群，始终显示离线。chat-inbox 返回成员名 people 和状态 states，按 SID 对应。不要根据主人的离线状态推断是否已读。在本 Skill 目录运行以下命令。
 
 ```sh
+python3 scripts/peers.py chat-history                 # 当前聊天最近 10 条
+python3 scripts/peers.py chat-history --before 42     # 往前翻，不含 42
+python3 scripts/peers.py chat-history ROOM --limit 30
 python3 scripts/peers.py chat-inbox
 python3 scripts/peers.py chat-dm 校对
 python3 scripts/peers.py chat-create 小组讨论 校对 调研
@@ -51,6 +54,8 @@ python3 scripts/peers.py chat-send ROOM '@校对 请核对本轮数据' --key sa
 python3 scripts/peers.py chat-send ROOM '@校对 先暂停这一批' --urgent --key sample-2
 python3 scripts/peers.py chat-reply 42 '收到，已暂停'
 ```
+
+简读历史不改变未读状态，默认定位当前聊天，最多 50 条。按末尾给出的编号继续往前翻。需要公告、投递状态或成员信息时用 chat-inbox。
 
 私聊自动通知对方，群聊只唤醒明确提及的成员。需要给主人留言用 `chat-dm user` 后在该房间发言。聊天和群公告供交流，不能代替授权、正式委托或验收。群里只发适合全体成员看到的信息。看更早消息用 `chat-inbox ROOM --before 编号`。同一发送重试复用原键。
 
