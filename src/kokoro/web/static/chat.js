@@ -44,10 +44,11 @@
     return '<i class="ch-group" aria-hidden="true">'+r.members.slice(0,4).map(s=>person(nickname(s))).join("")+'</i>';
   }
   const empty=t=>'<div class="ch-empty">'+esc(t)+'</div>';
-  function put(id,text){
-    const el=$(id);
-    if(el.textContent!==text)el.textContent=text;
+  // Polling the same snapshot should leave focus, selection and the DOM intact.
+  function set(el,key,value){
+    if(el[key]!==value)el[key]=value;
   }
+  const put=(id,text)=>set($(id),"textContent",text);
   const tell=msg=>put("chError",msg||"");
   const failure=e=>e.name==="NetworkError"||e.status===200||e.status>=500;
   const message=e=>failure(e)?"连接中断，请稍后重试":e.message;
@@ -117,11 +118,11 @@
     for(const [i,tab] of [$("chGroups"),$("chContacts")].entries()){
       const count=rooms.reduce((n,r)=>n+(Boolean(r.title)===(i===0)?r.unread:0),0);
       const badge=tab.querySelector("em");
-      tab.setAttribute("aria-pressed",i===+contacts);
-      badge.hidden=!count;
-      if(badge.textContent!==String(count))badge.textContent=String(count);
+      set(tab,"ariaPressed",String(i===+contacts));
+      set(badge,"hidden",!count);
+      set(badge,"textContent",String(count));
     }
-    $("chFind").placeholder=contacts?"搜索联系人":"搜索群名或群成员";
+    set($("chFind"),"placeholder",contacts?"搜索联系人":"搜索群名或群成员");
     const listed=new Set();
     const recent=rooms.map(r=>{
       if(contacts===Boolean(r.title))return "";
@@ -210,11 +211,25 @@
       if(rows.children[mid].getBoundingClientRect().bottom<=top)lo=mid+1;
       else hi=mid;
     }
-    const node=rows.children[lo]?.lastElementChild;
-    return node&&{node,y:node.getBoundingClientRect().top-top};
+    const row=rows.children[lo],node=row?.lastElementChild;
+    return node&&{row,node,y:node.getBoundingClientRect().top-top};
+  }
+  // A reply or a cancelled job can change receipts long after the original
+  // leaves the latest 50 posts. Recheck at most one visible page while reading.
+  function pendingBefore(first){
+    if(view.follow||!first||trace)return;
+    let before;
+    const limit=feed.getBoundingClientRect().bottom;
+    for(let el=anchor()?.row;el&&el.post.id<first.id;el=el.nextElementSibling){
+      if(el.getBoundingClientRect().top>=limit)break;
+      if(el.post.targets.some(t=>t.state!=="answered"))before=el.post.id+1;
+    }
+    return before;
   }
   function restore(a){
-    if(a?.node.isConnected)feed.scrollTop+=a.node.getBoundingClientRect().top-feed.getBoundingClientRect().top-a.y;
+    if(!a?.node.isConnected)return;
+    const delta=a.node.getBoundingClientRect().top-feed.getBoundingClientRect().top-a.y;
+    if(Math.abs(delta)>.5)feed.scrollTop+=delta;
   }
   function separator(el){
     if(!el||trace)return;
@@ -227,7 +242,7 @@
   function updateItem(el,p){
     if(el.post&&!trace){
       const at=el.querySelector('[data-at]');
-      if(at)at.disabled=observing()||!room.title||p.sid===viewer||!room.members.includes(p.sid)||!eligible(p.sid);
+      if(at)set(at,"disabled",observing()||!room.title||p.sid===viewer||!room.members.includes(p.sid)||!eligible(p.sid));
       if(!p.targets.length)return;
       const status=delivery(p.targets), meta=el.querySelector(".ch-status");
       if(meta&&status!==el.status){
@@ -270,14 +285,14 @@
       if(!trace)resolveReferences();
     }
     if(first||older)v.more=more;
-    $("chOlder").hidden=!v.more;
-    $("chEmpty").hidden=!!v.nodes.size;
+    set($("chOlder"),"hidden",!v.more);
+    set($("chEmpty"),"hidden",!!v.nodes.size);
     if(!v.nodes.size)put("chEmpty",trace?"还没有协作记录":room.title?"输入 @ 邀请成员回复":"发一条消息开始对话");
   }
   function latest(){
     if(!room||!view.ready)return;
     if(view.follow)view.newCount=0;
-    $("chLatest").hidden=view.follow;
+    set($("chLatest"),"hidden",view.follow);
     put("chLatest",view.newCount?view.newCount+" 条新消息 ↓":"回到最新 ↓");
   }
   function bottom(){
@@ -286,6 +301,14 @@
     latest();
     scheduleMark();
   }
+  // Expanding text or receipts can move the end without scrolling the feed.
+  rows.addEventListener("toggle",()=>{
+    if(current(view)&&view.ready){
+      view.follow=atEnd();
+      latest();
+      scheduleMark();
+    }
+  },true);
   new ResizeObserver(()=>{
     if(current(view)&&view.ready&&view.follow)bottom();
   }).observe(feed);
@@ -293,7 +316,13 @@
   const entries=result=>trace?result.events:result.posts;
   function unavailable(v,e){
     if(!current(v))return;
-    if(room&&(e.status===400||e.status===404)){
+    if(e.status===403||e.status===404){
+      rooms=[];
+      loadingIndex=false;
+      if(room||box.querySelector("dialog[open]"))navigate(null);
+      else sidebar();
+      tell(message(e));
+    }else if(room&&e.status===400){
       rooms=rooms.filter(r=>r.id!==room.id);
       navigate(null);
       tell("已无法访问这段聊天");
@@ -373,6 +402,7 @@
         const target=rooms.find(r=>r.id===v.openId);
         v.openId=null;
         if(target)return navigate(target,false,{preview:v.preview});
+        v.preview=false;
       }
       else if(v.preview&&!room&&!compact.matches&&!contacts&&!$("chFind").value&&!box.querySelector("dialog[open]")){
         // Desktop can show the most recent group without acknowledging it.
@@ -413,24 +443,32 @@
         // The membership window changed, e.g. removed and re-added between polls.
         return navigate(room,trace);
       }
+      const before=pendingBefore(batch[0]);
+      const older=before&&await page(before);
+      if(!valid())return;
       const follow=!v.ready||v.follow&&atEnd(), a=follow?null:anchor();
+      if(older)for(const p of older.posts){
+        const el=v.nodes.get(p.id);
+        if(el)updateItem(el,p);
+      }
       v.follow=follow;
       put("chTitle",title(room)+(room.title?" ("+room.members.length+") ›":""));
-      $("chTitle").title=room.title?title(room)+" · 查看成员与公告":title(room);
-      $("chPresence").hidden=false;
+      set($("chTitle"),"title",room.title?title(room)+" · 查看成员与公告":title(room));
+      set($("chPresence"),"hidden",false);
       const present=[viewer,...room.members.filter(s=>s!==viewer)];
       replace("chPresence",present.map(s=>`<span class="${s==="user"?"offline":data.bySid.get(s)?.state==="running"?"busy":""}">${esc(s===viewer?"我":nickname(s))} · ${esc(statusOf(s))}</span>`).join(""));
       v.notice=result.notice||"";
-      $("chNotice").hidden=trace||!v.notice;
+      set($("chNotice"),"hidden",trace||!v.notice);
       put("chNotice",v.notice?"群公告　"+v.notice:"");
       roster();
       if(writable())writerStatus();
       merge(v,pages.reverse().flat(),more);
       v.ready=true;
-      $("chTitle").disabled=!room.title||trace;
-      $("chMore").disabled=false;
-      if(follow)feed.scrollTop=feed.scrollHeight;
-      else restore(a);
+      set($("chTitle"),"disabled",!room.title||trace);
+      set($("chMore"),"disabled",false);
+      if(follow){
+        if(feed.scrollHeight-feed.clientHeight-feed.scrollTop>1)feed.scrollTop=feed.scrollHeight;
+      }else restore(a);
       v.top=feed.scrollTop;
       latest();
       scheduleMark();
@@ -549,14 +587,14 @@
     const id=room.id,draft=drafts.get(id),busy=sending.has(id),fail=failures.get(id);
     const {targets,issue}=addressing(draft);
     const quote=draft?.quote;
-    $("chQuote").hidden=!quote;
+    set($("chQuote"),"hidden",!quote);
     put("chQuoteOpen",quote?"引用 #"+quote.id+" · "+quote.preview:"");
-    $("chAlsoAt").hidden=!quote||!room.title||!available(room).includes(quote.sid)||targets.includes(quote.sid);
-    $("chFailed").hidden=!fail;
+    set($("chAlsoAt"),"hidden",!quote||!room.title||!available(room).includes(quote.sid)||targets.includes(quote.sid));
+    set($("chFailed"),"hidden",!fail);
     put("chFailedText",fail?fail.message+(fail.draft===draft?"":" · "+fail.draft.text.slice(0,38)):"");
     put("chRetry",fail&&fail.draft!==draft?"重试原文":"重试");
-    $("chRetry").disabled=busy;
-    $("chSend").disabled=busy||!draft?.text.trim()||!!issue||!!fail&&fail.draft===draft;
+    set($("chRetry"),"disabled",busy);
+    set($("chSend"),"disabled",busy||!draft?.text.trim()||!!issue||!!fail&&fail.draft===draft);
     put("chSend",busy?"发送中…":"发送");
     const choosing=!picker.hidden&&picker.querySelector("[data-at]");
     const hint=choosing?"↑↓ 选择 · Enter 确认":issue||(targets.length&&room.title?"将通知 "+targets.length+" 人":

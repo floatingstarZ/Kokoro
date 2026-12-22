@@ -169,6 +169,7 @@ async function history(browser){
   const index=async as_sid=>(await api({action:"chat-inbox",as_sid})).rooms;
   const group=async sid=>(await index(sid)).find(r=>r.title==="发布前夜");
   const room=(await group()).id;
+  const other=(await index()).find(r=>r.title==="另一组").id;
   const post=text=>api({action:"chat-send",room,text},true);
   const ids=()=>p.locator("#chFeed [data-post]").evaluateAll(a=>a.map(x=>Number(x.dataset.post)));
   const bottom=()=>p.locator("#chFeed").evaluate(f=>Math.abs(f.scrollHeight-f.clientHeight-f.scrollTop)<=1);
@@ -205,11 +206,16 @@ async function history(browser){
     const row=[...f.querySelectorAll("[data-post]")].find(e=>e.getBoundingClientRect().bottom>y);
     return [row.dataset.post,row.getBoundingClientRect().top-y];
   });
-  for(const n of [100,127]){
+  for(const n of [101,128]){
     const earlier=await hold(p,q=>q.before&&q.room===room);
     await p.locator("#chFeed").evaluate(f=>f.scrollTop=88);
     await earlier.hit;
     const [id,top]=await position();
+    if(n===101){
+      await post("翻页时到达");await refresh(p);
+      await p.waitForSelector(".ch-bubble:has-text('翻页时到达')");
+      assert.equal((await group()).unread,1);
+    }
     await earlier.release();
     await p.waitForFunction(n=>document.querySelectorAll("#chFeed [data-post]").length===n,n);
     const [newID,y]=await position();
@@ -224,21 +230,44 @@ async function history(browser){
   });
   const selected=await p.evaluate(()=>String(getSelection()));
   const before=await position();
-  for(let i=0;i<53;i++)await post("突发消息 "+i);
+  for(let i=0;i<53;i++){
+    if(i%10===0)await api({action:"chat-send",room:other,text:"其他房间的消息"});
+    await post("突发消息 "+i);
+  }
   await refresh(p);
   await p.waitForSelector(".ch-bubble:has-text('突发消息 52')");
   assert.deepEqual(await position(),before);
   assert.equal(await p.evaluate(()=>String(getSelection())),selected);
   const all=await ids();
-  assert.equal(all.length,180);
+  assert.equal(all.length,181);
+  assert(!(await p.textContent("#chFeed")).includes("其他房间的消息"));
   assert(all.every((v,i)=>!i||all[i-1]<v));
-  assert.equal((await group()).unread,53);
-  assert.match(await p.innerText("#chLatest"),/53/);
+  assert.equal((await group()).unread,54);
+  assert.match(await p.innerText("#chLatest"),/54/);
   await shot("history-anchor");
   await p.click("#chLatest");
   await p.waitForSelector("#chRooms .chosen em",{state:"detached"});
   assert.equal((await group()).unread,0);
   assert(await bottom());
+  await p.locator("#chFeed").evaluate(f=>f.scrollTop=0);
+  await p.waitForSelector("#chLatest:visible");
+  const first=p.locator(".ch-post").first();
+  assert.match(await first.innerText(),/安装检查 · 排队中/);
+  await api({action:"chat-reply",post:all[0],text:"现在核对完了"},true);
+  await refresh(p);
+  await p.waitForSelector(".ch-status:has-text('安装检查 · 已回复')");
+  assert.match(await first.innerText(),/安装检查 · 已回复/);
+  assert.equal((await group()).unread,1);
+  assert.equal((await ids()).length,182);
+  await p.click("#chLatest");
+  await p.waitForSelector("#chRooms .chosen em",{state:"detached"});
+  await p.fill("#chText","保留这条草稿");await p.click("#chTrace");
+  await p.waitForSelector(".ch-event:has-text('两位成员的协作')");
+  assert(!(await p.innerText("#chFeed")).includes("其他组的协作"));
+  assert(!await p.isVisible("#chWrite"));
+  await p.keyboard.press("Escape");
+  await p.waitForSelector("#chPresence");
+  assert.equal(await p.inputValue("#chText"),"保留这条草稿");
   await p.click("#chMore");await post("弹窗遮挡中");await refresh(p);
   await p.waitForSelector(".ch-bubble:has-text('弹窗遮挡中')",{state:"attached"});
   assert.equal((await group()).unread,1);
@@ -287,6 +316,16 @@ async function members(browser){
   assert.match(await p.innerText("#chConfirm"),/通知 2 人/);
   await p.keyboard.press("Escape");
   assert.equal((await read()).length,2);
+  const lost=await hold(p,q=>q.kind==="announce");
+  await p.click("#chManage .primary");await p.click("#chProceed");
+  await lost.hit;await lost.release(true);
+  await p.waitForSelector("#chManage [role=alert]:has-text('未确认')");
+  await p.click("#chManage .primary");await p.click("#chProceed");
+  await p.waitForSelector("#chManage",{state:"hidden"});
+  const delivered=(await read()).filter(post=>post.kind==="announce");
+  assert.equal(delivered.length,1);
+  assert.deepEqual(delivered[0].targets.map(t=>t.sid).sort(),["a","b"]);
+  await p.click("#chMore");
   await p.click("#chAdd");
   const filter=q=>p.fill("#chSearch",q);
   await filter("文档");await p.press("#chSearch","Enter");
@@ -431,6 +470,18 @@ async function composer(browser){
   await type("请核对，@验收");
   assert.equal(await p.locator("#chPicker button").count(),2);
   await press("ArrowDown");await press("ArrowDown");
+  await p.waitForSelector("#chRooms .chosen em",{state:"detached"});
+  await p.evaluate(()=>{
+    window.changes=[];
+    const observer=new MutationObserver(entries=>window.changes.push(...entries.map(m=>m.type)));
+    for(const id of ["chRows","chWrite"])observer.observe(document.getElementById(id),{subtree:true,childList:true,attributes:true,characterData:true});
+    window.stopWatching=()=>{observer.disconnect();return window.changes};
+  });
+  const unchanged=p.waitForResponse(r=>r.url().endsWith("/api")&&r.request().postDataJSON().room===room);
+  await refresh(p);await (await unchanged).finished();
+  await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.deepEqual(await p.evaluate(()=>window.stopWatching()),[]);
+  assert(await p.locator("#chText").evaluate(el=>el===document.activeElement));
   await shot("mention");
   await press("Enter");
   assert.equal(await value(),"请核对，@验收协作组-数据清理.记录核验_1 ");
@@ -481,6 +532,14 @@ async function composer(browser){
   await p.keyboard.insertText("继续输入");await pending.release();
   await p.waitForSelector("#chSend:enabled");
   assert.equal(await value(),"继续输入");
+  await api({action:"chat-send",room,text:"长记录"+"LibreOffice导入".repeat(80)},true);
+  await refresh(p);
+  await p.waitForSelector(".ch-long");
+  await p.click(".ch-long summary");
+  await p.waitForSelector("#chLatest:visible");
+  assert(await p.locator("#chFeed").evaluate(f=>f.scrollWidth<=f.clientWidth));
+  await p.click("#chLatest");
+  assert(await p.locator("#chFeed").evaluate(f=>Math.abs(f.scrollHeight-f.clientHeight-f.scrollTop)<2));
   await p.click("#chContacts");await p.click(".ch-row:has-text('向导')");
   await p.waitForSelector("#chWrite");
   assert.equal(await value(),"向导的私密草稿");

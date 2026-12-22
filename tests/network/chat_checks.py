@@ -267,7 +267,10 @@ class Chats(watch_checks.Watch):
         self.do("create", title="另一组", members=["c", "d"])
         private = self.do("dm", "向导", name="安装检查")["room"]
         self.do("send", "向导", room=private, text="仅限双方的私聊")
-        question = self.post("@向导 跨页提问")
+        question = self.post("@向导 @安装检查 跨页提问")
+        with self.s.db:
+            self.s.enqueue("peer-in", "向导", "安装检查", "两位成员的协作", None, 1)
+            self.s.enqueue("peer-out", "向导", "文档校对", "其他组的协作", None, 1)
         for i in range(125):
             self.post(f"第 {i:03} 条记录" + ("\n长段落" * 90 if i == 118 else ""), sender="安装检查")
         self.do("reply", "向导", post=question, text="跨页答复")
