@@ -328,6 +328,12 @@ class Chats(watch_checks.Watch):
         self.do("add", room=self.room, members=["c"])
         self.run_browser("compose")
 
+    def test_browser_first_scroll(self):
+        with self.s.db:
+            for i in range(62):
+                self.s.enqueue(f"formal-{i}", "向导", "安装检查", f"核对协作项 {i+1}", None, 1)
+        self.run_browser("first-scroll")
+
     def run_browser(self, mode):
         threading.Thread(target=self.http.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.http.shutdown)

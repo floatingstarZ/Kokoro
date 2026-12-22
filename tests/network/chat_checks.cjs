@@ -1034,6 +1034,41 @@ async function firstGroup(browser){
   assert.equal(await p.locator("#chRooms .ch-row").count(),1);
   await done();
 }
+// The first scroll can arrive on either side of the scroll event for
+// opening the view, before ResizeObserver reports the initial layout.
+async function firstScroll(browser){
+  const {p,open,done}=await launch(browser,1220);
+  const pages=[];
+  p.on("request",r=>{
+    if(!r.url().endsWith("/api"))return;
+    const {action,before}=r.postDataJSON();
+    if(action==="chat-trace"&&before)pages.push(before);
+  });
+  await open();await p.waitForSelector("#chPresence");
+  await p.fill("#chText","保留草稿");
+  for(const frame of [false,true]){
+    await p.evaluate(frame=>{
+      const rows=$("chRows"),feed=$("chFeed");
+      new MutationObserver((_,observer)=>{
+        if(rows.childElementCount!==50||!rows.querySelector(".ch-event"))return;
+        observer.disconnect();
+        window.firstPage={before:rows.firstElementChild.post.seq,gap:feed.scrollHeight-feed.clientHeight-feed.scrollTop};
+        const up=()=>{feed.scrollTop=0};
+        if(frame)requestAnimationFrame(up);else up();
+      }).observe(rows,{childList:true});
+    },frame);
+    await p.click("#chTrace");
+    await p.waitForSelector('[data-refid="formal-8"] summary');
+    const {before,gap}=await p.evaluate(()=>window.firstPage);
+    assert(Math.abs(gap)<=1);
+    assert.deepEqual(pages.splice(0),[before]);
+    assert.equal(await p.locator(".ch-event").count(),62);
+    assert(await p.isVisible("#chLatest"));
+    await p.click("#chTrace");await p.waitForSelector("#chPresence");
+    assert.equal(await p.inputValue("#chText"),"保留草稿");
+  }
+  await done();
+}
 (async()=>{
   const browser=await chromium.launch();
   try{
@@ -1041,6 +1076,7 @@ async function firstGroup(browser){
     else if(process.argv[3]==="short")for(const [w,h] of [[320,568],[390,430]])await shortFeed(browser,w,h);
     else if(process.argv[3]==="first")await firstGroup(browser);
     else if(process.argv[3]==="history")await history(browser);
+    else if(process.argv[3]==="first-scroll")await firstScroll(browser);
     else if(process.argv[3]==="members")await members(browser);
     else if(process.argv[3]==="compose")await composer(browser);
     else for(const width of [1220,390,320])await exercise(browser,width);

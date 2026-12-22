@@ -359,13 +359,14 @@
     latest();
     scheduleMark();
   },true);
-  // Focusing the composer can clamp scrollTop, then the picker shrinks the
-  // feed again. The scroll event arrives before ResizeObserver in that frame.
-  let feedHeight;
-  const resizing=()=>feed.clientHeight!==feedHeight;
+  // Focusing the composer can clamp scrollTop before the picker shrinks the feed.
+  const composerResizing=()=>writable()&&feed.clientHeight!==view.height;
   new ResizeObserver(()=>{
-    feedHeight=feed.clientHeight;
-    if(current(view)&&view.ready&&view.follow)bottom();
+    if(!current(view)||!view.ready)return;
+    // A scroll up can precede its scroll event. Do not undo that move.
+    const follow=view.follow&&(composerResizing()||feed.scrollTop>=view.top);
+    view.height=feed.clientHeight;
+    if(follow)bottom();
   }).observe(feed);
   const page=before=>read({action:trace?"chat-trace":"chat-inbox",room:room.id,before,mark:false});
   const entries=result=>trace?result.events:result.posts;
@@ -425,7 +426,7 @@
     }
   }
   feed.onscroll=()=>{
-    if(!room||!view.ready||view.follow&&resizing())return;
+    if(!room||!view.ready||view.follow&&composerResizing())return;
     const top=feed.scrollTop, up=top<view.top;
     view.top=top;
     view.follow=atEnd();
@@ -520,7 +521,7 @@
       const before=pendingBefore(batch[0]);
       const older=before&&await page(before);
       if(!valid())return;
-      const follow=!v.ready||v.follow&&(resizing()||atEnd()), a=follow?null:anchor();
+      const follow=!v.ready||v.follow&&(composerResizing()||atEnd()), a=follow?null:anchor();
       if(older)for(const p of older.posts){
         const el=v.nodes.get(p.id);
         if(el)updateItem(el,p);
@@ -545,6 +546,8 @@
         if(feed.scrollHeight-feed.clientHeight-feed.scrollTop>1)feed.scrollTop=feed.scrollHeight;
       }else restore(a);
       v.top=feed.scrollTop;
+      // Record the positioned page before its first resize notification.
+      v.height=feed.clientHeight;
       latest();
       scheduleMark();
       if(v.failed)tell("");
