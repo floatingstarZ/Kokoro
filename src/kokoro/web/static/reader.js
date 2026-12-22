@@ -4,7 +4,7 @@ const unknownResult="连接中断，未确认结果，未自动重发。";
 const messageSource=m=>m.timer_id?.startsWith("heartbeat-")?"心跳":m.timer_id?.startsWith("patrol:")?"Goal 巡检":m.timer_id?"触发器"+(m.sender==="user"?"":" · "+m.sender):m.sender==="user"?"你":(m.reply_to?"回信 · ":"来自 ")+m.sender;
 // Older chat deliveries embedded an envelope and operating instructions in the transcript.
 function chatText(m){
-  if(m.id?.startsWith("chat-job-")&&m.body.startsWith("【聊天 #")){
+  if(typeof m.id==="string"&&m.id.startsWith("chat-job-")&&m.body.startsWith("【聊天 #")){
     try{
       const {title,message}=JSON.parse(m.body.split("\n",2)[1]);
       if(typeof title==="string"&&typeof message==="string")return "【"+title+"】\n"+message;
