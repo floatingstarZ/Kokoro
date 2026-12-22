@@ -7,6 +7,13 @@ async function exercise(browser,width){
   await p.addInitScript(key=>sessionStorage.setItem("space-key",key),process.env.TAB_KEY);
   await p.goto(process.argv[2]+"/#agent=a&view=log");
   await p.waitForSelector('#scroll[data-current="a"]');
+  const legacy="【聊天 #1】旧格式\n"+JSON.stringify({title:"示例群",message:"第一行\n第二行"})+"\n投递说明";
+  assert.deepEqual(await p.evaluate(body=>[
+    chatText({id:"chat-job-old",body}),
+    chatText({id:"ordinary",body}),
+    chatText({id:"chat-job-new",body:"【群聊 · 示例群】主人\n"+body}),
+    chatText({id:"chat-job-incomplete",body:"【聊天 #1】"}),
+  ],legacy),["【示例群】\n第一行\n第二行",legacy,"【群聊 · 示例群】主人\n"+legacy,"【聊天 #1】"]);
   if(mobile)await p.click("#toggle");
   await p.click("#chatBtn");
   const open=()=>p.locator(".ch-row").filter({hasText:"发布前夜"}).first().click();
