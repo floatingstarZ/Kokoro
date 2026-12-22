@@ -39,6 +39,32 @@ python3 -m venv .venv
 .venv/bin/python -Bu -m kokoro.web.android --direct wss://phone.example.org/link
 ```
 
+**短暂断线时**，已配对的 App 在前台收到断线通知，或等待状态超过 5 秒无响应，会在只有这一笔状态查询时重连、验证设备并补读一次。补读最多再等 15 秒。发送消息和控制 Goal 不会自动重发。若发送后没有收到回执，先查看会话记录，避免重复提交。
+
+<details>
+<summary>没有公网服务器时，使用 srv.us 固定入口</summary>
+
+[srv.us](https://docs.srv.us/) 用 SSH 公钥和转发编号确定地址。它是第三方单实例服务，能看到通道凭证和连接元数据，服务中断期间手机无法访问。使用前先确认本机 18781 端口空闲，仅供 KoKoRo 手机服务使用。
+
+首次使用时，为手机入口单独创建密钥。若已创建，跳过这一步。保留私钥，不要提交到仓库。
+
+```sh
+mkdir -p "$HOME/.ssh"
+ssh-keygen -t ed25519 -f "$HOME/.ssh/kokoro-phone"
+```
+
+在单独的终端中运行下列命令。首次连接先核实主机身份。记下输出的 HTTPS 域名，在上面的 `--direct` 命令中替换 `phone.example.org`，保留 `wss://` 和 `/link`。
+
+```sh
+ssh -T -i "$HOME/.ssh/kokoro-phone" -o IdentitiesOnly=yes \
+  -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+  -R 1:127.0.0.1:18781 nomatch@srv.us
+```
+
+SSH 退出后入口会离线。重新运行同一条命令并核对域名，原配对仍有效时无需重新扫码。需要自动拉起隧道时，可按[服务方的常驻配置](https://docs.srv.us/#staying-up)管理 SSH 进程。停用时先关闭隧道，再停止手机服务，避免端口被其他程序复用。
+
+</details>
+
 <details>
 <summary>已有公网服务器时，如何固定入口</summary>
 

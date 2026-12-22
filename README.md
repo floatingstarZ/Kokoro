@@ -39,7 +39,7 @@
 | 从昨天的结论接着做 | 在问答旁点 **☆**，打开 **记忆点** 写一句备注。下次按备注找回原文和相邻讨论。 |
 | 反复交代相同的验收要求 | 在 **记录 → 任务模板** 选「独立验收」，或把自己的草稿保存为模板。内容会追加到输入框，修改后再发送。 |
 
-**v0.14.0 开发版** · [macOS 与 Linux 各通过 438 项检查](docs/verification.md#本版验收) · [新手入门与六项变化](docs/v0.14.0/README.md) · [多开与草稿的边界](docs/guide.md#多开和并排看) · [核对正在运行的版本](docs/guide.md#更新已有项目的运行代码)
+**v0.14.0** · [macOS 与 Linux 验收范围](docs/verification.md#合入前复验) · [新手入门与六项变化](docs/v0.14.0/README.md) · [多开与草稿的边界](docs/guide.md#多开和并排看) · [核对正在运行的版本](docs/guide.md#更新已有项目的运行代码)
 
 <details>
 <summary>想看团队的分工、委托和验收证据？展开协作星图</summary>
@@ -313,7 +313,7 @@ PYTHONPATH="$PWD/src" nightly/.venv/bin/python -Bu tests/network/tabs_checks.py 
 
 `main` 提供当前稳定版。每版从公开 `main` 创建独立的 `version/vX.Y.Z` 分支，完成验收后用 Pull Request 合入。
 
-- **验证**　[本版验证入口](docs/verification.md) · [隔离实验](exps/README.md) · [排障](docs/guide.md#排障) · [本版验收](docs/verification.md#本版验收) · [v0.13.0 验收记录](docs/v0.13.0/README.md#公开主线验收)
+- **验证**　[本版验证入口](docs/verification.md) · [隔离实验](exps/README.md) · [排障](docs/guide.md#排障) · [本版验收](docs/verification.md#合入前复验) · [v0.13.0 验收记录](docs/v0.13.0/README.md#公开主线验收)
 - **扩展**　[创建分身](shared/skills/kokoro/SKILL.md) · [协作脚本](shared/skills/kokoro-space/SKILL.md) · [旧版 nightly](nightly/README.md)
 - **研究**　[项目目标](docs/goal/Kokoro.md) · [历史研究与设计归档](docs/archive/README.md)
 
