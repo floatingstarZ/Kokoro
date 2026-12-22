@@ -879,6 +879,28 @@ async function entry(browser){
   assert.deepEqual(calls,[["/terminal","a",true]]);
   await p.keyboard.press("Escape");await p.waitForFunction(()=>cli.ready);
   assert.equal(calls.length,2);
+
+  // The first snapshot may arrive after #agent=a has changed to #chat.
+  // Neither falling back to the log nor a late response may swallow the hash.
+  for(const fields of [{terminal:"attached"},{closed_at:1}]){
+    await p.evaluate(()=>history.replaceState(null,"","#agent=a"));
+    const state=async route=>{
+      if(route.request().postDataJSON().action!=="state")return route.fallback();
+      const response=await route.fetch(),json=await response.json();
+      if(json.agents)Object.assign(json.agents.find(a=>a.sid==="a"),fields);
+      await route.fulfill({response,json});
+    };
+    await p.route("**/api",state);
+    const initial=await hold(p,q=>q.action==="state"&&!q.sid&&!q.state_version);
+    await p.reload();await initial.hit;
+    await p.goto(url);await ready();await initial.release();
+    await p.evaluate(()=>refresh());
+    assert.equal(p.url(),url);assert(await p.isVisible("#chat[open]"));
+    await p.keyboard.press("Escape");
+    await p.waitForFunction(()=>location.hash==="#agent=a&view=log");
+    assert.equal(calls.length,2);
+    await p.unroute("**/api",state);
+  }
   assert.deepEqual(errors,[]);
   await p.close();
 }

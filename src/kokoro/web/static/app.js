@@ -274,7 +274,11 @@ async function refresh(poll=false){
     if(next.unchanged)return renderLive(request.panel,next.system);
     const initial=!data;
     data=snapshot(next);
-    if(initial)restoreDrafts();
+    if(initial){
+      restoreDrafts();
+      // Honor the latest hash before a busy or closed agent triggers another refresh.
+      if(location.hash==="#chat")$("chatBtn").click();
+    }
     if(request.panel==="network"){networkWidth=innerWidth;return drawNetwork()}
     if(selected&&!current()){resetAttention();cli.close();inCLI=true}
     if(!selected && data.agents.length && !inChat()){
@@ -296,7 +300,6 @@ async function refresh(poll=false){
       !inCLI&&a?.terminal==="attached"?"其他窗口正在使用此终端。本页可收发消息。原窗口切到「记录」或断开后，可点「终端」接入。":"";
     notice(error||data.warning||hint||(full?"运行名额已满。请等名额空出后再从终端提交，或切到「记录」排队。":""));
     render();
-    if(initial&&location.hash==="#chat")$("chatBtn").click();
     if(["#triggers","#flow"].includes(location.hash)&&!$("dialog").open){
       const tab=location.hash==="#flow"?"flow":"rules";
       history.replaceState(null,"",location.pathname+location.search);
