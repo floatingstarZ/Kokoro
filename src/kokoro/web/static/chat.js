@@ -483,6 +483,7 @@
         if(!next){navigate(null);tell("已无法访问这段聊天");return}
         if(trace&&room.members.join()!==next.members.join())return navigate(next,true);
         room=next;
+        if(!picker.hidden)updatePicker();
       }
       sidebar();
       if($("chChoose").open)$("chChoose").sync();
@@ -651,6 +652,7 @@
     const targets=candidates.filter(s=>!room.title||all||names.has(nickname(s))).sort();
     let issue="";
     if(!room.title&&!targets.length)issue="对方已关闭，暂不能发送";
+    else if(room.title&&draft?.text.trim()==="@")issue="请先选择成员";
     else if(draft&&[...draft.bound].some(([name,sid])=>!targets.includes(sid)||nickname(sid)!==name))
       issue="成员有变，请重新点名";
     else if(room.title&&!all&&names.size!==targets.length)issue="请核对点名，名字后留空格";
@@ -722,7 +724,7 @@
     if(view){view.caret=null;view.cursor=-1}
     if(picker.hidden)return;
     picker.hidden=true;
-    picker.replaceChildren();
+    replace("chPicker","");
     input.removeAttribute("aria-activedescendant");
     input.removeAttribute("aria-expanded");
   }
@@ -738,17 +740,36 @@
   }
   function showPicker(){
     hidePicker();
+    updatePicker();
+  }
+  function updatePicker(){
     if(!writable())return;
-    if(!room.title||view.ime||!input.value.includes("@"))return writerStatus();
-    view.caret=caret();
-    const token=view.caret>=0&&hit();
-    if(!token)return writerStatus();
+    const pos=room.title&&!view.ime&&input.value.includes("@")?caret():null;
+    const token=pos!==null&&pos>=0&&hit();
+    if(!token){
+      hidePicker();
+      view.caret=pos;
+      return writerStatus();
+    }
+    view.caret=pos;
     const q=token[1].toLowerCase(),name=s=>s==="all"?"所有人":nickname(s);
-    const ids=available(room).filter(s=>name(s)!=="所有人"&&name(s).toLowerCase().includes(q));
-    if("所有人".includes(q)&&!urgent.checked)ids.push("all");
-    picker.innerHTML=ids.map((sid,i)=>`<button id="chOption${i}" role="option" aria-selected="false" tabindex="-1" data-at="${esc(sid)}">
+    const candidates=available(room);
+    const ids=candidates.filter(s=>name(s)!=="所有人"&&name(s).toLowerCase().includes(q));
+    if(candidates.length&&"所有人".includes(q)&&!urgent.checked)ids.push("all");
+    const first=picker.firstElementChild,selected=picker.querySelector('[aria-selected="true"]')?.dataset.at;
+    replace("chPicker",ids.map((sid,i)=>`<button id="chOption${i}" role="option" aria-selected="false" tabindex="-1" data-at="${esc(sid)}">
       ${sid==="all"?'<i class="ch-face tone3">@</i>':person(name(sid))}
-      <span>${esc(name(sid))}</span><small>${sid==="all"?"全群提醒":esc(statusOf(sid))}</small></button>`).join("")||empty("没有匹配的成员");
+      <span>${esc(name(sid))}</span><small>${sid==="all"?"全群提醒":esc(statusOf(sid))}</small></button>`).join("")||empty("没有匹配的成员"));
+    if(first===picker.firstElementChild)return;
+    // A roster refresh may move or remove the highlighted person. Never
+    // transfer their selection to the next row, even for a unique match.
+    if(first){
+      view.cursor=-1;
+      input.removeAttribute("aria-activedescendant");
+      const index=selected==="all"?-1:ids.indexOf(selected);
+      if(index>=0)highlight(index);
+      return writerStatus();
+    }
     picker.hidden=false;
     input.setAttribute("aria-expanded","true");
     picker.scrollTop=0;
@@ -759,7 +780,7 @@
   }
   function mention(sid){
     if(!writable()||!room.title)return;
-    if(sid&&sid!=="all"&&!canMention(sid))return hidePicker();
+    if(sid&&sid!=="all"&&!canMention(sid))return updatePicker();
     const name=sid==="all"?"所有人":sid&&nickname(sid);
     const token=hit(),prefix=input.value.slice(0,input.selectionStart);
     const insert=(token||!prefix||/[^\p{L}\p{N}_@]$/u.test(prefix)?"":" ")+"@"+(name?name+" ":"");
