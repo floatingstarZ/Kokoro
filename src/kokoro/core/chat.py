@@ -23,6 +23,8 @@ def init(db):
         CREATE INDEX IF NOT EXISTS inbox_job ON inbox(job);
         INSERT OR IGNORE INTO members(room,sid) SELECT id,'user' FROM rooms WHERE title IS NOT NULL;
     """)
+    if "joined_after" not in {r[1] for r in db.execute("PRAGMA table_info(members)")}:
+        db.execute("ALTER TABLE members ADD COLUMN joined_after INTEGER NOT NULL DEFAULT 0")
 
 
 def text(value, limit=8000):
@@ -33,7 +35,7 @@ def text(value, limit=8000):
 
 def room_for(s, room, sid):
     row = s.one(
-        """SELECT r.* FROM rooms r JOIN members m ON m.room=r.id
+        """SELECT r.*,m.joined_after FROM rooms r JOIN members m ON m.room=r.id
                    WHERE r.id=? AND m.sid=?""",
         text(room, 100),
         sid,
@@ -41,6 +43,20 @@ def room_for(s, room, sid):
     if not row:
         raise RequestError("未加入该聊天")
     return row
+
+
+def selected(data):
+    ids = data.get("members")
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i != "user" for i in ids):
+        raise RequestError("请选择群成员")
+    return list(dict.fromkeys(ids))
+
+
+def eligible(s, sid):
+    agent = s.by_sid(sid)
+    if agent["closed_at"] or agent["patrol_sid"]:
+        raise Conflict(f"{agent['name']} 已关闭或仅限巡检，请重新选择")
+    return agent["name"]
 
 
 def create(s, data, sid):
@@ -54,27 +70,67 @@ def create(s, data, sid):
         if len(ids) != 2:
             raise RequestError("请选择其他成员")
     else:
-        title = text(data.get("title"), 48)
-        members = data.get("members")
-        if not isinstance(members, list) or not members or not all(isinstance(i, str) for i in members):
-            raise RequestError("请选择群成员")
+        members = selected(data)
         if sid == "user":
-            ids = set(members) | {"user"}
+            ids = members + ["user"]
         else:
-            ids = {"user", sid, *(s.agent(name)["sid"] for name in members)}
-        if len(ids) < 2:
-            raise RequestError("群内至少需要两位成员")
-        ids = sorted(ids)
-        key = uid()
-    for agent in ids:
-        if agent != "user":
-            current = s.by_sid(agent)
-            if current["closed_at"] or current["patrol_sid"]:
-                raise Conflict("成员已关闭或仅限巡检，请重新选择")
+            ids = list(dict.fromkeys([sid, *(s.agent(name)["sid"] for name in members), "user"]))
+            if len(ids) < 3:
+                raise RequestError("请至少选择一位同伴")
+        key, title = uid(), data.get("title")
+    names = [eligible(s, agent) for agent in ids if agent != "user"]
+    if data["action"] != "chat-dm":
+        title = text(title, 48) if title else "、".join(names[:3])[:45] + ("等" if len(names) > 3 else "")
     with s.db:
         s.db.execute("INSERT OR IGNORE INTO rooms(id,title) VALUES (?,?)", (key, title))
         s.db.executemany("INSERT OR IGNORE INTO members(room,sid) VALUES (?,?)", [(key, i) for i in ids])
     return dict(room=key)
+
+
+def manage(s, room, data):
+    if not room["title"]:
+        raise RequestError("私聊不能修改群成员")
+    rid, op = room["id"], data["action"]
+    with s.db:
+        if op == "chat-rename":
+            name = text(data.get("title"), 48)
+            s.db.execute("UPDATE rooms SET title=? WHERE id=?", (name, rid))
+            return dict(room=rid)
+        ids = selected(data)
+        current = {r["sid"] for r in s.rows("SELECT sid FROM members WHERE room=?", rid)}
+        if op == "chat-add":
+            ids = [i for i in ids if i not in current]
+            if not ids:
+                return dict(room=rid)
+            names = [eligible(s, i) for i in ids]
+            last = s.one("SELECT coalesce(max(id),0) FROM posts WHERE room=?", rid)[0]
+            s.db.executemany(
+                "INSERT INTO members(room,sid,seen,joined_after) VALUES (?,?,?,?)",
+                [(rid, i, last, last) for i in ids],
+            )
+            event = " 加入了群聊"
+        else:
+            ids = [i for i in ids if i in current]
+            if not ids:
+                return dict(room=rid)
+            if len(current) - len(ids) < 2:
+                raise Conflict("群内至少保留一位 Agent")
+            names = [s.by_sid(i)["name"] for i in ids]
+            s.db.executemany("DELETE FROM members WHERE room=? AND sid=?", [(rid, i) for i in ids])
+            # Do not interrupt active turns or unrelated work that received a steer.
+            s.db.executemany(
+                """UPDATE messages SET state='cancelled' WHERE state='queued' AND id IN (
+                    SELECT i.job FROM inbox i JOIN posts p ON p.id=i.post
+                    WHERE p.room=? AND i.sid=? AND i.steered IS NULL)""",
+                [(rid, i) for i in ids],
+            )
+            event = " 已移出群聊"
+        s.db.execute(
+            """INSERT INTO posts(room,sid,author,body,ts,kind)
+                        VALUES (?,'user','user',?,?,'membership')""",
+            (rid, "、".join(names) + event, time.time()),
+        )
+    return dict(room=rid)
 
 
 def listing(s, sid):
@@ -119,8 +175,9 @@ def remove_member(s, sid):
 def history(s, room, before):
     posts = s.rows(
         """SELECT id,author,sid,body,ts,kind,reply FROM posts
-        WHERE room=? AND id<? ORDER BY id DESC LIMIT 51""",
+        WHERE room=? AND id>? AND id<? ORDER BY id DESC LIMIT 51""",
         room["id"],
+        room["joined_after"],
         before,
     )
     items = posts[:50][::-1]
@@ -160,15 +217,18 @@ def trace(s, room, before):
     return dict(events=rows[:50][::-1], more=len(rows) > 50)
 
 
-def answer(s, post, sid, body):
+def answer(s, post, sid, body, *, automatic=False):
     target = s.one(
         """SELECT p.* FROM posts p JOIN inbox i ON i.post=p.id
+                      JOIN members m ON m.room=p.room AND m.sid=i.sid AND p.id>m.joined_after
                       WHERE p.id=? AND i.sid=?""",
         post,
         sid,
     )
     if not target:
-        raise RequestError("只能回复发给自己的聊天消息")
+        if automatic:  # The recipient left while its turn was running.
+            return
+        raise RequestError("只能回复当前群中发给自己的消息")
     existing = s.one("SELECT id,body FROM posts WHERE sid=? AND reply=?", sid, post)
     if existing:
         if existing["body"] != body:
@@ -181,7 +241,13 @@ def answer(s, post, sid, body):
         (target["room"], sid, name, body, time.time(), post),
     ).lastrowid
     # Notify an Agent author once. The receipt itself never requests another reply.
-    owner = s.one("SELECT name FROM agents WHERE sid=? AND closed_at IS NULL", target["sid"])
+    owner = s.one(
+        """SELECT name FROM agents a JOIN members m ON a.sid=m.sid
+                     WHERE m.sid=? AND m.room=? AND m.joined_after<? AND closed_at IS NULL""",
+        target["sid"],
+        target["room"],
+        post,
+    )
     if owner:
         s.enqueue(
             "chat-receipt-" + str(key),
@@ -200,7 +266,7 @@ def completed(s, msg, final):
     # A steered post shares an unrelated turn. Only explicit chat-reply can answer it.
     item = s.one("SELECT post,sid FROM inbox WHERE job=? AND steered IS NULL", msg["id"])
     if item and not s.one("SELECT 1 FROM posts WHERE sid=? AND reply=?", item["sid"], item["post"]):
-        answer(s, item["post"], item["sid"], final[:50000])
+        answer(s, item["post"], item["sid"], final[:50000], automatic=True)
 
 
 def steer(s, target, post, active, prompt):
@@ -336,6 +402,8 @@ def handle(s, data, sender):
             result["states"] = presence(s, result["people"])
         return result
     room = room_for(s, data.get("room"), sid)
+    if sender == "user" and op in ("chat-add", "chat-remove", "chat-rename"):
+        return manage(s, room, data)
     if op == "chat-send":
         return send(s, room, sid, sender, data)
     before = data.get("before", 2**53)

@@ -1,6 +1,7 @@
 """Isolated group, inbox and browser checks, without model traffic."""
 
 import os
+import sqlite3
 from pathlib import Path
 import subprocess
 import threading
@@ -157,7 +158,56 @@ class Chats(watch_checks.Watch):
         self.assertEqual(s.one("SELECT count(*) FROM messages WHERE id LIKE 'chat-receipt-%'")[0], 1)
         self.assertEqual(len(self.do("inbox", room=self.room)["posts"]), 2)
 
+    def test_upgrade(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        self.s.db.backup(db)
+        db.execute("ALTER TABLE members DROP COLUMN joined_after")
+        db.execute("UPDATE members SET seen=7 WHERE sid='a'")
+        chat.init(db)
+        chat.init(db)
+        self.assertEqual(db.execute("SELECT seen,joined_after FROM members WHERE sid='a'").fetchall(), [(7, 0)])
+
+    def test_membership(self):
+        self.post("入群前")
+        self.post("置顶", kind="notice")
+        for _ in range(2):
+            self.do("add", room=self.room, members=["c", "c", "a"])
+        history = self.do("inbox", "文档校对", room=self.room)
+        self.assertEqual(history["notice"], "置顶")
+        self.assertEqual([p["kind"] for p in history["posts"]], ["membership"])
+        self.assertFalse(self.do("inbox", "文档校对", room=self.room, before=history["posts"][0]["id"])["posts"])
+        msg = self.post("@文档校对 请看")
+        job = self.s.one("SELECT * FROM messages WHERE id LIKE 'chat-job-%'")
+        self.do("remove", room=self.room, members=["c"])
+        self.assertEqual(self.s.one("SELECT state FROM messages WHERE id=?", job["id"])[0], "cancelled")
+        with self.assertRaises(RequestError):
+            self.do("inbox", "文档校对", room=self.room)
+        self.do("add", room=self.room, members=["c"])
+        with self.assertRaises(RequestError):
+            self.do("reply", "文档校对", post=msg, text="迟到的回信")
+        with self.s.db:
+            chat.completed(self.s, job, "之前的结果")
+        self.assertEqual(len(self.do("inbox", "文档校对", room=self.room)["posts"]), 1)
+        self.assertFalse(self.s.one("SELECT 1 FROM posts WHERE reply=?", msg))
+
+    def test_manage_permissions(self):
+        dm = self.do("dm", sid="a")["room"]
+        for op in ["add", "remove", "rename"]:
+            for room, sender in [(dm, "user"), (self.room, "向导")]:
+                with self.assertRaises(RequestError):
+                    self.do(op, sender, room=room, members=["c"], title="新")
+        for op, ids in [("remove", ["user"]), ("remove", ["a", "b"]), ("add", ["c", "missing"])]:
+            with self.assertRaises(RequestError):
+                self.do(op, room=self.room, members=ids)
+        self.assertCountEqual(self.do("inbox")["rooms"][-1]["members"], ["a", "b", "user"])
+
     def test_browser(self):
+        with self.s.db:
+            self.s.db.executemany(
+                "INSERT INTO agents(name,sid,thread) VALUES(?,?,?)",
+                [(f"测评{i:03}", f"x{i}", f"thread-x{i}") for i in range(110)],
+            )
         self.post("大家好！", sender="向导")
         self.post("聊一聊今天的进展", kind="notice")
         self.post("你好，今天轮到我了。", sender="安装检查")

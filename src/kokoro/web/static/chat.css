@@ -72,11 +72,8 @@
 #chat .ch-event summary b,#chat .ch-event span{display:block;padding:3px 0;font-size:14px}
 #chat .ch-event[open] span{display:none}
 #chat .ch-event>div,#chat #chPinned{white-space:pre-wrap;overflow-wrap:anywhere}
-#chat #chManage{background:#fff;color:inherit;max-height:90dvh;overflow:auto}
-#chat form{display:grid;gap:14px}
+#chat form{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
 #chat form input[name=title],#chat form textarea{background:#f3f4f4;resize:vertical}
-#chat .ch-members{max-height:35dvh}
-#chat .ch-members label{gap:10px;padding:6px;overflow-wrap:anywhere}
 #chat .ch-members small{margin-left:auto;flex-shrink:0}
 #chat [role=alert]{font-size:13px;color:#a82727;overflow-wrap:anywhere}
 #chError:empty{display:none}
@@ -96,3 +93,32 @@
 #chPresence span:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#a6afb3;margin-right:5px}
 #chPresence span.busy:before{background:#09aa62}
 #chPresence span.offline{color:#777}
+#chat .ch-tabs{display:flex;margin:0 13px 10px;padding:3px;background:#dedfe1;border-radius:8px}
+#chat .ch-tabs button{flex:1;color:#666;font-size:13px;padding:4px}
+#chat .ch-tabs [aria-pressed=true]{background:white;box-shadow:0 1px 3px #0001;color:#176c47;font-weight:600}
+#chat .ch-system{text-align:center;color:#767b80;font-size:12px;margin:18px 0;overflow-wrap:anywhere}
+#chat #chChoose,#chat #chManage{padding:18px 20px;background:white;color:inherit;width:min(470px,96vw);max-height:94dvh;overflow:auto;color-scheme:light}
+#chat form input[type=search]{background:#f3f4f4}
+#chat form [role=alert]:empty,#chChips:empty{display:none}
+#chat #chOptions{height:min(36dvh,330px);max-height:none}
+#chat #chRoster{max-height:min(26dvh,240px)}
+#chat .ch-members label,#chat #chRoster>div:not(.ch-empty){display:flex;align-items:center;gap:10px;padding:7px 4px}
+#chat .ch-members label{cursor:pointer;border-radius:6px}
+#chat .ch-members label:hover{background:#f3f5f5}
+#chat .ch-members label:has(:disabled){opacity:.5;cursor:default}
+#chat .ch-members span{min-width:0;overflow-wrap:anywhere}
+#chat .ch-members .ch-face{height:32px;width:32px;font-size:15px}
+#chat #chChips{display:flex;flex-wrap:wrap;gap:5px;max-height:70px;overflow:auto}
+#chat #chChips button{background:#e4f5eb;color:#12693e;font-size:13px;padding:4px 8px;overflow-wrap:anywhere}
+#chat #chTotal,#chat #chCount,#chat #chClear{margin-right:auto}
+#chat #chAdd,#chat #chBatch,#chat #chRename{color:#127d4e;background:#e4f5eb}
+#chat #chRemove{color:#b13333}
+#chat .danger{background:#c34444}
+#chat #chChoose form{max-height:calc(94dvh - 40px);display:flex;flex-direction:column}
+#chChoose form>*:not(#chOptions){flex:none}
+@media(max-width:500px){
+ #chat #chChoose,#chat #chManage{padding:14px 12px}
+ #chat #chManage .ch-line button{padding:5px}
+ #chat #chMore{padding:5px}
+ #chat #chCount{font-size:13px}
+}
