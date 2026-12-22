@@ -87,7 +87,7 @@ class Chats(watch_checks.Watch):
         jobs = self.s.rows("SELECT * FROM messages WHERE sender='安装检查'")
         self.assertEqual(len(jobs), 1)
         self.assertTrue(jobs[0]["id"].startswith("chat-job-"))
-        self.assertIn(f"聊天 #{one['id']}", jobs[0]["body"])
+        self.assertEqual(jobs[0]["body"], "【群聊 · 发布前夜】同伴 安装检查\n@向导，请再举个例子。")
 
     def test_reply_scoped(self):
         self.do("add", room=self.room, members=["c"])

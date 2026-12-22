@@ -281,6 +281,54 @@ class PeerLab(web_checks.WebLab):
         self.until(lambda: self.done("d", 2))
         self.assertEqual(self.s.history("d")[-1]["depth"], 5)
 
+    def test_heartbeat_worker(self):
+        self.hold("dev")
+        worker = self.cli("dev", "worker", "engineer")
+        self.cli("dev", "send", "engineer", "inspect", "--worker")
+        self.until(lambda: len(self.server.inputs) == 2)
+        pulse = self.cli("engineer", "heartbeat", "--every", "10m", "check inputs")
+        self.assertEqual(pulse["sid"], worker["sid"])
+        self.assertEqual(pulse, self.cli("engineer", "heartbeat", "--every", "10m"))
+        self.assertIn("自己", self.cli("dev", "cancel", pulse["id"], ok=False))
+        self.assertFalse(self.cli("dev", "heartbeat")["enabled"])
+        with self.s.db:
+            self.s.db.execute("UPDATE heartbeats SET due=0")
+        self.s.tick()
+        self.assertEqual(len(self.s.history("engineer")), 1)
+        self.server.release.set()
+        self.until(lambda: self.done("engineer", 1) and self.done("dev", 1))
+        self.server.release.clear()
+        with self.s.db:
+            self.s.db.execute("UPDATE heartbeats SET due=0")
+        self.until(lambda: len(self.server.inputs) == 3)
+        self.assertEqual(self.s.history("engineer")[-1]["body"], "【心跳】check inputs")
+        self.assertFalse(self.cli("engineer", "heartbeat", "--off")["enabled"])
+        self.assertFalse(self.s.schedules())
+        self.cli("engineer", "send", "dev", "What files?", "--return-result")
+        self.server.release.set()
+        self.until(lambda: self.done("engineer", 3) and self.done("dev", 2))
+        self.assertEqual(self.s.history("engineer")[-1]["sender"], "dev")
+
+    def test_chat_retire(self):
+        sid = self.s.agent("dev")["sid"]
+        room = self.s.action(dict(action="chat-create", title="实验群", members=[sid]))["room"]
+        post = self.s.action(dict(action="chat-send", room=room, text="@dev 你来完成基建"))["id"]
+        self.until(lambda: len(self.server.inputs) == 1)
+        self.assertEqual(self.s.history("dev")[-1]["body"], "【群聊 · 实验群】主人\n@dev 你来完成基建")
+        self.assertEqual(self.cli("dev", "chat-inbox", "@here")["posts"][-1]["id"], post)
+        self.cli("dev", "heartbeat", "--every", "15m")
+        self.cli("dev", "retire")
+        self.assertFalse(self.s.by_sid(sid)["closed_at"])
+        self.server.release.set()
+        self.until(lambda: self.s.by_sid(sid)["closed_at"])
+        self.assertFalse(self.s.schedules())
+        posts = self.s.action(dict(action="chat-inbox", room=room))["posts"]
+        self.assertEqual(posts[-1]["reply"], post)
+        self.assertEqual(posts[-1]["body"], "offline-ok")
+        self.s.action(dict(action="reopen", sid=sid))
+        self.assertTrue(self.done("dev", 1))
+        self.assertFalse(self.s.schedules())
+
     def test_timer_retry(self):
         self.hold("dev")
         args = ["timer", "@me", "--every", "60s", "--count", "2", "ping", "--key", "ping"]

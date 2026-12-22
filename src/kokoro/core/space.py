@@ -14,7 +14,7 @@ from pathlib import Path
 
 from kokoro.codex.capture import Capture
 from kokoro.codex.client import Codex
-from kokoro.core import attention, chat, decision, delivery, patrol, rework
+from kokoro.core import attention, chat, decision, delivery, heartbeat, patrol, rework
 from kokoro.core.alignment import Alignment
 from kokoro.core.archive import Archive
 from kokoro.core.history import apply_live, inherited_prefix
@@ -105,6 +105,9 @@ class Space:
                 WHERE timer_id IS NULL AND sender!='user';
             CREATE TABLE IF NOT EXISTS timers(id TEXT PRIMARY KEY,name TEXT,sender TEXT,body TEXT,
                 seconds INTEGER,remaining INTEGER,due REAL);
+            CREATE TABLE IF NOT EXISTS heartbeats(
+                sid TEXT PRIMARY KEY,id TEXT UNIQUE,seconds INTEGER,body TEXT,due REAL);
+            CREATE INDEX IF NOT EXISTS heartbeat_clock ON heartbeats(due);
             CREATE INDEX IF NOT EXISTS by_active_timer ON timers(name) WHERE remaining>0;
         """)
         # Additive migration for existing Spaces. Preserve SIDs, turns and timer receipts.
@@ -112,7 +115,7 @@ class Space:
             "agents": dict(parent_sid="TEXT", owner_sid="TEXT", decision_sid="TEXT", goal="TEXT",
                            patrol_sid="TEXT", patrol_due="REAL", naming_id="TEXT", closed_at="REAL",
                            pinned="INTEGER DEFAULT 0"),
-            "messages": dict(rework="TEXT", decision="TEXT", started="REAL", sender_sid="TEXT",
+            "messages": dict(retire="INTEGER", rework="TEXT", decision="TEXT", started="REAL", sender_sid="TEXT",
                              target_sid="TEXT", reply_to="TEXT", return_result="INTEGER DEFAULT 0"),
             "definitions": dict(baseline="TEXT", last_run="TEXT"),
         }
@@ -215,6 +218,7 @@ class Space:
                 f"Shared Space: {self.archive.root}\n"
                 + (f"Project-local KoKoRo source: {LOCAL_CODE} ($KOKORO_CODE).\n" if LOCAL_CODE else "")
                 + (role or (SHARED / "AGENTS.md").read_text())
+                + chat.GUIDANCE
             ),
             **({"config": config} if role else {}),
         )
@@ -293,6 +297,7 @@ class Space:
             (SELECT count(*) FROM messages WHERE name=a.name AND state='queued') queued,
             (SELECT state FROM messages WHERE name=a.name ORDER BY rowid DESC LIMIT 1) last,
             (SELECT max(ts) FROM messages WHERE name=a.name) updated,
+            EXISTS(SELECT 1 FROM heartbeats h WHERE h.sid=a.sid) +
             (SELECT count(*) FROM timers t JOIN definitions d ON t.id=d.id WHERE t.name=a.name AND t.remaining>0 AND d.enabled=1) timer_count
             FROM agents a ORDER BY a.pinned DESC,a.rowid""")
 
@@ -347,7 +352,9 @@ class Space:
 
     def schedules(self):
         return self.rows("""SELECT t.*, a.closed_at IS NOT NULL AS paused FROM timers t
-                      JOIN agents a ON t.name=a.name WHERE t.remaining>0 AND t.id IN (SELECT id FROM definitions WHERE enabled=1) ORDER BY paused,t.due""")
+                      JOIN agents a ON t.name=a.name WHERE t.remaining>0 AND t.id IN (SELECT id FROM definitions WHERE enabled=1)
+                      UNION ALL SELECT h.id,a.name,a.name,h.body,h.seconds,NULL,h.due,a.closed_at IS NOT NULL
+                      FROM heartbeats h JOIN agents a ON a.sid=h.sid ORDER BY paused,due""")
 
     def history(self, name, limit=100):
         return self._history(self.agent(name), limit)
@@ -413,6 +420,7 @@ class Space:
             running_count=len(running),
             shared=str(self.archive.root),
             supports_workers=True,
+            supports_heartbeat=True,
             supports_decisions=True,
             supports_patrol=True,
         )
@@ -623,6 +631,13 @@ class Space:
             return self.sessions.create(name)
         if op == "cancel":
             tid = data.get("timer_id")
+            if isinstance(tid, str) and tid.startswith("heartbeat-"):
+                row = self.one("SELECT sid FROM heartbeats WHERE id=?", tid)
+                if not row or sender != "user":
+                    raise RequestError("心跳已变更，或请使用 heartbeat --off 停止自己的心跳")
+                with self.db:
+                    heartbeat.stop(self, row["sid"])
+                return dict(cancelled=tid)
             if not self.one("SELECT 1 FROM timers WHERE id=?", tid):
                 raise RequestError("找不到定时器")
             with self.db:
@@ -772,9 +787,15 @@ class Space:
         twin = self.agent(active["name"])
         if twin["patrol_sid"] and op not in ("list", "read", "status"):
             raise RequestError("巡检报告由后台转交，派工和验收由决策分身负责")
+        if op in ("heartbeat", "retire"):
+            if active["rework"] or twin["goal"]:
+                raise RequestError("返工或 Goal 请使用原有调度")
+            return heartbeat.configure(self, active, data)
         if op in ("chat-create", "chat-inbox", "chat-dm", "chat-send", "chat-reply"):
             if active["rework"]:
                 raise RequestError("返工期间请使用原委托通道")
+            if data.get("room") == "@here":
+                data = dict(data, room=chat.current_room(self, active))
             return self.action(data, sender=active["name"])
         if twin["decision_sid"]:
             if twin["goal"] and op == "rework-send":

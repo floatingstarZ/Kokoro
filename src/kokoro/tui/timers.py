@@ -117,13 +117,14 @@ class TimerDetails(ModalScreen):
     def compose(self):
         row = self.timer
         due = timer_due(row, "%Y-%m-%d %H:%M:%S")
+        count = "心跳" if row["remaining"] is None else f"剩余 {row['remaining']} 次"
         title = "取消这条定时消息？" if self.cancel else "定时消息 · 只读"
         with Vertical(id="timer-panel", classes="danger" if self.cancel else ""):
             yield Static(title, id="timer-heading")
             with VerticalScroll():
                 yield Static(
                     f"目标  {row['name']}\n下次  {due}\n"
-                    f"每 {duration(row['seconds'])}  ·  剩余 {row['remaining']} 次\n\n"
+                    f"每 {duration(row['seconds'])}  ·  {count}\n\n"
                     f"{row['body']}",
                     markup=False,
                 )

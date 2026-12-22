@@ -1,12 +1,22 @@
 "use strict";
 const reviewButton=id=>button("review","核对并解除阻塞",id);
 const unknownResult="连接中断，未确认结果，未自动重发。";
-const messageSource=m=>m.timer_id?.startsWith("patrol:")?"Goal 巡检":m.timer_id?"触发器"+(m.sender==="user"?"":" · "+m.sender):m.sender==="user"?"你":(m.reply_to?"回信 · ":"来自 ")+m.sender;
+const messageSource=m=>m.timer_id?.startsWith("heartbeat-")?"心跳":m.timer_id?.startsWith("patrol:")?"Goal 巡检":m.timer_id?"触发器"+(m.sender==="user"?"":" · "+m.sender):m.sender==="user"?"你":(m.reply_to?"回信 · ":"来自 ")+m.sender;
+// Older chat deliveries embedded an envelope and operating instructions in the transcript.
+function chatText(m){
+  if(m.id?.startsWith("chat-job-")&&m.body.startsWith("【聊天 #")){
+    try{
+      const {title,message}=JSON.parse(m.body.split("\n",2)[1]);
+      if(typeof title==="string"&&typeof message==="string")return "【"+title+"】\n"+message;
+    }catch{}
+  }
+  return m.body;
+}
 function renderMessage(m,name,focused,early) {
   const src=messageSource(m);
   const actions=m.inherited?"":m.state==="running"?button("interrupt","中断",m.id):m.state==="queued"?button("drop","撤回",m.id):m.state==="unknown"?reviewButton(m.id):"";
   const brief=m.depth===1&&m.sender==="user"&&m.body.startsWith("【KoKoRo · 首次对齐】");
-  const body=brief?'<details><summary>首次对齐 · 查看带入的记录</summary>'+esc(m.body)+'</details>':esc(m.body);
+  const body=brief?'<details><summary>首次对齐 · 查看带入的记录</summary>'+esc(m.body)+'</details>':esc(chatText(m));
   const key=m.record;
   let html='<article data-record="'+esc(key)+'"'+(focused?' class="located"':'')+'><div class="question"><div class="bubble">'+body+'</div><div class="meta">'+(m.inherited?'继承 · ':'')+esc(src)+' · '+time(m.ts)+' · '+esc(states[m.state]||m.state)+actions+markStar(m)+'</div></div>';
   if(m.output || m.state==="running" || m.state==="unknown"){

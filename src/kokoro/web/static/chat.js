@@ -8,6 +8,7 @@
   const nickname=sid=>sid==="user"?"主人":data.bySid.get(sid)?.name||"已移除";
   const statusOf=sid=>sid==="user"?"离线":states[data.bySid.get(sid)?.state]||"未知";
   const members=r=>r.members.filter(s=>s!=="user");
+  const available=r=>members(r).filter(s=>data.bySid.has(s)&&!data.bySid.get(s).closed_at);
   const other=r=>r.members.find(s=>s!==viewer);
   const title=r=>r.title||nickname(other(r));
   const observing=()=>viewer!=="user";
@@ -163,7 +164,7 @@
     const input=$("chText"),hit=input.value.slice(0,input.selectionStart).match(/(?:^|\s)@([\p{L}\p{N}_.-]*)$/u);
     $("chPicker").hidden=!room.title||!hit;
     if(room.title&&hit){
-      const options=members(room).filter(s=>data.bySid.has(s)&&nickname(s).toLowerCase().includes(hit[1].toLowerCase()));
+      const options=available(room).filter(s=>nickname(s).toLowerCase().includes(hit[1].toLowerCase()));
       $("chPicker").innerHTML=(!hit[1]?'<button data-at="all">@所有人</button>':"")+options.map(s=>`<button data-at="${esc(s)}">${person(nickname(s))}${esc(nickname(s))}</button>`).join("")||empty("没有匹配的成员");
     }
   }
@@ -296,7 +297,7 @@
       e.preventDefault();
       const notify=form.elements.notify.checked;
       save(form.querySelector(".primary"),{action:"chat-send",kind:notify?"announce":"notice",text:form.elements.notice.value,
-        targets:notify?members(room).sort():[],request_id:key});
+        targets:notify?available(room).sort():[],request_id:key});
     };
   }
 
@@ -304,7 +305,7 @@
     const draft=drafts.get(room.id),id=room.id;
     if(observing()||!draft?.text.trim()||loading)return;
     const requested=new Set([...draft.text.matchAll(/(?:^|[^\p{L}\p{N}_@])@([\p{L}\p{N}_.-]+)/gu)].map(m=>m[1]));
-    const targets=members(room).filter(s=>!room.title||requested.has("所有人")||requested.has(nickname(s))).sort();
+    const targets=available(room).filter(s=>!room.title||requested.has("所有人")||requested.has(nickname(s))).sort();
     loading=$("chSend").disabled=true;tell("");
     try{
       await api({action:"chat-send",room:id,text:draft.text,kind:draft.urgent?"urgent":"normal",targets,request_id:draft.key});

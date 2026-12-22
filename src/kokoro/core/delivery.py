@@ -4,7 +4,7 @@ import json
 import time
 import traceback
 
-from kokoro.core import chat, decision, patrol
+from kokoro.core import chat, decision, heartbeat, patrol
 from kokoro.errors import RequestError
 from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import uid
@@ -27,13 +27,14 @@ def timers(space):
             seconds = t["seconds"]
             due = t["due"] + seconds * (1 + int((now - t["due"]) // seconds))
             space.db.execute("UPDATE timers SET due=?,remaining=remaining-1 WHERE id=?", (due, t["id"]))
+        heartbeat.tick(space, now)
 
 def dispatch(space, m):
     state, turn, error = "failed", None, ""
     try:
         tid = space.load(m["name"])
         text = m["body"]
-        if m["sender"] != "user":
+        if m["sender"] != "user" and not m["id"].startswith("chat-") and not (m["timer_id"] or "").startswith("heartbeat-"):
             text = f"[KoKoRo peer: {m['sender']}]\n{text}"
             if m["return_result"]:
                 text = "[KoKoRo 会将本轮最终答复回传给委托方，无需调用 reply]\n" + text
@@ -209,6 +210,10 @@ def handle_event(space, event):
                             row["id"],
                             rework=row["rework"],
                         )
+
+                if row["retire"] and turn["status"] == "completed" and row["state"] == "running":
+                    heartbeat.stop(space, row["target_sid"])
+                    space.sessions.finish(row["target_sid"])
 
             with space.turn_finished:
                 space.turn_finished.notify_all()

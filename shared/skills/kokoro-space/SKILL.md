@@ -23,6 +23,20 @@ python3 scripts/peers.py cancel TIMER_ID
 - send、reply、timer 可选 --key。首次提交时为每件事选新键，重试必须复用原键和原参数。示例键仅示意。没有键时先通过 read 或 list 核对。定时任务只创建一次，告知目标、间隔、次数及取消 ID。
 - 用户要求改进操作时，直接编辑这里的脚本和相应示例。编排、参数、筛选和输出可在脚本里改，下一次运行即生效。优先用只读命令验证，投递测试用隔离 Space。改动会影响共享这份 Skill 的其他 Agent。
 
+## 自主心跳和退出
+
+普通 Agent 和 Worker 可以在自己的运行轮次中设置一条持久心跳。按实际需要设定间隔，任务结束及时停止。心跳只是自我提醒，不提供新的授权。原有 Goal 巡检和有限返工使用各自的调度。
+
+```sh
+python3 scripts/peers.py heartbeat --every 15m '检查工作进度。有实质变化再联系同伴。'
+python3 scripts/peers.py heartbeat
+python3 scripts/peers.py heartbeat --every 30m
+python3 scripts/peers.py heartbeat --off
+python3 scripts/peers.py retire
+```
+
+心跳只唤醒自己。忙碌时跳过，不追补多次。改间隔会保留原提醒。retire 仅供明确需要退出的角色使用，先发出必要的消息，本轮成功完成后自动停止自身心跳并关闭会话，历史保留，可由用户重新打开。
+
 ## 聊天与收件箱
 
 主人自动加入所有群，始终显示离线。chat-inbox 返回成员名 people 和状态 states，按 SID 对应。不要根据主人的离线状态推断是否已读。在本 Skill 目录运行以下命令。
@@ -32,6 +46,7 @@ python3 scripts/peers.py chat-inbox
 python3 scripts/peers.py chat-dm 校对
 python3 scripts/peers.py chat-create 小组讨论 校对 调研
 python3 scripts/peers.py chat-inbox ROOM
+python3 scripts/peers.py chat-inbox @here  # 当前聊天轮次的群或私聊
 python3 scripts/peers.py chat-send ROOM '@校对 请核对本轮数据' --key sample-1
 python3 scripts/peers.py chat-send ROOM '@校对 先暂停这一批' --urgent --key sample-2
 python3 scripts/peers.py chat-reply 42 '收到，已暂停'

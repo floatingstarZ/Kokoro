@@ -276,7 +276,8 @@ class Dashboard(App):
                     (row["name"], name - 1, "bold"),
                     ("", 1, ""),
                     (due, 10, "#eacd87" if row["paused"] else "#83debc"),
-                    (f"{duration(row['seconds'])} / {row['remaining']} 次", info, ""),
+                    (f"{duration(row['seconds'])} / 心跳" if row["remaining"] is None else
+                     f"{duration(row['seconds'])} / {row['remaining']} 次", info, ""),
                     (row["body"], body, ""),
                 )
                 options.append(Option(content, id=row["id"]))
@@ -389,7 +390,8 @@ class Dashboard(App):
             detail = "原定时已不在列表，请重新选择" if self.data["timers"] else ""
             if item:
                 due = timer_due(item, "%m-%d %H:%M:%S")
-                repeat = f"每{duration(item['seconds'])} · 剩{item['remaining']}次"
+                count = "心跳" if item["remaining"] is None else f"剩{item['remaining']}次"
+                repeat = f"每{duration(item['seconds'])} · {count}"
                 detail = f"{item['name']} · {repeat}" if narrow else f"{due} · {repeat} · {item['body']}"
         if not self.online and not (self.search.display and self.search_lost):
             detail = "正在连接本目录的 Web 服务…"
