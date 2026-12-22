@@ -51,9 +51,11 @@
 #chRooms{flex:1;padding:0 8px 12px}
 #chat .ch-row{display:flex;width:100%;justify-content:start;gap:11px;padding:11px 9px;text-align:left;border-radius:10px}
 #chat .ch-row.chosen,#chat .ch-row.chosen:enabled:hover{background:var(--ch-select)}
-#chat .ch-row span{min-width:0;flex:1}
+#chat .ch-row>span{min-width:0;flex:1}
 #chat .ch-row b,#chat .ch-row small,#chat .ch-by{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #chat .ch-row b{font-size:14px;font-weight:560}
+#chat .ch-prefix{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chat #chTitle:has(.ch-prefix),#chat .ch-by:has(.ch-prefix),#chat .ch-row b:has(.ch-prefix){display:flex;gap:0;justify-content:start}
 #chat .ch-row small{margin-top:2px;font-size:12px}
 #chat .ch-label{padding:10px 10px 2px}
 #chat .ch-side{display:flex;flex-direction:column;align-items:end;justify-content:space-between;align-self:stretch;font-style:normal}
@@ -227,7 +229,7 @@
  #chat .ch-post .ch-reply{min-height:36px}
  #chat #chPicker{width:calc(100% - 24px)}
  #chat #chPicker .ch-face{height:30px;width:30px}
- #chat #chText{height:52px}
+ #chat #chText{height:58px}
 }
 @media(max-height:480px){
  #chat #chText{height:34px}

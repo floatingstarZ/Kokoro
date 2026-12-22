@@ -327,7 +327,22 @@ async function members(browser){
   assert.deepEqual(delivered[0].targets.map(t=>t.sid).sort(),["a","b"]);
   await p.click("#chMore");
   await p.click("#chAdd");
+  await p.fill("#chSearch","文档");await p.keyboard.press("Escape");
+  assert(!await p.isVisible("#chChoose"));
+  assert(await p.isVisible("#chManage"));
+  await p.fill("#chLookup","向导");await p.keyboard.press("Escape");
+  assert(!await p.isVisible("#chManage"));
+  await p.keyboard.press("Escape");
+  assert(await p.locator("#chRooms .ch-row").first().evaluate(el=>el===document.activeElement));
+  assert.equal(await p.inputValue("#chFind"),"向导");
+  await open();await p.click("#chMore");await p.click("#chAdd");
   const filter=q=>p.fill("#chSearch",q);
+  await filter("验收人员10");await p.press("#chSearch","ArrowDown");
+  await p.keyboard.press("ArrowDown");await p.keyboard.press("Enter");
+  assert.deepEqual(await p.locator("#chChips button").allTextContents(),["验收人员101 ×"]);
+  await p.keyboard.press("ArrowUp");await p.keyboard.press("ArrowUp");
+  assert(await p.locator("#chSearch").evaluate(el=>el===document.activeElement));
+  await p.click("#chClear");
   await filter("文档");await p.press("#chSearch","Enter");
   assert(await p.locator("#chSearch").evaluate(el=>el===document.activeElement));
   await p.keyboard.insertText("体验");await p.press("#chSearch","Enter");
@@ -413,6 +428,12 @@ async function composer(browser){
   const sent=()=>p.waitForFunction(()=>document.querySelector("#chText").value==="");
   await open();
   const reply=".ch-post:has-text('入群前的记录') .ch-reply";
+  await p.waitForSelector("#chFeed [data-at=z]");
+  assert(await p.isDisabled("#chFeed [data-at=z]"));
+  await p.click("#chAt");
+  assert.equal(await p.locator("#chPicker [data-at=z]").count(),0);
+  assert.equal(await p.locator("#chPicker [data-at=all]").count(),1);
+  await type("");
   await p.focus(reply);await p.keyboard.press("Enter");
   assert(await p.isVisible("#chQuote"));
   await p.click("#chAlsoAt");
@@ -464,7 +485,7 @@ async function composer(browser){
   await p.click("#chGroups");await open();
   await p.waitForSelector("#chWrite");
 
-  await p.click("#chAt");await press("Escape");
+  await p.click("#chAt");await press("Tab");await p.keyboard.press("Escape");
   assert(!await p.isVisible("#chPicker"));
   assert(await p.isVisible("#chat"));
   await type("请核对，@验收");
@@ -540,7 +561,11 @@ async function composer(browser){
   assert(await p.locator("#chFeed").evaluate(f=>f.scrollWidth<=f.clientWidth));
   await p.click("#chLatest");
   assert(await p.locator("#chFeed").evaluate(f=>Math.abs(f.scrollHeight-f.clientHeight-f.scrollTop)<2));
-  await p.click("#chContacts");await p.click(".ch-row:has-text('向导')");
+  await p.click("#chContacts");await p.fill("#chFind","仅限私聊");
+  assert.equal(await p.locator("#chRooms .ch-row").count(),1);
+  await p.press("#chFind","ArrowDown");
+  assert(await p.locator("#chRooms .ch-row").evaluate(el=>el===document.activeElement));
+  await p.keyboard.press("Enter");
   await p.waitForSelector("#chWrite");
   assert.equal(await value(),"向导的私密草稿");
   await p.selectOption("#chWho","b");

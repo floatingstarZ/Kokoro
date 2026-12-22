@@ -294,7 +294,9 @@ class Chats(watch_checks.Watch):
                 "INSERT INTO agents(name,sid,thread) VALUES(?,?,?)",
                 [(f"验收协作组-数据清理.记录核验_{i}", f"r{i}", f"thread-r{i}") for i in range(2)],
             )
-        self.do("add", room=self.room, members=["r0", "r1"])
+            self.s.db.execute("INSERT INTO agents(name,sid,thread) VALUES('所有人','z','thread-z')")
+        self.do("add", room=self.room, members=["r0", "r1", "z"])
+        self.post("容易误点的同名成员", sender="所有人")
         self.post("入群前的记录，@向导 请查收", sender="安装检查")
         self.do("add", room=self.room, members=["c"])
         self.run_browser("compose")
