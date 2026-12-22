@@ -1069,6 +1069,41 @@ async function firstScroll(browser){
   }
   await done();
 }
+// A fast swipe into the top edge can still be rebounding after the first
+// frame at the bottom. Check the last bubble again across a normal poll.
+async function quickReturn(browser,width,height){
+  const {p,open,api,done}=await launch(browser,width);
+  await p.setViewportSize({width,height});
+  const inbox=async()=>(await api({action:"chat-inbox"})).rooms[0];
+  const room=(await inbox()).id,feed=p.locator("#chFeed");
+  const touch=await p.context().newCDPSession(p);
+  await open();await p.waitForSelector("#chFeed .ch-post");
+  await feed.evaluate(f=>f.scrollTop=120);
+  await p.waitForSelector("#chLatest");
+  await Promise.all(Array.from({length:6},(_,i)=>api({action:"chat-send",room,text:"集合时间 "+height+"-"+i},true)));
+  await refresh(p);await p.waitForSelector("#chLatest:has-text('6 条新消息')");
+  assert.equal((await inbox()).unread,6);
+  const r=await feed.boundingBox(),x=r.x+r.width*.75,y=r.y+21;
+  const finger=(type,dy)=>touch.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x,y:y+dy}]});
+  await finger("touchStart",0);
+  for(let i=1;i<=5;i++)await finger("touchMove",(r.height-55)*i/5);
+  await p.waitForTimeout(60);await finger("touchEnd");
+  await p.waitForTimeout(105);
+  assert.equal(await feed.evaluate(f=>f.scrollTop),0);
+  await p.tap("#chLatest");
+  await p.waitForTimeout(900);
+  await p.waitForResponse(r=>r.url().endsWith("/api")&&r.request().postDataJSON().room===room);
+  const gap=await feed.evaluate(f=>f.scrollHeight-f.clientHeight-f.scrollTop);
+  assert(Math.abs(gap)<=1,"gap after one tap: "+gap);
+  assert(!await p.isVisible("#chLatest"));
+  assert(await feed.evaluate(f=>{
+    const last=$("chRows").lastElementChild.querySelector(".ch-bubble").getBoundingClientRect();
+    const area=f.getBoundingClientRect();
+    return last.top>=area.top&&last.bottom<=area.bottom;
+  }));
+  assert.equal((await inbox()).unread,0);
+  await touch.detach();await done();
+}
 (async()=>{
   const browser=await chromium.launch();
   try{
@@ -1077,6 +1112,7 @@ async function firstScroll(browser){
     else if(process.argv[3]==="first")await firstGroup(browser);
     else if(process.argv[3]==="history")await history(browser);
     else if(process.argv[3]==="first-scroll")await firstScroll(browser);
+    else if(process.argv[3]==="quick-return")for(const [w,h] of [[390,844],[320,568],[390,430]])await quickReturn(browser,w,h);
     else if(process.argv[3]==="members")await members(browser);
     else if(process.argv[3]==="compose")await composer(browser);
     else for(const width of [1220,390,320])await exercise(browser,width);

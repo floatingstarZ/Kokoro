@@ -334,6 +334,11 @@ class Chats(watch_checks.Watch):
                 self.s.enqueue(f"formal-{i}", "向导", "安装检查", f"核对协作项 {i+1}", None, 1)
         self.run_browser("first-scroll")
 
+    def test_browser_quick_return(self):
+        for i in range(24):
+            self.post(f"集合安排 {i}")
+        self.run_browser("quick-return")
+
     def run_browser(self, mode):
         threading.Thread(target=self.http.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.http.shutdown)

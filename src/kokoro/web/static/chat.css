@@ -79,7 +79,8 @@
 #chat #chNotice,#chReadOnly{display:block;padding:8px 20px;text-align:left;font-size:13px;background:var(--ch-note);color:var(--ch-warn);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex:none;border-radius:0}
 #chReadOnly{color:var(--ch-accent);background:var(--ch-select)}
 #chat .ch-history{position:relative;min-height:0;flex:1;display:flex;flex-direction:column}
-#chFeed{padding:4px 22px 20px;flex:1;min-width:0;overflow-anchor:none;container-type:size}
+/* A rebound at the top can undo a tap on “latest” after the jump. */
+#chFeed{padding:4px 22px 20px;flex:1;min-width:0;overflow-anchor:none;overscroll-behavior-y:none;container-type:size}
 #chat .ch-empty{text-align:center;line-height:1.8;padding:26px 12px;color:var(--ch-dim);font-size:13px}
 #chat:not(.ch-selected) #chEmpty{position:absolute;inset:0;display:grid;place-content:center;gap:10px}
 #chat #chStart{min-height:100%;display:grid;align-content:center;justify-items:center;gap:6px}
