@@ -1,0 +1,171 @@
+"""Isolated group, inbox and browser checks, without model traffic."""
+
+import os
+from pathlib import Path
+import subprocess
+import threading
+from unittest.mock import Mock
+
+from kokoro.core import chat
+from kokoro.errors import RequestError
+import watch_checks
+
+
+class Chats(watch_checks.Watch):
+    def setUp(self):
+        super().setUp()
+        self.room = self.do("create", title="发布前夜", members=["a", "b"])["room"]
+
+    def do(self, op, sender="user", **fields):
+        return self.s.action(dict(action="chat-" + op, **fields), sender=sender)
+
+    def post(self, body, **fields):
+        return self.do("send", room=self.room, text=body, **fields)["id"]
+
+    def test_personal_inbox(self):
+        self.post("随便聊聊")
+        self.post("群里的 <说明>", kind="notice")
+        self.assertFalse(self.s.rows("SELECT * FROM inbox"))
+        self.assertFalse(self.do("inbox", "文档校对")["rooms"])
+        self.assertEqual(self.do("inbox", "向导")["rooms"][0]["unread"], 2)
+        self.do("inbox", as_sid="a", room=self.room, mark=True)
+        self.assertEqual(self.do("inbox", "向导")["rooms"][0]["unread"], 2)
+        for params in [dict(room=self.room), dict(as_sid="a")]:
+            with self.assertRaises(RequestError):
+                self.do("inbox", "文档校对", **params)
+        self.do("inbox", "向导", room=self.room, mark=True)
+        self.assertFalse(self.do("inbox", "向导")["rooms"][0]["unread"])
+        self.assertEqual(self.do("inbox", "安装检查")["rooms"][0]["unread"], 2)
+
+    def test_mention(self):
+        self.post("通知", kind="notice")
+        msg = self.post("@向导 @向导 看看", request_id="once")
+        self.assertEqual(msg, self.post("@向导 @向导 看看", request_id="once"))
+        with self.assertRaises(RequestError):
+            self.post("@安装检查 看看", request_id="once")
+        with self.assertRaises(RequestError):
+            self.post("@向导 @文档校对 都看看")
+        self.assertEqual(len(self.s.rows("SELECT * FROM inbox")), 1)
+        row = self.s.one("SELECT * FROM messages WHERE name='向导'")
+        self.assertIn("通知", row["body"])
+        with self.s.db:
+            chat.completed(self.s, row, "答复")
+            chat.completed(self.s, row, "答复")
+        data = self.do("inbox", room=self.room)
+        self.assertEqual(data["posts"][-1]["reply"], msg)
+        self.assertEqual(data["posts"][-2]["targets"], [dict(sid="a", state="answered")])
+        self.post("面向全组", kind="announce")
+        self.assertEqual(len(self.s.rows("SELECT * FROM inbox")), 3)
+
+    def test_dm(self):
+        a = self.do("dm", "向导", name="安装检查")["room"]
+        self.assertEqual(a, self.do("dm", "安装检查", name="向导")["room"])
+        self.do("send", "向导", room=a, text="私聊")
+        self.assertNotIn(a, [r["id"] for r in self.do("inbox")["rooms"]])
+        for member in ("文档校对", "user"):
+            with self.assertRaises(RequestError):
+                self.do("inbox", member, room=a)
+        with self.assertRaises(RequestError):
+            self.do("send", "向导", room=a, kind="announce", text="oops")
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET name='新名' WHERE sid='a'")
+            self.s.db.execute("INSERT INTO agents(sid,name) VALUES ('new','向导')")
+        self.assertFalse(self.do("inbox", "向导")["rooms"])
+        self.assertEqual(self.do("inbox", "新名", room=a)["posts"][0]["body"], "私聊")
+
+    def test_busy(self):
+        s = self.s
+        s.loaded.add("thread-b")
+        s.client = Mock(connected=True)
+        s.client.request.return_value = {"turnId": "check"}
+        msg = self.post("@安装检查 请先告诉我状态", kind="urgent")
+        s.client.request.assert_called_once()
+        self.assertEqual(s.client.request.call_args.args[1]["expectedTurnId"], "check")
+        with s.db:
+            chat.completed(s, s.one("SELECT * FROM messages WHERE id='check'"), "原任务私有结果")
+        self.assertEqual(len(self.do("inbox", room=self.room)["posts"]), 1)
+        with self.assertRaises(RequestError):
+            self.do("reply", "向导", post=msg, text="冒名")
+        first = self.do("reply", "安装检查", post=msg, text="在跑了")
+        self.assertEqual(first, self.do("reply", "安装检查", post=msg, text="在跑了"))
+        self.assertEqual(len(self.do("inbox", room=self.room)["posts"]), 2)
+        s.client.request.side_effect = TimeoutError()
+        self.post("@安装检查 第二条", kind="urgent")
+        self.assertEqual(self.do("inbox", room=self.room)["posts"][-1]["targets"][0]["state"], "unknown")
+        self.assertFalse(s.one("SELECT 1 FROM messages WHERE id GLOB 'chat-*'"))
+
+    def test_pages_and_trace(self):
+        for i in range(51):
+            self.post(str(i))
+        page = self.do("inbox", room=self.room)
+        self.assertTrue(page["more"])
+        self.assertEqual(self.do("inbox", room=self.room, before=page["posts"][0]["id"])["posts"][0]["body"], "0")
+        with self.s.db:
+            self.s.enqueue("peer1", "向导", "安装检查", "委托", None, 1)
+            self.s.enqueue("peer2", "向导", "文档校对", "其他人", None, 1)
+        self.assertEqual([e["id"] for e in self.do("trace", room=self.room)["events"]], ["peer1"])
+
+    def test_room_boundaries(self):
+        private = self.do("create", "向导", title="内部", members=["安装检查"])["room"]
+        self.assertIn(private, [r["id"] for r in self.do("inbox")["rooms"]])
+        detail = self.do("inbox", "向导", room=private)
+        self.assertEqual(detail["people"], {"a": "向导", "b": "安装检查", "user": "user"})
+        self.assertEqual(detail["states"], {"a": "idle", "b": "running", "user": "offline"})
+        self.do("inbox", room=private, mark=True)
+        self.assertEqual(self.do("inbox", "安装检查")["states"]["user"], "offline")
+        self.do("send", "向导", room=private, text="@安装检查 请回复")
+        job = self.s.one("SELECT job FROM inbox")[0]
+        for op, params in [
+            ("status", dict(id=job)),
+            ("chat-trace", dict(room=private)),
+            ("chat-send", dict(room=private, text="误投")),
+        ]:
+            with self.assertRaises(RequestError):
+                self.s.action(dict(action=op, **params), sender="文档校对")
+        rows = self.s.action(dict(action="read", name="安装检查"), sender="文档校对")
+        self.assertNotIn(job, [r["id"] for r in rows])
+        with self.assertRaises(RequestError):
+            self.do("trace", as_sid="a", room=private)
+        self.assertEqual(len(self.do("inbox", as_sid="a", room=private)["posts"]), 1)
+        self.assertFalse(self.do("trace", room=self.room)["events"])
+
+    def test_agent_inbox(self):
+        s = self.s
+        room = self.do("dm", "向导", name="user")["room"]
+        self.do("send", "向导", room=room, text="在吗")
+        self.assertEqual(self.do("inbox", room=room)["posts"][0]["body"], "在吗")
+        self.assertFalse(s.rows("SELECT * FROM inbox"))
+        self.do("send", room=room, text="在的")
+        self.assertEqual(s.one("SELECT sid FROM inbox")[0], "a")
+        self.post("保留的历史", sender="向导")
+        with s.db:
+            chat.remove_member(s, "a")
+        self.assertFalse(self.do("inbox", "向导")["rooms"])
+        self.assertFalse(s.one("SELECT 1 FROM posts WHERE room=?", room))
+        self.assertFalse(s.rows("SELECT * FROM inbox"))
+        self.assertEqual(self.do("inbox", room=self.room)["posts"][0]["author"], "向导")
+
+    def test_peer_chat(self):
+        s = self.s
+        self.assertEqual(s.peer("thread-b", dict(action="chat-inbox"))["self"], "b")
+        with self.assertRaises(RequestError):
+            s.peer("thread-b", dict(action="chat-inbox", as_sid="a"))
+        s.peer("thread-b", dict(action="chat-send", room=self.room, text="@向导 你好"))
+        msg = s.one("SELECT * FROM messages WHERE id LIKE 'chat-job-%'")
+        with s.db:
+            chat.completed(s, msg, "你好呀")
+        self.assertEqual(s.one("SELECT count(*) FROM messages WHERE id LIKE 'chat-receipt-%'")[0], 1)
+        self.assertEqual(len(self.do("inbox", room=self.room)["posts"]), 2)
+
+    def test_browser(self):
+        self.post("大家好！", sender="向导")
+        self.post("聊一聊今天的进展", kind="notice")
+        self.post("你好，今天轮到我了。", sender="安装检查")
+        threading.Thread(target=self.http.serve_forever, args=(0.05,), daemon=True).start()
+        self.addCleanup(self.http.shutdown)
+        subprocess.run(
+            ["node", Path(__file__).with_suffix(".cjs"), f"http://127.0.0.1:{self.http.server_port}"],
+            timeout=60,
+            check=True,
+        )
+        self.s.terminal.assert_not_called()

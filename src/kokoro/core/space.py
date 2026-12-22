@@ -14,7 +14,7 @@ from pathlib import Path
 
 from kokoro.codex.capture import Capture
 from kokoro.codex.client import Codex
-from kokoro.core import attention, decision, delivery, patrol, rework
+from kokoro.core import attention, chat, decision, delivery, patrol, rework
 from kokoro.core.alignment import Alignment
 from kokoro.core.archive import Archive
 from kokoro.core.history import apply_live, inherited_prefix
@@ -129,6 +129,7 @@ class Space:
             CREATE UNIQUE INDEX IF NOT EXISTS one_patrol ON agents(patrol_sid) WHERE patrol_sid IS NOT NULL;
             CREATE INDEX IF NOT EXISTS patrol_clock ON agents(patrol_due) WHERE patrol_due IS NOT NULL;
         """)
+        chat.init(self.db)
         self.client = None
         self.loaded = set()
         self.approvals = {}
@@ -509,6 +510,8 @@ class Space:
 
     def action(self, data, sender="user", depth=0, key=None, reply_to=None):
         op, name = data.get("action"), data.get("name")
+        if isinstance(op, str) and op.startswith("chat-"):
+            return chat.handle(self, data, sender)
         if op == "list":
             return dict(self._overview(self._pending()), self=sender, supports_return_result=True, supports_team=True)
         if op == "team" and sender == "user":
@@ -582,7 +585,9 @@ class Space:
         if op == "read":
             target = target or self.agent(name)
             rows = self._history(target, max(1, min(100, int(data.get("limit", 5)))))
-            return [self.brief(row, target) for row in rows]
+            # Peer transcript access must not expose another member's private inbox.
+            return [self.brief(row, target) for row in rows
+                    if sender == "user" or not str(row.get("id")).startswith("chat-")]
         if op == "status" and sender == "user" and data.get("final_only") is True:
             if target is None:
                 raise RequestError("请指定会话 SID")
@@ -604,7 +609,7 @@ class Space:
             return dict(msg)
         if op == "status":
             msg = self.one("SELECT * FROM messages WHERE id=?", data.get("id"))
-            if not msg:
+            if not msg or (sender != "user" and msg["id"].startswith("chat-")):
                 raise RequestError("找不到消息，请核对当前 Space 和消息 ID")
             row = self.brief(dict(msg))
             row["replies"] = [
@@ -767,6 +772,10 @@ class Space:
         twin = self.agent(active["name"])
         if twin["patrol_sid"] and op not in ("list", "read", "status"):
             raise RequestError("巡检报告由后台转交，派工和验收由决策分身负责")
+        if op in ("chat-create", "chat-inbox", "chat-dm", "chat-send", "chat-reply"):
+            if active["rework"]:
+                raise RequestError("返工期间请使用原委托通道")
+            return self.action(data, sender=active["name"])
         if twin["decision_sid"]:
             if twin["goal"] and op == "rework-send":
                 raise RequestError("Goal 派工请使用 send")

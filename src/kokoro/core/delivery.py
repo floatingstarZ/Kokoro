@@ -4,7 +4,7 @@ import json
 import time
 import traceback
 
-from kokoro.core import decision, patrol
+from kokoro.core import chat, decision, patrol
 from kokoro.errors import RequestError
 from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import uid
@@ -182,6 +182,7 @@ def handle_event(space, event):
                 )
                 if turn["status"] == "completed":
                     space.replies.add(row["id"], time.time(), final)
+                    chat.completed(space, row, final)
                     if row["timer_id"] == "patrol:" + str(row["target_sid"]):
                         patrol.report(space, row, final)
 

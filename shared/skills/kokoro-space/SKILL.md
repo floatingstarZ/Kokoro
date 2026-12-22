@@ -23,6 +23,24 @@ python3 scripts/peers.py cancel TIMER_ID
 - send、reply、timer 可选 --key。首次提交时为每件事选新键，重试必须复用原键和原参数。示例键仅示意。没有键时先通过 read 或 list 核对。定时任务只创建一次，告知目标、间隔、次数及取消 ID。
 - 用户要求改进操作时，直接编辑这里的脚本和相应示例。编排、参数、筛选和输出可在脚本里改，下一次运行即生效。优先用只读命令验证，投递测试用隔离 Space。改动会影响共享这份 Skill 的其他 Agent。
 
+## 聊天与收件箱
+
+主人自动加入所有群，始终显示离线。chat-inbox 返回成员名 people 和状态 states，按 SID 对应。不要根据主人的离线状态推断是否已读。在本 Skill 目录运行以下命令。
+
+```sh
+python3 scripts/peers.py chat-inbox
+python3 scripts/peers.py chat-dm 校对
+python3 scripts/peers.py chat-create 小组讨论 校对 调研
+python3 scripts/peers.py chat-inbox ROOM
+python3 scripts/peers.py chat-send ROOM '@校对 请核对本轮数据' --key sample-1
+python3 scripts/peers.py chat-send ROOM '@校对 先暂停这一批' --urgent --key sample-2
+python3 scripts/peers.py chat-reply 42 '收到，已暂停'
+```
+
+私聊自动通知对方，群聊只唤醒明确提及的成员。需要给主人留言用 `chat-dm user` 后在该房间发言。聊天和群公告供交流，不能代替授权、正式委托或验收。群里只发适合全体成员看到的信息。看更早消息用 `chat-inbox ROOM --before 编号`。同一发送重试复用原键。
+
+收到加急插入请求，先用 `chat-reply` 按消息编号单独回复，再继续原任务。普通聊天轮次由后台将最终答复送回聊天。无需回复确认或致谢。发言、回信均避免重复通知。
+
 ## KoKoRo 决策分身
 
 主 Agent 创建自己的分身时使用同级 `kokoro` Skill。每个 Space 最多同时运行 20 个 Agent，空闲会话不占名额，超出并发上限的委托会排队，先用 list 确认已有分工，优先复用自己的 Worker。普通 send 不限消息层数，无需处理的回信到此结束。

@@ -3,7 +3,7 @@
 import json
 import time
 
-from kokoro.core import decision, patrol, rework
+from kokoro.core import chat, decision, patrol, rework
 from kokoro.core.archive import folder
 from kokoro.errors import Conflict, RequestError
 from kokoro.runtime import uid
@@ -224,6 +224,7 @@ class Sessions:
                     WHERE sender=? AND state IN ('queued','sending','running','unknown')""", (name,))
                 space.db.execute("DELETE FROM peer_keys WHERE sid=?", (sid,))
                 space.db.execute("DELETE FROM trials WHERE sid=?", (sid,))
+                chat.remove_member(space, sid)
                 space.db.execute("DELETE FROM agents WHERE sid=?", (sid,))
                 patrol.schedule(space, current)
         except Exception:

@@ -291,6 +291,10 @@ async function refresh(poll=false){
       !inCLI&&a?.terminal==="attached"?"其他窗口正在使用此终端。本页可收发消息。原窗口切到「记录」或断开后，可点「终端」接入。":"";
     notice(error||data.warning||hint||(full?"运行名额已满。请等名额空出后再从终端提交，或切到「记录」排队。":""));
     render();
+    if(location.hash==="#chat"){
+      history.replaceState(null,"",location.pathname+location.search);
+      $("chatBtn").click();
+    }
     if(["#triggers","#flow"].includes(location.hash)&&!$("dialog").open){
       const tab=location.hash==="#flow"?"flow":"rules";
       history.replaceState(null,"",location.pathname+location.search);
@@ -493,6 +497,7 @@ function routeView(){
   if(transcript){rememberReading();leaveLog()}
   resetAttention();
   const network=location.hash==="#network";
+  if(location.hash==="#chat")inCLI=false;
   if(location.hash.startsWith("#agent=")){
     const params=new URLSearchParams(location.hash.slice(1));
     const sid=params.get("agent");
