@@ -309,6 +309,25 @@ class PeerLab(web_checks.WebLab):
         self.until(lambda: self.done("engineer", 3) and self.done("dev", 2))
         self.assertEqual(self.s.history("engineer")[-1]["sender"], "dev")
 
+    def test_observe_worker(self):
+        self.s.action(dict(action="team-scope", lead=self.s.agent("dev")["sid"], observer=self.s.agent("qa")["sid"]))
+        self.hold("dev", "qa")
+        self.cli("dev", "worker", "Servant")
+        self.cli("dev", "observe", "Servant", "qa")
+        job = self.cli("dev", "send", "Servant", "do-work", "--worker", "--return-result")["id"]
+        self.until(lambda: len(self.server.inputs) == 3)
+        self.assertEqual(self.cli("Servant", "chat-inbox")["rooms"], [])
+        self.assertIn("被动", self.cli("Servant", "heartbeat", "--every", "1m", ok=False))
+        self.assertIn("本人", self.cli("Servant", "read", "qa", ok=False))
+        seen = self.cli("qa", "watch", "Servant")
+        self.assertEqual([(m["id"], m["state"], m["output"]) for m in seen], [(job, "running", "")])
+        self.cli("dev", "observe", "Servant", "qa", "--off")
+        self.assertIn("范围", self.cli("qa", "watch", "Servant", ok=False))
+        self.server.release.set()
+        self.until(lambda: self.done("dev", 2) and self.done("Servant", 1) and self.done("qa", 1))
+        self.assertEqual(self.s.history("dev")[-1]["reply_to"], job)
+        self.assertFalse(self.s.schedules())
+
     def test_chat_retire(self):
         sid = self.s.agent("dev")["sid"]
         room = self.s.action(dict(action="chat-create", title="实验群", members=[sid]))["room"]

@@ -54,6 +54,30 @@ class LocalLab(unittest.TestCase):
                 self.assertTrue(status["matches"])
         self.assertEqual(original.read_text(), "later")
 
+    def test_storage(self):
+        self.repo()
+        data = self.root / "input"
+        data.write_bytes(b"a" * 2**20)
+        second = self.dest.with_name("0002")
+        first = lab.checkpoint(self.root, self.dest, "test.sh", ["input"])
+        again = lab.checkpoint(self.root, second, "test.sh", ["input"])
+        self.assertGreater(first["storage"]["new_object_bytes"], data.stat().st_size)
+        self.assertEqual(again["storage"]["new_object_bytes"], 0)
+        self.assertEqual(len(list((self.dest.parent / "objects").iterdir())), 3)
+        self.assertTrue(lab.replay(self.dest, True, True)["matches"])
+        self.assertEqual(len(lab.storage(self.dest.parent)["recent"]), 2)
+        (self.root / "work").write_text("later")
+        third = lab.checkpoint(self.root, self.dest.with_name("0003"), "test.sh", ["input"])
+        self.assertEqual(third["storage"]["new_object_bytes"], 5)
+        self.assertTrue(lab.replay(second, True, True)["matches"])
+        with patch.object(lab.shutil, "disk_usage") as usage:
+            usage.return_value.free = 1
+            with self.assertRaises(ValueError):
+                lab.checkpoint(self.root, self.dest.with_name("0004"), "test.sh", ["input"])
+            self.assertFalse(self.dest.with_name("0004").exists())
+            with self.assertRaises(ValueError):
+                lab.replay(second, True)
+
     def test_bad_input(self):
         self.repo()
         (self.root / "link").symlink_to("work")
@@ -61,7 +85,9 @@ class LocalLab(unittest.TestCase):
             with self.assertRaises(ValueError):
                 lab.checkpoint(self.root, self.dest, "test.sh", [name])
         lab.checkpoint(self.root, self.dest, "test.sh", ["input"])
-        (self.dest / "source/work").write_text("corrupt")
+        blob = self.dest.parent / "objects" / lab.fingerprint(self.root / "work")[0]
+        blob.chmod(0o600)
+        blob.write_text("corrupt")
         with self.assertRaises(ValueError):
             lab.replay(self.dest, True)
 

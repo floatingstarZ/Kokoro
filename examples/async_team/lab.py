@@ -1,15 +1,16 @@
 """One-shot team launch and local project snapshots. No scheduling loop."""
 
 import argparse
-from contextlib import ExitStack
 import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 
 
@@ -25,7 +26,7 @@ def start(api, prompts):
     room = api("chat-create", title="实验讨论", members=list(team.values()))["room"]
     for name, sid in team.items():
         api("send", sid=sid, text=f"实验群 {room}\n{prompts[name]}", request_id="start-" + sid)
-    return dict(room=room, agents=team)
+    return {"room": room, "agents": team}
 
 
 def git(root, *args):
@@ -49,18 +50,42 @@ def fingerprint(p):
 def check(tree, script, log):
     source(tree, script)
     with log.open("wb") as f:
-        rc = subprocess.run(["sh", script], cwd=tree, stdout=f, stderr=subprocess.STDOUT).returncode
-    return dict(exit_code=rc, log_sha256=fingerprint(log)[0])
+        rc = subprocess.run(["sh", script], cwd=tree, stdout=f, stderr=subprocess.STDOUT, check=False).returncode
+    return {"exit_code": rc, "log_sha256": fingerprint(log)[0]}
 
 
 def tracked_files(root):
     return {os.fsdecode(n) for n in git(root, "ls-files", "--cached", "-z").split(b"\0") if n}
 
 
+RESERVE = 256 * 1024**2
+
+
+def budget(folder, needed):
+    free = shutil.disk_usage(folder).free
+    if free < needed + RESERVE:
+        raise ValueError(f"剩余 {free} 字节，写入预计需要 {needed} 字节，需另留 {RESERVE} 字节")
+    return free
+
+
+def materialize(files, objects, work, legacy=None):
+    for name, (digest, mode) in files.items():
+        if Path(name).is_absolute() or ".." in Path(name).parts or not re.fullmatch("[a-f0-9]{64}", digest):
+            raise ValueError("快照路径或摘要不合法")
+        src = source(legacy, name) if legacy else source(objects, digest)
+        dest = work / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        # Never hard-link a writable run to the shared store.
+        shutil.copyfile(src, dest)
+        if fingerprint(dest)[0] != digest:
+            raise ValueError(f"快照校验失败 {name}")
+        dest.chmod(mode & 0o777)
+
+
 def checkpoint(root, dest, script, extra):
-    """Save tracked working files (including edits and deletions) and explicit inputs."""
+    """Publish immutable content once, then commit one small receipt per run."""
     if dest.exists() or dest.is_symlink() or dest.parent.is_symlink():
-        raise ValueError("快照已存在，请使用新编号")
+        raise ValueError("快照已存在或路径不可用")
     if git(root, "rev-parse", "--show-prefix").strip():
         raise ValueError("请从 Git 工程根目录运行")
     head = git(root, "rev-parse", "HEAD").decode().strip()
@@ -74,16 +99,28 @@ def checkpoint(root, dest, script, extra):
     if script.startswith("-"):
         raise ValueError("检查脚本名称不可用")
     dest.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    objects = dest.parent / "objects"
+    if objects.is_symlink():
+        raise ValueError("对象目录不能是链接")
+    objects.mkdir(exist_ok=True, mode=0o700)
+    files = {name: fingerprint(source(root, name)) for name in sorted(names)}
+    missing = {h: root / n for n, (h, _) in files.items() if not (objects / h).exists()}
+    new_bytes = sum(p.stat().st_size for p in missing.values())
+    work_bytes = sum((root / n).stat().st_size for n in files)
+    free = budget(objects, new_bytes + work_bytes)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         stage = Path(tmp)
-        tree = stage / "source"
-        files = {}
-        for name in sorted(names):
-            p = source(root, name)
-            target = tree / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(p, target)
-            files[name] = fingerprint(target)
+        for digest, p in missing.items():
+            tmpfile = stage / "blob"
+            shutil.copyfile(p, tmpfile)
+            if fingerprint(tmpfile)[0] != digest:
+                raise ValueError("保存期间文件发生变化")
+            tmpfile.chmod(0o400)
+            try:
+                os.link(tmpfile, objects / digest)
+            except FileExistsError:
+                new_bytes -= tmpfile.stat().st_size
+            tmpfile.unlink()
         if (
             head != git(root, "rev-parse", "HEAD").decode().strip()
             or any(fingerprint(source(root, n)) != v for n, v in files.items())
@@ -91,23 +128,48 @@ def checkpoint(root, dest, script, extra):
             or any(os.path.lexists(root / n) for n in tracked - names)
         ):
             raise ValueError("保存期间工程有变化，请在写入结束后重试")
-        run = shutil.copytree(tree, stage / "work")
-        result = check(run, script, stage / "check.log")
-        shutil.rmtree(run)
-        receipt = dict(
-            commit=head,
-            platform=platform.platform(),
-            python=platform.python_version(),
-            files=files,
-            check=script,
-            result=result,
-        )
+        with tempfile.TemporaryDirectory(dir=stage) as scratch:
+            materialize(files, objects, Path(scratch))
+            result = check(Path(scratch), script, stage / "check.log")
+        stats = {
+            "new_object_bytes": new_bytes,
+            "replay_bytes": work_bytes,
+            "free_before": free,
+            "free_after": shutil.disk_usage(objects).free,
+        }
+        receipt = {
+            "format": 2,
+            "commit": head,
+            "platform": platform.platform(),
+            "python": platform.python_version(),
+            "files": files,
+            "check": script,
+            "result": result,
+            "storage": stats,
+        }
         (stage / "receipt.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2))
         stage.rename(dest)
-        return result
+        return dict(result, storage=stats)
 
 
-def replay(snapshot, run=False):
+def storage(folder):
+    if folder.is_symlink():
+        raise ValueError("快照目录不能是链接")
+    recent = []
+    for p in sorted(folder.glob("*/receipt.json"), key=lambda p: p.stat().st_mtime)[-5:]:
+        if p.parent.name.isdigit():
+            stats = json.loads(source(p.parent, p.name).read_text()).get("storage", {})
+            metadata = p.stat().st_size + source(p.parent, "check.log").stat().st_size
+            recent.append(dict(number=p.parent.name, receipt_and_log_bytes=metadata, **stats))
+    return {
+        "free_bytes": shutil.disk_usage(folder.parent).free,
+        "replay_free_bytes": shutil.disk_usage(tempfile.gettempdir()).free,
+        "reserve_bytes": RESERVE,
+        "recent": recent,
+    }
+
+
+def replay(snapshot, run=False, discard=False):
     if snapshot.is_symlink():
         raise ValueError("快照不能是链接")
     receipt = json.loads(source(snapshot, "receipt.json").read_text())
@@ -116,23 +178,22 @@ def replay(snapshot, run=False):
     with ExitStack() as cleanup:
         work = Path(tempfile.mkdtemp(prefix="kokoro-replay-")).resolve()
         cleanup.callback(shutil.rmtree, work)
-        for name, expected in receipt["files"].items():
-            if Path(name).is_absolute():
-                raise ValueError("快照路径不合法")
-            src = source(snapshot / "source", name)
-            dest = work / name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dest)
-            if fingerprint(dest) != expected:
-                raise ValueError(f"快照校验失败 {name}")
-        result = dict(restored=str(work), commit=receipt["commit"], check=receipt["check"])
+        budget(work, receipt.get("storage", {}).get("replay_bytes", 0))
+        legacy = None if receipt.get("format") == 2 else snapshot / "source"
+        materialize(receipt["files"], snapshot.parent / "objects", work, legacy)
+        result = {"restored": str(work), "commit": receipt["commit"], "check": receipt["check"]}
         if run:
             if receipt["check"] not in receipt["files"] or receipt["check"].startswith("-"):
                 raise ValueError("未找到有效检查脚本")
             log = work.with_suffix(".log")
+            cleanup.callback(log.unlink, missing_ok=True)
             current = check(work, receipt["check"], log)
             result.update(log=str(log), result=current, matches=current == receipt["result"])
-        cleanup.pop_all()
+        if discard:
+            result.pop("restored")
+            result.pop("log", None)
+        else:
+            cleanup.pop_all()
     return result
 
 
@@ -145,13 +206,17 @@ def main():
     save.add_argument("number", type=int)
     save.add_argument("--check", required=True, help="工程内可在副本中运行的 sh 脚本")
     save.add_argument("--include", action="append", default=[], help="额外输入文件，可重复")
+    commands.add_parser("storage")
     restore = commands.add_parser("replay")
+    restore.add_argument("--discard", action="store_true", help="验证后清理本次回放副本与日志")
     restore.add_argument("number", type=int)
     restore.add_argument("--run", action="store_true", help="在恢复副本中执行可信的检查脚本")
     args = parser.parse_args()
     root = Path.cwd()
     if args.command == "start":
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+        code = Path(__file__).resolve().parents[2]
+        os.environ["KOKORO_CODE"] = str(code)
+        sys.path.insert(0, str(code / "src"))
         from kokoro.runtime import space_dir
         from kokoro.tui.attach import api_client
         from kokoro.web.launcher import control, run_command
@@ -161,15 +226,23 @@ def main():
             parser.error("请为三个角色分别填写提示词")
         url, _ = control(space_dir(root))
         if not url:
-            run_command(["start", "--global"])
+            with redirect_stdout(None):
+                run_command(["start", "--global"])
             url, _ = control(space_dir(root))
         result = start(api_client(url, root), prompts)
+        result["web"] = url.partition("/#")[0]
     else:
-        dest = root.parent / (root.name + "-checkpoints") / f"{args.number:04d}"
+        folder = root.parent / (root.name + "-checkpoints")
+        if args.command == "storage":
+            print(json.dumps(storage(folder)))
+            return 0
+        if args.number < 1:
+            parser.error("编号应为正整数")
+        dest = folder / f"{args.number:04d}"
         if args.command == "checkpoint":
             result = checkpoint(root, dest, args.check, args.include)
         else:
-            result = replay(dest, args.run)
+            result = replay(dest, args.run, args.discard)
     print(json.dumps(result, ensure_ascii=False))
     return int(
         result.get("exit_code", 0) != 0
