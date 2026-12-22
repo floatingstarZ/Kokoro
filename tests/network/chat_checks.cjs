@@ -748,6 +748,52 @@ async function composer(browser){
   assert(!(await p.textContent("#chat")).includes("仅限私聊"));
   await done();
 }
+async function entry(browser){
+  const p=await browser.newPage(),calls=[],errors=[];
+  p.setDefaultTimeout(5000);
+  p.on("pageerror",e=>errors.push(e.message));
+  await p.addInitScript(key=>sessionStorage.setItem("space-key",key),process.env.TAB_KEY);
+  // Terminate every socket in this fixture. Only the workbench may send a hello.
+  await p.routeWebSocket("**/*",ws=>ws.onMessage(raw=>{
+    const hello=JSON.parse(raw);
+    if(!hello.sid)return;
+    calls.push([new URL(ws.url()).pathname,hello.sid,hello.if_free]);
+    ws.send(JSON.stringify({cols:hello.cols,rows:hello.rows,ready:true}));
+  }));
+  const url=process.argv[2]+"/#chat",ready=()=>p.waitForSelector("#chat[open] [data-room]");
+  await p.goto(url);await ready();
+  await p.selectOption("#chWho","a");await ready();
+  await p.evaluate(()=>refresh());
+  assert.equal(p.url(),url);
+  await p.reload();await ready();
+  assert.equal(await p.evaluate(()=>sessionStorage.getItem("agent:"+data.cwd)),null);
+  await p.click("#chCreate");await p.keyboard.press("Escape");
+  await ready();assert.deepEqual(calls,[]);
+  await p.keyboard.press("Escape");await p.waitForFunction(()=>cli.ready);
+  assert.deepEqual(calls,[["/terminal","a",true]]);
+  for(const byHash of [true,false]){
+    if(byHash)await p.goto(url);
+    else await p.click("#chatBtn");
+    await ready();await p.evaluate(()=>refresh());
+    assert(await p.evaluate(()=>cli.ready));
+    await p.locator("#chat [data-exit]:visible").first().click();
+    await p.waitForFunction(()=>location.hash==="#agent=a"&&cli.ready);
+  }
+  await p.click("#toLog");await p.waitForSelector('#scroll[data-current="a"]');
+  await p.fill("#prompt","工作台草稿");
+  await p.goto(url);await ready();await p.keyboard.press("Escape");
+  await p.waitForFunction(()=>location.hash==="#agent=a&view=log");
+  assert.equal(await p.inputValue("#prompt"),"工作台草稿");
+  const pending=await hold(p,q=>q.action==="state"&&!q.sid&&!q.state_version);
+  await p.click("#toCLI");await pending.hit;
+  await p.click("#chatBtn");await ready();await pending.release();
+  await p.evaluate(()=>refresh());
+  assert.deepEqual(calls,[["/terminal","a",true]]);
+  await p.keyboard.press("Escape");await p.waitForFunction(()=>cli.ready);
+  assert.equal(calls.length,2);
+  assert.deepEqual(errors,[]);
+  await p.close();
+}
 async function firstGroup(browser){
   const {p,api,shot,done}=await launch(browser,1220);
   await p.waitForSelector("#chFirst");
@@ -778,7 +824,8 @@ async function firstGroup(browser){
 (async()=>{
   const browser=await chromium.launch();
   try{
-    if(process.argv[3]==="first")await firstGroup(browser);
+    if(process.argv[3]==="entry")await entry(browser);
+    else if(process.argv[3]==="first")await firstGroup(browser);
     else if(process.argv[3]==="history")await history(browser);
     else if(process.argv[3]==="members")await members(browser);
     else if(process.argv[3]==="compose")await composer(browser);

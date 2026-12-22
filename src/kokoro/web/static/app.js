@@ -7,6 +7,8 @@ const drafts = new Map(), readings = new Map(), narrow = matchMedia("(max-width:
 let data, selected="", seq=0, modalAction, error="", pending=new Map(), timer;
 const cli = new NativeView(()=>view(false));
 const current = () => data?.bySid.get(selected);
+// A fresh #chat needs the roster, but must not select or attach a workbench session.
+const inChat = () => location.hash==="#chat" || $("chat").open;
 function snapshot(next){
   if(!Array.isArray(next?.agents))throw new Error("未能读取会话状态");
   const bySid=new Map(),colors=new Map(),open=[];
@@ -182,7 +184,10 @@ function render(){
   if((!a||inCLI)&&transcript)leaveLog();
   if(!a) return;
   $("logLabel").textContent=a.state==="unknown"?"核对记录":a.queued?"记录 · "+a.queued:"记录";
-  if(inCLI){cli.open(a,data.terminal);return;}
+  if(inCLI){
+    if(!inChat())cli.open(a,data.terminal);
+    return;
+  }
   if(cli.term)cli.close();
   if(data.messages)renderLog(a);
   renderAttention(a);
@@ -272,7 +277,7 @@ async function refresh(poll=false){
     if(initial)restoreDrafts();
     if(request.panel==="network"){networkWidth=innerWidth;return drawNetwork()}
     if(selected&&!current()){resetAttention();cli.close();inCLI=true}
-    if(!selected && data.agents.length){
+    if(!selected && data.agents.length && !inChat()){
       const old=sessionStorage.getItem("agent:"+data.cwd);
       selectAgent((data.bySid.get(old)||data.open[0]||data.agents[0]).sid);
       if($("dialog").open&&$("guide"))inCLI=false;
@@ -291,10 +296,7 @@ async function refresh(poll=false){
       !inCLI&&a?.terminal==="attached"?"其他窗口正在使用此终端。本页可收发消息。原窗口切到「记录」或断开后，可点「终端」接入。":"";
     notice(error||data.warning||hint||(full?"运行名额已满。请等名额空出后再从终端提交，或切到「记录」排队。":""));
     render();
-    if(location.hash==="#chat"){
-      history.replaceState(null,"",location.pathname+location.search);
-      $("chatBtn").click();
-    }
+    if(initial&&location.hash==="#chat")$("chatBtn").click();
     if(["#triggers","#flow"].includes(location.hash)&&!$("dialog").open){
       const tab=location.hash==="#flow"?"flow":"rules";
       history.replaceState(null,"",location.pathname+location.search);
@@ -494,10 +496,12 @@ $("composer").onsubmit=async e=>{
   refresh();
 };
 function routeView(){
+  const chat=location.hash==="#chat";
+  if(chat&&data&&$("network").hidden&&!$("dialog").open)return $("chatBtn").click();
+  if(!chat&&$("chat").open)$("chat").close();
   if(transcript){rememberReading();leaveLog()}
   resetAttention();
   const network=location.hash==="#network";
-  if(location.hash==="#chat")inCLI=false;
   if(location.hash.startsWith("#agent=")){
     const params=new URLSearchParams(location.hash.slice(1));
     const sid=params.get("agent");
@@ -511,8 +515,18 @@ function routeView(){
   document.body.classList.toggle("networkMode",network);
   $("network").hidden=!network;
   if(!network)expandedSid="";
+  if(chat&&data)$("chatBtn").click();
   refresh();
 }
+$("chat").addEventListener("close",()=>{
+  if($("chat").open)return;
+  if(location.hash==="#chat"){
+    const url=current()?agentHash(selected,inCLI,replyFocus):location.pathname+location.search;
+    history.replaceState(null,"",url);
+  }else if(location.hash&&!location.hash.startsWith("#agent="))return;
+  // Resume the normal selection and occupancy checks, including a pending view change.
+  if(!selected||current()&&inCLI&&!cli.socket)refresh();
+});
 window.addEventListener("hashchange",routeView);
 document.addEventListener("visibilitychange",()=>{
   if(document.hidden)clearTimeout(timer);

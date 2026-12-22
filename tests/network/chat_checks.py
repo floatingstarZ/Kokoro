@@ -263,6 +263,11 @@ class Chats(watch_checks.Watch):
         self.post("你好，今天轮到我了。", sender="安装检查")
         self.run_browser("chat")
 
+    def test_browser_entry(self):
+        changes = self.s.db.total_changes
+        self.run_browser("entry")
+        self.assertEqual(self.s.db.total_changes, changes)
+
     def test_browser_first_group(self):
         with self.s.db:
             self.s.db.execute("DELETE FROM members WHERE room=?", (self.room,))
