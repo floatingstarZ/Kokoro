@@ -907,6 +907,22 @@ async function shortFeed(browser,width,height){
   assert.equal((await api({action:"chat-inbox"})).rooms[0].unread,6);
   await p.tap("#chLatest");await checkBottom();
   await p.waitForSelector("#chRooms .chosen em",{state:"detached"});
+  // A touch may end over the next member if a refresh replaces the row
+  // under the finger. Chromium then synthesizes a click at the old position.
+  await p.tap("#chAt");
+  const option=p.locator("#chPicker [data-at=a]");
+  const {x,y,width:w,height:h}=await option.boundingBox();
+  const touch=await p.context().newCDPSession(p);
+  await touch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:x+w/2,y:y+h/2}]});
+  await api({action:"chat-remove",room,members:["a"]});await refresh(p);
+  await option.waitFor({state:"detached"});
+  await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  await touch.detach();
+  assert.equal(await p.inputValue("#chText"),"@");
+  assert(await p.isDisabled("#chSend"));
+  await p.tap("#chPicker [data-at=b]");
+  assert.equal(await p.inputValue("#chText"),"@安装检查 ");
+  await api({action:"chat-add",room,members:["a"]});
   await done();
 }
 async function entry(browser){

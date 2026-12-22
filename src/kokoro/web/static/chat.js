@@ -1169,6 +1169,10 @@
   input.addEventListener("selectionchange",syncPickerCaret);
   input.onkeyup=e=>{if(!composing(e)&&["ArrowLeft","ArrowRight","Home","End"].includes(e.key))showPicker()};
   picker.onmousedown=e=>e.preventDefault();
+  // A touch can synthesize a click at the same coordinates after a roster
+  // refresh has replaced the option under the finger. Compare SIDs, not rows.
+  const optionAt=e=>e.target.closest("#chPicker [data-at]")?.dataset.at;
+  box.addEventListener("pointerdown",e=>{view.pressedAt=optionAt(e)},true);
   // Restoring the short-screen header on blur can move a history button
   // between mousedown and click. Keep focus until its action runs.
   box.querySelector(".ch-history").onmousedown=e=>{
@@ -1177,6 +1181,11 @@
   // On short screens closing the picker moves the quote controls. Wait until
   // the tap has a click target, then dismiss before the button's own action.
   box.addEventListener("click",e=>{
+    if(e.detail&&view.pressedAt!==optionAt(e)){
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if(!picker.hidden&&!e.target.closest("#chPicker,#chText")){
       hidePicker();
       if(writable())writerStatus();
