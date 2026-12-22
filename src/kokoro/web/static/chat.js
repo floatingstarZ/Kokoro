@@ -383,9 +383,12 @@
   // Polls and history never acknowledge a room. Only a settled, visible bottom
   // can advance seen. The server marks through its latest page in one operation.
   function canMark(v){
-    return current(v)&&room&&!observing()&&!trace&&v.ready&&!v.preview&&v.follow&&atEnd()&&
-      !document.hidden&&document.hasFocus()&&!box.querySelector("dialog[open]")&&
-      room.unread>0&&room.last===rows.lastElementChild?.post.id&&room.last>v.seen;
+    if(!current(v)||!room||observing()||trace||!v.ready||v.preview||v.older||!v.follow||
+       !room.unread||document.hidden||!document.hasFocus()||!picker.hidden||box.querySelector("dialog[open]"))return false;
+    const last=rows.lastElementChild;
+    if(room.last!==last?.post.id||!atEnd())return false;
+    const area=feed.getBoundingClientRect(),post=last.lastElementChild.getBoundingClientRect();
+    return Math.max(area.top,post.top,0)<Math.min(area.bottom,post.bottom,innerHeight);
   }
   function scheduleMark(){
     clearTimeout(markTimer);
@@ -395,11 +398,10 @@
       if(!canMark(v))return;
       v.marking=true;
       try{
-        const result=await read({action:"chat-inbox",room:room.id,mark:true});
-        if(!current(v))return;
-        v.seen=result.posts.at(-1)?.id||0;
-        if(room.last<=v.seen){room.unread=0;sidebar()}
-        if(v.seen>rows.lastElementChild?.post.id)refreshChat();
+        await read({action:"chat-inbox",room:room.id,mark:true});
+        // Only the index carries authoritative unread counts. Supersede any
+        // in-flight poll without guessing which messages the server marked.
+        if(current(v))refreshChat();
       }catch(e){unavailable(v,e)}
       finally{v.marking=false}
     },250);
@@ -433,7 +435,6 @@
         if(!next){navigate(null);tell("已无法访问这段聊天");return}
         if(trace&&room.members.join()!==next.members.join())return navigate(next,true);
         room=next;
-        if(!observing()&&room.last<=v.seen)room.unread=0;
       }
       sidebar();
       if($("chChoose").open)$("chChoose").sync();
@@ -511,7 +512,9 @@
     clearTimeout(timer);
     clearTimeout(markTimer);
     pendingContact=null;
-    view={round:0,nodes:new Map(),top:0,follow:true,seen:0,newCount:0,openId,preview};
+    // Pending requests may still retain the previous token after revocation.
+    if(view){view.nodes.clear();view.notice=""}
+    view={round:0,nodes:new Map(),top:0,follow:true,newCount:0,openId,preview};
     for(const panel of box.querySelectorAll("dialog")){
       if(panel.open)panel.close();
       panel.replaceChildren();

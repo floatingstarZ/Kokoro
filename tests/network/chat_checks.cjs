@@ -190,8 +190,16 @@ async function history(browser){
   await slow.release();
   assert.equal((await group()).unread,126);
   assert.equal(await p.locator("#chFeed [data-post]").count(),0);
+  const marked=await hold(p,q=>q.room===room&&q.mark);
   await open();
   await p.waitForSelector("#chFeed [data-ref]");
+  await marked.hit;
+  // A mark response has no unread count. Keep the badge until an index arrives.
+  const counts=await hold(p,q=>q.action==="chat-inbox"&&!q.room);
+  await marked.release();await counts.hit;
+  const shown=await p.locator("#chRooms .chosen em").allTextContents();
+  await counts.release();
+  assert.deepEqual(shown,["126"]);
   await p.waitForSelector("#chRooms .chosen em",{state:"detached"});
   assert.equal((await group()).unread,0);
   assert.equal(marks.length,1);
@@ -230,12 +238,17 @@ async function history(browser){
   });
   const selected=await p.evaluate(()=>String(getSelection()));
   const before=await position();
+  const stale=await hold(p,q=>q.action==="chat-inbox"&&!q.room);
+  await refresh(p);await stale.hit;
   for(let i=0;i<53;i++){
     if(i%10===0)await api({action:"chat-send",room:other,text:"其他房间的消息"});
     await post("突发消息 "+i);
   }
   await refresh(p);
   await p.waitForSelector(".ch-bubble:has-text('突发消息 52')");
+  await stale.release();
+  await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.equal(await p.textContent("#chRooms .chosen em"),"54");
   assert.deepEqual(await position(),before);
   assert.equal(await p.evaluate(()=>String(getSelection())),selected);
   const all=await ids();
@@ -277,9 +290,15 @@ async function history(browser){
   await p.waitForSelector("#chReadOnly");
   await p.waitForSelector("#chFeed .ch-post");
   const n=(await group("a")).unread;
-  await refresh(p);
+  const previous=await hold(p,q=>q.room===room&&q.as_sid==="a");
+  await refresh(p);await previous.hit;
+  await p.click("#chMore");await p.waitForSelector("#chManage[open]");
   await api({action:"chat-remove",room,members:["a"]});await refresh(p);
   await p.waitForSelector("#chRooms .ch-empty");
+  await previous.release();
+  assert.equal(await p.locator("#chat dialog[open],#chManage>*").count(),0);
+  assert.doesNotMatch(await p.textContent("#chat"),/发布前夜|弹窗遮挡中|突发消息/);
+  await shot("revoked");
   assert.equal(await p.locator("#chFeed [data-post]").count(),0);
   assert(!await p.isVisible("#chNotice"));
   assert.equal(marks.some(q=>q.as_sid),false);
@@ -287,6 +306,7 @@ async function history(browser){
   await api({action:"chat-add",room,members:["a"]});await refresh(p);
   await open();await p.waitForSelector(".ch-system");
   assert.equal(await p.locator(".ch-post").count(),0);
+  assert.equal(await p.textContent("#chError"),"");
   await p.click("#chMore");
   assert.equal(await p.locator("#chAdd,#chRemove,#chRename,#chManage textarea").count(),0);
   await api({action:"chat-rename",room,title:"长记录与跨页引用"});await refresh(p);
@@ -500,7 +520,8 @@ async function composer(browser){
   assert(actions.slice(begin).every(a=>a.action==="chat-inbox"&&a.as_sid==="c"&&!a.mark));
   await p.selectOption("#chWho","user");
   await p.click("#chGroups");await open();
-  await p.waitForSelector("#chWrite");
+  await p.waitForSelector("#chPresence");
+  await p.waitForSelector("#chRooms .chosen em",{state:"detached"});
 
   await p.click("#chAt");await press("Tab");await p.keyboard.press("Escape");
   assert(!await p.isVisible("#chPicker"));
@@ -508,7 +529,6 @@ async function composer(browser){
   await type("请核对，@验收");
   assert.equal(await p.locator("#chPicker button").count(),2);
   await press("ArrowDown");await press("ArrowDown");
-  await p.waitForSelector("#chRooms .chosen em",{state:"detached"});
   await p.evaluate(()=>{
     window.changes=[];
     const observer=new MutationObserver(entries=>window.changes.push(...entries.map(m=>m.type)));
