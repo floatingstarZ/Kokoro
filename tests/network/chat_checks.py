@@ -7,7 +7,7 @@ import subprocess
 import threading
 from unittest.mock import Mock
 
-from kokoro.core import chat
+from kokoro.core import chat, delivery
 from kokoro.errors import RequestError
 import watch_checks
 
@@ -57,6 +57,50 @@ class Chats(watch_checks.Watch):
         self.assertEqual(data["posts"][-2]["targets"], [dict(sid="a", state="answered")])
         self.post("面向全组", kind="announce")
         self.assertEqual(len(self.s.rows("SELECT * FROM inbox")), 3)
+
+    def test_crossed_mentions(self):
+        # Both peers received one invitation. Each names the other in their own final.
+        first = self.post("@向导 给 @安装检查 介绍新功能")
+        a, b = self.s.rows("SELECT * FROM messages WHERE id GLOB 'chat-job-*' ORDER BY rowid")
+        with self.s.db:
+            chat.completed(self.s, a, "@安装检查 看看这个。@安装检查")
+            chat.completed(self.s, b, "@向导 可以举个例子吗？")
+            chat.completed(self.s, a, "@安装检查 看看这个。@安装检查")
+        posts = self.do("inbox", room=self.room)["posts"]
+        self.assertEqual([p["reply"] for p in posts], [None, first, first])
+        self.assertEqual(posts[1]["targets"], [dict(sid="b", state="queued")])
+        self.assertEqual(posts[2]["targets"], [dict(sid="a", state="queued")])
+        self.assertEqual(self.s.one("SELECT count(*) FROM inbox")[0], 4)
+        self.assertFalse(self.s.one("SELECT 1 FROM messages WHERE id GLOB 'chat-receipt-*'"))
+        job = self.s.one("SELECT * FROM messages WHERE sender='向导' AND name='安装检查'")
+        self.assertIn("看看这个", job["body"])
+        with self.s.db:
+            chat.completed(self.s, job, "明白了。")
+        self.assertEqual(self.do("inbox", room=self.room)["posts"][1]["targets"][0]["state"], "answered")
+        self.assertEqual(self.s.one("SELECT count(*) FROM messages WHERE id GLOB 'chat-receipt-*'")[0], 1)
+
+    def test_mention_original_author_once(self):
+        first = self.post("@安装检查 你好", sender="向导")
+        reply = dict(post=first, text="@向导，请再举个例子。")
+        one = self.do("reply", "安装检查", **reply)
+        self.assertEqual(one, self.do("reply", "安装检查", **reply))
+        jobs = self.s.rows("SELECT * FROM messages WHERE sender='安装检查'")
+        self.assertEqual(len(jobs), 1)
+        self.assertTrue(jobs[0]["id"].startswith("chat-job-"))
+        self.assertIn(f"聊天 #{one['id']}", jobs[0]["body"])
+
+    def test_reply_scoped(self):
+        self.do("add", room=self.room, members=["c"])
+        first = self.post("@向导 你好")
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET closed_at=1 WHERE sid='c'")
+        self.do("reply", "向导", post=first, text="@向导 @体验复核 @文档校对 @所有人 a@安装检查 @安装检查 明白")
+        posts = self.do("inbox", room=self.room)["posts"]
+        self.assertEqual(posts[-1]["targets"], [dict(sid="b", state="queued")])
+        dm = self.do("dm", sid="a")["room"]
+        private = self.do("send", room=dm, text="你好")["id"]
+        self.do("reply", "向导", post=private, text="@安装检查 仅作示例")
+        self.assertFalse(self.do("inbox", room=dm)["posts"][-1]["targets"])
 
     def test_dm(self):
         a = self.do("dm", "向导", name="安装检查")["room"]
@@ -208,7 +252,13 @@ class Chats(watch_checks.Watch):
                 "INSERT INTO agents(name,sid,thread) VALUES(?,?,?)",
                 [(f"测评{i:03}", f"x{i}", f"thread-x{i}") for i in range(110)],
             )
-        self.post("大家好！", sender="向导")
+        self.post("@向导 介绍一下")
+        with self.s.db:
+            self.s.db.execute("UPDATE messages SET state='running',turn='intro' WHERE id GLOB 'chat-job-*'")
+        turn = dict(
+            id="intro", status="completed", items=[dict(type="agentMessage", text="大家好！@安装检查 请看")]
+        )
+        delivery.handle_event(self.s, dict(method="turn/completed", params=dict(threadId="thread-a", turn=turn)))
         self.post("聊一聊今天的进展", kind="notice")
         self.post("你好，今天轮到我了。", sender="安装检查")
         threading.Thread(target=self.http.serve_forever, args=(0.05,), daemon=True).start()

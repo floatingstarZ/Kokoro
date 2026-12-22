@@ -18,6 +18,8 @@ async function exercise(browser,width){
   assert.match(await p.innerText("#chPresence"),/我 · 离线/);
   assert.match(await p.innerText("#chPresence"),/安装检查 · 运行中/);
   assert(await p.locator("#chNotice").textContent().then(t=>t.includes("进展")));
+  const intro=p.locator(".ch-post").filter({hasText:"大家好"});
+  assert.match(await intro.innerText(),/安装检查 · 排队中/);
   await p.fill("#chText","@");
   await p.click('[data-at="a"]#chPicker button, #chPicker [data-at="a"]');
   assert.equal(await p.inputValue("#chText"),"@向导 ");
@@ -39,7 +41,10 @@ async function exercise(browser,width){
     const left=await p.locator(".ch-post:not(.mine) .ch-bubble").first().boundingBox();
     const feed=await p.locator("#chFeed").boundingBox();
     assert(Math.abs(feed.x+feed.width-right.x-right.width-(left.x-feed.x))<1);
-    assert(right.x>left.x);
+    // A long bubble can extend past the opposite bubble's left edge on narrow screens.
+    const avatar=await own.locator(".ch-face").boundingBox();
+    assert(avatar.x>right.x+right.width && avatar.x>feed.x+feed.width/2);
+    assert.equal(await p.locator("#chPresence .offline").evaluate(el=>getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
     assert(await p.evaluate(()=>document.getElementById("chat").scrollWidth<=document.getElementById("chat").clientWidth));
     if(process.env.WATCH_SHOTS)await p.screenshot({path:process.env.WATCH_SHOTS+"/chat-"+width+sid+".png"});
     await back();

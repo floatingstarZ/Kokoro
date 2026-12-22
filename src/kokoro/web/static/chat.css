@@ -92,7 +92,7 @@
 #chPresence{display:flex;align-items:center;gap:15px;padding:7px 18px;background:#fff;flex:none;overflow-x:auto;scrollbar-width:thin;font-size:12px;color:#555f62;white-space:nowrap}
 #chPresence span:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#a6afb3;margin-right:5px}
 #chPresence span.busy:before{background:#09aa62}
-#chPresence span.offline{color:#777}
+#chPresence span.offline{color:#777;background:transparent}
 #chat .ch-tabs{display:flex;margin:0 13px 10px;padding:3px;background:#dedfe1;border-radius:8px}
 #chat .ch-tabs button{flex:1;color:#666;font-size:13px;padding:4px}
 #chat .ch-tabs [aria-pressed=true]{background:white;box-shadow:0 1px 3px #0001;color:#176c47;font-weight:600}

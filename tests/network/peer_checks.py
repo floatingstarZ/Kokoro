@@ -58,6 +58,29 @@ class PeerLab(web_checks.WebLab):
         self.assertTrue(any("[KoKoRo peer: qa]" in b and "review-done-731" in b for b in self.server.inputs))
         self.assertEqual(len(self.server.inputs), 5)
 
+    def test_busy_chat_mention(self):
+        """A reply mentions a busy peer. Deliver once after its existing turn."""
+        self.hold("qa")
+        ids = [self.s.agent(name)["sid"] for name in ("dev", "qa")]
+        room = self.s.action(dict(action="chat-create", title="demo", members=ids))["room"]
+        post = self.s.action(dict(action="chat-send", room=room, text="@dev intro"))["id"]
+        self.until(lambda: len(self.server.inputs) == 2)
+        args = ("chat-reply", str(post), "@qa demo-mention")
+        reply = self.cli("dev", *args)
+        self.assertEqual(reply, self.cli("dev", *args))
+        self.s.tick()
+        inbox = dict(action="chat-inbox", room=room)
+        queued = self.s.action(inbox)["posts"][-1]
+        self.assertEqual(queued["targets"], [dict(sid=ids[1], state="queued")])
+        self.assertEqual(len(self.server.inputs), 2)
+        self.server.release.set()
+        self.until(lambda: self.done("qa", 2) and self.done("dev", 2))
+        posts = self.s.action(inbox)["posts"]
+        self.assertEqual([p["reply"] for p in posts], [None, post, reply["id"]])
+        self.assertEqual(posts[1]["targets"], [dict(sid=ids[1], state="answered")])
+        self.assertEqual(self.s.history("qa")[-1]["sender"], "dev")
+        self.assertIn("demo-mention", self.s.history("qa")[-1]["body"])
+
     def test_delegate_to_worker(self):
         """A peer's assignment can use the last two hops for a worker and its result."""
         self.s.sessions.create("helper", owner_sid=self.s.agent("qa")["sid"])
