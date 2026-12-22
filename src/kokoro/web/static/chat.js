@@ -683,7 +683,7 @@
     $("chHint").classList.toggle("ch-important",!choosing&&!!feedback);
     put("chHint",hint);
   }
-  function compose(e,quote,picked){
+  function compose(quote,picked){
     if(!writable())return;
     const old=drafts.get(room.id),editing=old&&sending.get(room.id)===old&&input.value!==old.text;
     if(editing)urgent.checked=false;
@@ -696,26 +696,30 @@
         drafts.set(room.id,{text,quote,bound,urgent:urgent.checked,key:crypto.randomUUID()});
       }
     }
-    if(!view.ime&&!e?.isComposing)showPicker();
-    else writerStatus();
+    showPicker();
   }
   function quotePost(id){
     if(!writable())return;
     const p=view.nodes.get(id)?.post;
     if(id&&!p)return;
-    compose(null,p?{id:p.id,sid:p.sid,preview:excerpt(p)}:null);
+    compose(p?{id:p.id,sid:p.sid,preview:excerpt(p)}:null);
     hidePicker();
     writerStatus();
     input.focus({preventScroll:true});
   }
   const hit=()=>input.value.slice(0,input.selectionStart).match(/(?<![\p{L}\p{N}_@])@([\p{L}\p{N}_.-]*)$/u);
+  const caret=()=>input.selectionStart===input.selectionEnd?input.selectionStart:-1;
+  // Keydown can precede selectionchange. A dismissed picker stays closed.
+  function syncPickerCaret(){
+    if(document.activeElement===input&&view.caret!=null&&view.caret!==caret())showPicker();
+  }
   function hidePicker(){
+    if(view){view.caret=null;view.cursor=-1}
     if(picker.hidden)return;
     picker.hidden=true;
     picker.replaceChildren();
     input.removeAttribute("aria-activedescendant");
     input.removeAttribute("aria-expanded");
-    if(view)view.cursor=-1;
   }
   function highlight(i){
     const options=picker.querySelectorAll("[data-at]");
@@ -729,9 +733,11 @@
   }
   function showPicker(){
     hidePicker();
-    const token=hit();
     if(!writable())return;
-    if(!room.title||!token||view.ime)return writerStatus();
+    if(!room.title||view.ime||!input.value.includes("@"))return writerStatus();
+    view.caret=caret();
+    const token=view.caret>=0&&hit();
+    if(!token)return writerStatus();
     const q=token[1].toLowerCase(),name=s=>s==="all"?"所有人":nickname(s);
     const ids=available(room).filter(s=>name(s)!=="所有人"&&name(s).toLowerCase().includes(q));
     if("所有人".includes(q)&&!urgent.checked)ids.push("all");
@@ -740,7 +746,6 @@
       <span>${esc(name(sid))}</span><small>${sid==="all"?"全群提醒":esc(statusOf(sid))}</small></button>`).join("")||empty("没有匹配的成员");
     picker.hidden=false;
     input.setAttribute("aria-expanded","true");
-    view.cursor=-1;
     picker.scrollTop=0;
     const exact=ids.findIndex(s=>name(s).toLowerCase()===q);
     if(exact>=0)highlight(exact);
@@ -755,7 +760,7 @@
     const insert=(token||!prefix||/[^\p{L}\p{N}_@]$/u.test(prefix)?"":" ")+"@"+(name?name+" ":"");
     input.setRangeText(insert,token?.index??input.selectionStart,input.selectionEnd,"end");
     input.focus({preventScroll:true});
-    compose(null,undefined,sid);
+    compose(undefined,sid);
   }
 
   // Member search and announcements are independent actions. None of the
@@ -1128,13 +1133,14 @@
       case "chTitle":case "chNotice":return manage();
     }
   };
-  input.oninput=compose;
-  urgent.onchange=compose;
+  input.oninput=urgent.onchange=()=>compose();
   input.onclick=showPicker;
-  input.oncompositionstart=()=>{view.ime=true;hidePicker()};
-  input.oncompositionend=()=>{
+  // The last input can precede compositionend and still have isComposing set.
+  input.addEventListener("compositionstart",()=>{view.ime=true;hidePicker()});
+  input.addEventListener("compositionend",()=>{
     if(view.ime){view.ime=false;compose()}
-  };
+  });
+  input.addEventListener("selectionchange",syncPickerCaret);
   input.onkeyup=e=>{if(!composing(e)&&["ArrowLeft","ArrowRight","Home","End"].includes(e.key))showPicker()};
   picker.onmousedown=e=>e.preventDefault();
   // Restoring the short-screen header on blur can move a history button
@@ -1167,6 +1173,7 @@
   });
   input.onkeydown=e=>{
     if(composing(e)||view.ime||!writable())return;
+    syncPickerCaret();
     if(!picker.hidden&&["ArrowUp","ArrowDown"].includes(e.key)){
       e.preventDefault();
       highlight(e.key==="ArrowDown"?view.cursor+1:view.cursor<0?-1:view.cursor-1);

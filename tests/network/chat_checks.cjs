@@ -620,7 +620,6 @@ async function composer(browser){
   await ime.send("Input.imeSetComposition",{text:"第一行",selectionStart:3,selectionEnd:3});
   await p.keyboard.press("Enter");
   await ime.send("Input.insertText",{text:"第一行"});
-  await ime.detach();
   assert.equal((await value()).trim(),"第一行");
   assert.equal(sends().length,0);
   await type("第一行");
@@ -770,6 +769,38 @@ async function composer(browser){
   assert.deepEqual(directed.targets.map(t=>t.sid),["b"]);
   assert.equal(directed.body,"「引用 #"+source.id+"」\n@安装检查 一起核对");
   assert.equal(plain.reply,null);assert.equal(directed.reply,null);
+
+  // Chrome's final input can still be composing. Committing pinyin must give
+  // the same recipients as inserting the corresponding text directly.
+  const options=()=>p.locator("#chPicker [data-at]").evaluateAll(rows=>rows.map(el=>el.dataset.at));
+  const phonetic=text=>ime.send("Input.imeSetComposition",{text,selectionStart:text.length,selectionEnd:text.length});
+  await p.click(quote);await type("@前端");
+  const matches=await options(),beforeIME=sends().length;
+  assert.deepEqual(matches,["f","g","h"]);
+  await phonetic("sheji");await phonetic("");
+  assert.deepEqual(await options(),matches);
+  await type("@");assert.equal((await options()).length,9);
+  await phonetic("qianduan");assert(!await p.isVisible("#chPicker"));
+  await ime.send("Input.insertText",{text:"前端"});
+  assert.equal(await value(),"@前端");
+  assert.deepEqual(await options(),matches);
+  await press("ArrowDown");await press("Enter");
+  assert.equal(await value(),"@前端设计 ");
+  assert(await p.isVisible("#chQuote"));
+  assert.equal(sends().length,beforeIME);
+  await press("Enter");await sent();
+  assert.deepEqual(sends().at(-1).targets,["f"]);
+  assert.deepEqual((await posts()).at(-1).targets.map(t=>t.sid),["f"]);
+  await ime.detach();
+  // A key can arrive before selectionchange is delivered.
+  await type("@安装 @前端");
+  await p.locator("#chText").evaluate(el=>{
+    el.setSelectionRange(3,3);
+    for(const key of ["ArrowDown","Enter"])el.dispatchEvent(new KeyboardEvent("keydown",{key,bubbles:true,cancelable:true}));
+  });
+  assert.equal(await value(),"@安装检查  @前端");
+  assert.equal(sends().length,beforeIME+1);
+  await type("");
   await p.click("#chContacts");await p.fill("#chFind","仅限私聊");
   assert.equal(await p.locator("#chRooms .ch-row").count(),1);
   await p.press("#chFind","ArrowDown");
