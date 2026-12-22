@@ -79,7 +79,7 @@
 #chat #chNotice,#chReadOnly{display:block;padding:8px 20px;text-align:left;font-size:13px;background:var(--ch-note);color:var(--ch-warn);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex:none;border-radius:0}
 #chReadOnly{color:var(--ch-accent);background:var(--ch-select)}
 #chat .ch-history{position:relative;min-height:0;flex:1;display:flex;flex-direction:column}
-#chFeed{padding:4px 22px 20px;flex:1;min-width:0;overflow-anchor:none}
+#chFeed{padding:4px 22px 20px;flex:1;min-width:0;overflow-anchor:none;container-type:size}
 #chat .ch-empty{text-align:center;line-height:1.8;padding:26px 12px;color:var(--ch-dim);font-size:13px}
 #chat:not(.ch-selected) #chEmpty{position:absolute;inset:0;display:grid;place-content:center;gap:10px}
 #chat:not(.ch-selected) #chEmpty:before{content:"";margin:auto;display:block;width:52px;height:38px;background:var(--ch-edge);border-radius:14px 14px 14px 2px}
@@ -101,7 +101,7 @@
 #chat .ch-long[open] summary:after{content:"收起";font-size:12px;color:var(--ch-green)}
 #chat .ch-system{margin:14px 0 0;text-align:center;color:var(--ch-dim);font-size:12px;overflow-wrap:anywhere}
 #chat .ch-status{max-width:100%;color:var(--ch-dim);font-size:12px}
-#chat .ch-receipts[open]{max-height:175px;overflow:auto;overscroll-behavior:contain}
+#chat .ch-receipts[open]{max-height:175px;max-height:clamp(68px,100cqh,175px);overflow:auto;overscroll-behavior:contain}
 #chat .ch-receipts summary{min-height:26px;padding:3px 2px}
 #chat .ch-receipts[open] summary{position:sticky;top:0;background:var(--ch-bg)}
 #chat .ch-receipts span{display:block;padding:2px}

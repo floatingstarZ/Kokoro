@@ -421,13 +421,21 @@ async function members(browser){
   await p.click(".ch-receipts summary");
   assert.equal(await p.locator(".ch-receipts span").count(),129);
   assert(await p.locator("#chFeed").evaluate(el=>el.scrollWidth<=el.clientWidth));
-  await p.waitForFunction(()=>{
+  const fits=()=>p.waitForFunction(()=>{
     const feed=document.querySelector("#chFeed").getBoundingClientRect();
-    const list=document.querySelector(".ch-receipts[open]").getBoundingClientRect();
-    return list.top>=feed.top&&list.bottom<=feed.bottom;
+    const list=document.querySelector(".ch-receipts[open]")?.getBoundingClientRect();
+    return list&&list.top>=feed.top&&list.bottom<=feed.bottom;
   });
+  await fits();
   assert(!await p.isVisible("#chLatest"));
   await shot("bulk-receipts");
+  // A short viewport still needs the header and the first row on opening.
+  await p.click(".ch-receipts summary");
+  await p.setViewportSize({width:320,height:360});
+  await p.tap(".ch-receipts summary");
+  await fits();
+  await shot("short-receipts");
+  await p.setViewportSize({width:390,height:760});
   const labels=await p.locator(".ch-receipts span").allTextContents();
   assert.equal(new Set(labels).size,129);
   for(const i of [0,64,128]){
