@@ -744,6 +744,28 @@ async function composer(browser){
   await type("@原验");await press("Enter");await p.keyboard.insertText("请核对");
   await press("Enter");await sent();
   assert.deepEqual(sends().at(-1).targets,["r0"]);
+  // A send can commit before its response arrives. Editing the text during
+  // that interval must not reassign a retained mention to the new namesake.
+  await type("@原验");await p.click("#chPicker [data-at=r0]");
+  await p.keyboard.insertText("请核对");
+  const receipt=await hold(p,q=>q.action==="chat-send");
+  await press("Enter");await receipt.hit;
+  const submitted=sends().length;
+  await api({action:"rename",sid:"r0",name:"原验收人",new_name:"复核人"});
+  await api({action:"rename",sid:"r1",name:oldName,new_name:"原验收人"});
+  await p.waitForFunction(()=>$("chHint").textContent.includes("重新点名"),null,{timeout:8000});
+  await press("End");await p.keyboard.insertText("新增项");
+  await receipt.release();
+  await p.waitForFunction(()=>$("chSend").textContent==="发送");
+  assert.equal(await value(),"@原验收人 请核对新增项");
+  assert.match(await p.innerText("#chHint"),/重新点名/);
+  assert(await p.isDisabled("#chSend"));
+  await press("Enter");
+  assert.deepEqual((await posts()).at(-1).targets.map(t=>t.sid),["r0"]);
+  assert.equal(sends().length,submitted);
+  await type("");await type("@原验");await p.click("#chPicker [data-at=r1]");
+  await p.keyboard.insertText("请核对新增项");await press("Enter");await sent();
+  assert.deepEqual((await posts()).at(-1).targets.map(t=>t.sid),["r1"]);
   // Quoting the announcement must not inherit its mentions or create a reply.
   const source=await api({action:"chat-send",room,kind:"notice",text:"@所有人 @不存在 @向导 明天复查",targets:[]});
   await refresh(p);

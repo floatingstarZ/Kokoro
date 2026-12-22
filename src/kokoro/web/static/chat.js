@@ -692,7 +692,7 @@
     if(picked||old?.text!==text||old?.urgent!==urgent.checked||old?.quote!==quote){
       if(!text&&!quote&&!urgent.checked)drafts.delete(room.id);
       else{
-        const bound=bindMentions(text,editing?null:old?.bound,picked);
+        const bound=bindMentions(text,old?.bound,picked);
         drafts.set(room.id,{text,quote,bound,urgent:urgent.checked,key:crypto.randomUUID()});
       }
     }
