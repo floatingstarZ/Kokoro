@@ -307,6 +307,7 @@ class Chats(watch_checks.Watch):
 
     def test_browser_short_feed(self):
         self.do("add", room=self.room, members=["d"])
+        self.post("@向导 旧点名")
         for i in range(70):
             self.post(f"短屏记录 {i}", sender="安装检查")
         self.run_browser("short")

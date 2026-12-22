@@ -203,10 +203,12 @@
     return {by:author(p).replaceAll("@","＠"),text:text.slice(0,48).join("").replaceAll("@","＠")+(text.length>48?"…":"")};
   }
   const quoteLabel=({by,text},ref)=>`<span class="ch-excerpt"><span class="ch-source">${label(by)}</span> · ${esc(text)} <small>${esc(ref)}</small></span>`;
-  function resolveReferences(){
-    for(const btn of rows.querySelectorAll("[data-ref]:not([data-resolved])")){
+  function resolveReferences(fragment){
+    for(const btn of fragment.querySelectorAll("[data-ref]"))view.unresolved.add(btn);
+    for(const btn of view.unresolved){
       const p=view.nodes.get(Number(btn.dataset.ref))?.post;
       if(!p)continue;
+      view.unresolved.delete(btn);
       btn.dataset.resolved="";
       btn.innerHTML=quoteLabel(excerpt(p),btn.textContent);
     }
@@ -248,10 +250,13 @@
   function pendingBefore(first){
     if(view.follow||!first||trace)return;
     let before;
+    // A removed recipient cannot answer an old cancelled request. Still
+    // fetch a queued receipt once to learn of the cancellation.
+    const pending=t=>t.state!=="answered"&&(t.state!=="cancelled"||room.members.includes(t.sid));
     const limit=feed.getBoundingClientRect().bottom;
     for(let el=anchor()?.row;el&&el.post.id<first.id;el=el.nextElementSibling){
       if(el.getBoundingClientRect().top>=limit)break;
-      if(el.post.targets.some(t=>t.state!=="answered"))before=el.post.id+1;
+      if(el.post.targets.some(pending))before=el.post.id+1;
     }
     return before;
   }
@@ -311,10 +316,10 @@
     }
     if(frag.childElementCount){
       let el=frag.firstElementChild;
+      if(!trace)resolveReferences(frag);
       rows.insertBefore(frag,older?oldFirst:null);
       for(;el&&el!==oldFirst;el=el.nextElementSibling)separator(el);
       if(older)separator(oldFirst);
-      if(!trace)resolveReferences();
     }
     if(first||older)v.more=more;
     set($("chOlder"),"hidden",!v.more);
@@ -493,6 +498,7 @@
       }
       if(!room){if(v.failed)tell("");v.failed=false;return}
 
+      if(document.hidden)return;
       const tail=rows.lastElementChild?.post;
       const result=await page();
       if(!valid())return;
@@ -563,8 +569,8 @@
     clearTimeout(markTimer);
     pendingContact=null;
     // Pending requests may still retain the previous token after revocation.
-    if(view){view.nodes.clear();view.notice=""}
-    view={round:0,nodes:new Map(),top:0,follow:true,newCount:0,openId,preview};
+    if(view){view.nodes.clear();view.unresolved.clear();view.notice=""}
+    view={round:0,nodes:new Map(),unresolved:new Set(),top:0,follow:true,newCount:0,openId,preview};
     for(const panel of box.querySelectorAll("dialog")){
       if(panel.open)panel.close();
       panel.replaceChildren();
@@ -723,12 +729,15 @@
   function hidePicker(){
     if(view){view.caret=null;view.cursor=-1}
     if(picker.hidden)return;
+    // Reset the old list. Scrolling just after replacing it forces the
+    // browser to lay out the entire conversation on every keystroke.
+    picker.scrollTop=0;
     picker.hidden=true;
     replace("chPicker","");
     input.removeAttribute("aria-activedescendant");
     input.removeAttribute("aria-expanded");
   }
-  function highlight(i){
+  function highlight(i,scroll=true){
     const options=picker.querySelectorAll("[data-at]");
     if(!options.length)return;
     options[view.cursor]?.setAttribute("aria-selected","false");
@@ -736,7 +745,7 @@
     const option=options[view.cursor];
     option.setAttribute("aria-selected","true");
     input.setAttribute("aria-activedescendant",option.id);
-    option.scrollIntoView({block:"nearest"});
+    if(scroll)option.scrollIntoView({block:"nearest"});
   }
   function showPicker(){
     hidePicker();
@@ -772,10 +781,9 @@
     }
     picker.hidden=false;
     input.setAttribute("aria-expanded","true");
-    picker.scrollTop=0;
     const exact=ids.findIndex(s=>name(s).toLowerCase()===q);
-    if(exact>=0)highlight(exact);
-    else if(ids.length===1&&ids[0]!=="all")highlight(0);
+    if(exact>=0)highlight(exact,exact>0);
+    else if(ids.length===1&&ids[0]!=="all")highlight(0,false);
     writerStatus();
   }
   function mention(sid){

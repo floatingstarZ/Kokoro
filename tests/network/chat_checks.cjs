@@ -287,6 +287,7 @@ async function history(browser){
   assert.equal(await p.evaluate(()=>String(getSelection())),selected);
   const all=await ids();
   assert.equal(all.length,181);
+  assert.match(await p.textContent('#chFeed [data-ref="'+all[0]+'"][data-resolved]'),/跨页提问/);
   assert(!(await p.textContent("#chFeed")).includes("其他房间的消息"));
   assert(all.every((v,i)=>!i||all[i-1]<v));
   assert.equal((await group()).unread,54);
@@ -922,6 +923,19 @@ async function shortFeed(browser,width,height){
   assert(await p.isDisabled("#chSend"));
   await p.tap("#chPicker [data-at=b]");
   assert.equal(await p.inputValue("#chText"),"@安装检查 ");
+  // A visible cancellation for someone no longer in this group is final.
+  await checkBottom();
+  await p.locator("#chFeed").evaluate(f=>f.scrollTop=0);
+  const old=p.locator('.ch-post:has-text("旧点名")');
+  await old.scrollIntoViewIfNeeded();
+  assert.match(await old.innerText(),/已取消/);
+  const extra=[];
+  p.on("request",r=>{
+    if(r.url().endsWith("/api")&&r.postDataJSON().before)extra.push(r.postDataJSON().before);
+  });
+  await api({action:"chat-send",room,text:"回执核对 "+width},true);
+  await refresh(p);await p.waitForSelector('.ch-post:has-text("回执核对 '+width+'")');
+  assert.deepEqual(extra,[]);
   await api({action:"chat-add",room,members:["a"]});
   await done();
 }
