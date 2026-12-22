@@ -258,9 +258,12 @@
       if(!p.targets.length)return;
       const status=delivery(p.targets), meta=el.querySelector(".ch-status");
       if(meta&&status!==el.status){
-        const open=meta.querySelector("details")?.open;
+        const old=meta.querySelector("details"),top=old?.scrollTop;
+        const focused=old?.contains(document.activeElement);
         meta.innerHTML=status;
-        if(open&&meta.firstElementChild)meta.firstElementChild.open=true;
+        const detail=meta.querySelector("details");
+        if(detail&&old?.open){detail.open=true;detail.scrollTop=top}
+        if(detail&&focused)detail.querySelector("summary").focus({preventScroll:true});
         el.status=status;
       }
     }else{
@@ -314,12 +317,14 @@
     scheduleMark();
   }
   // Expanding text or receipts can move the end without scrolling the feed.
-  rows.addEventListener("toggle",()=>{
-    if(current(view)&&view.ready){
-      view.follow=atEnd();
-      latest();
-      scheduleMark();
-    }
+  rows.addEventListener("toggle",e=>{
+    if(!current(view)||!view.ready)return;
+    // The last receipt list is bounded in height. Keep it above the composer,
+    // but let an expanded long message grow down from its current position.
+    if(view.follow&&e.target.matches(".ch-receipts[open]")&&rows.lastElementChild?.contains(e.target))return bottom();
+    view.follow=atEnd();
+    latest();
+    scheduleMark();
   },true);
   new ResizeObserver(()=>{
     if(current(view)&&view.ready&&view.follow)bottom();

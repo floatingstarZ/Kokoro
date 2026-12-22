@@ -383,7 +383,18 @@ async function members(browser){
   await p.click(".ch-receipts summary");
   assert.equal(await p.locator(".ch-receipts span").count(),112);
   assert(await p.locator("#chFeed").evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await p.waitForFunction(()=>{
+    const feed=document.querySelector("#chFeed").getBoundingClientRect();
+    const list=document.querySelector(".ch-receipts[open]").getBoundingClientRect();
+    return list.top>=feed.top&&list.bottom<=feed.bottom;
+  });
+  assert(!await p.isVisible("#chLatest"));
   await shot("bulk-receipts");
+  await p.locator(".ch-receipts").evaluate(list=>list.scrollTop=610);
+  await api({action:"chat-reply",post:(await read()).at(-1).id,text:"已经收到"},true);
+  await refresh(p);
+  await p.waitForSelector(".ch-receipts[open] summary:has-text('已回复 1')");
+  assert.equal(await p.locator(".ch-receipts").evaluate(list=>list.scrollTop),610);
   await p.click("#chBack");assert.equal(await p.inputValue("#chFind"),"向导");
   await p.fill("#chFind","");
   await p.click("#chContacts");await p.fill("#chFind","验收人员");

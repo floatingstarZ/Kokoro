@@ -102,6 +102,8 @@
 #chat .ch-system{margin:14px 0 0;text-align:center;color:var(--ch-dim);font-size:12px;overflow-wrap:anywhere}
 #chat .ch-status{max-width:100%;color:var(--ch-dim);font-size:12px}
 #chat .ch-receipts[open]{max-height:175px;overflow:auto;overscroll-behavior:contain}
+#chat .ch-receipts summary{min-height:26px;padding:3px 2px}
+#chat .ch-receipts[open] summary{position:sticky;top:0;background:var(--ch-bg)}
 #chat .ch-receipts span{display:block;padding:2px}
 #chat .ch-event{padding:12px;background:var(--ch-paper);border-radius:9px;margin:12px auto 0;overflow-wrap:anywhere}
 #chat .ch-event summary b,#chat .ch-event span{display:block;padding:3px 0;font-size:14px}
@@ -194,7 +196,8 @@
  #chRooms{padding-bottom:max(12px,env(safe-area-inset-bottom))}
  #chat .ch-row{padding-block:12px}
 }
-#chat .ch-post .ch-reply{flex:none;align-self:center;min-height:32px;width:32px;display:grid;place-items:center;color:var(--ch-dim)}
+#chat .ch-post .ch-reply{flex:none;align-self:flex-start;margin-top:4px;min-height:32px;width:32px;display:grid;place-items:center;color:var(--ch-dim)}
+#chat .ch-post:has(.ch-by) .ch-reply{margin-top:25px}
 #chat .ch-reply svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-width:1.7}
 @media(hover:hover) and (pointer:fine){
  #chat .ch-reply{opacity:.35}
