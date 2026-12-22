@@ -285,6 +285,17 @@ class Chats(watch_checks.Watch):
         self.do("send", room=other, text="只在另一组可见的公告", kind="notice")
         self.run_browser("members")
 
+    def test_browser_composer(self):
+        with self.s.db:
+            self.s.db.executemany(
+                "INSERT INTO agents(name,sid,thread) VALUES(?,?,?)",
+                [(f"验收协作组-数据清理.记录核验_{i}", f"r{i}", f"thread-r{i}") for i in range(2)],
+            )
+        self.do("add", room=self.room, members=["r0", "r1"])
+        self.post("入群前的记录，@向导 请查收", sender="安装检查")
+        self.do("add", room=self.room, members=["c"])
+        self.run_browser("compose")
+
     def run_browser(self, mode):
         threading.Thread(target=self.http.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.http.shutdown)

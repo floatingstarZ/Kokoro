@@ -4,7 +4,7 @@
   if(!box)return;
   const compact=matchMedia("(max-width:700px)");
   const receipts={...states,accepted:"已插入",answered:"已回复",unanswered:"未单独回复",removed:"已移除"};
-  const drafts=new Map(), sending=new Map();
+  const drafts=new Map(), sending=new Map(), failures=new Map();
   let viewer="user", contacts=false, rooms=[], room=null, trace=false;
   let view, timer, markTimer, loadingIndex=true, pendingContact;
   const observing=()=>viewer!=="user";
@@ -85,17 +85,26 @@
         <button id="chLatest" hidden>回到最新</button>
       </div>
       <div id="chWrite" hidden>
-        <div id="chPicker" hidden></div>
-        <textarea id="chText" rows="2" maxlength="8000" aria-label="聊天消息"></textarea>
-        <div class="ch-line"><button id="chAt" title="提及成员">@</button>
+        <div id="chPicker" role="listbox" aria-label="选择要提及的成员" hidden></div>
+        <div id="chFailed" class="ch-line" hidden>
+          <span id="chFailedText" role="alert"></span><button id="chRetry">重试</button>
+          <button id="chDismiss" aria-label="关闭失败提示">${icon("close")}</button>
+        </div>
+        <div id="chQuote" class="ch-line" hidden>
+          <button id="chQuoteOpen" title="查看引用原文"></button>
+          <button id="chAlsoAt">点名</button><button id="chCancelQuote" aria-label="取消引用">${icon("close")}</button>
+        </div>
+        <textarea id="chText" rows="2" maxlength="8000" aria-label="聊天消息" aria-controls="chPicker" aria-autocomplete="list" aria-haspopup="listbox" aria-describedby="chHint"></textarea>
+        <div class="ch-line"><button id="chAt" aria-label="提及成员" title="提及成员">@</button>
           <label><input type="checkbox" id="chUrgent"> 加急</label>
-          <small id="chHint"></small><button class="primary" id="chSend">发送</button></div>
+          <small id="chHint" role="status"></small><button class="primary" id="chSend">发送</button></div>
       </div>
     </div>
     <div id="chError" role="alert"></div>
     <dialog id="chManage" aria-label="群聊信息"></dialog>
     <dialog id="chChoose" aria-label="选择成员"></dialog>
-    <dialog id="chConfirm" aria-label="确认操作"></dialog>`;
+    <dialog id="chConfirm" aria-label="确认操作"></dialog>
+    <dialog id="chOriginal" aria-label="查看原消息"></dialog>`;
   const feed=$("chFeed"), rows=$("chRows"), list=$("chRooms"), input=$("chText");
   const filters=[{},{}];
   function saveList(){
@@ -155,18 +164,36 @@
     const summary=[...counts].map(([state,n])=>state+" "+n).join(" · ");
     return `<details class="ch-receipts"><summary>${esc(summary)}</summary>${labels.map(t=>'<span>'+esc(t)+'</span>').join("")}</details>`;
   }
+  // A user quote is a readable line of ordinary text. Never copy the original
+  // body (and its mentions) into a send. Resolve previews in this room only.
+  function reference(p){
+    if(p.sid!=="user"||!["normal","urgent"].includes(p.kind))return null;
+    const m=p.body.match(/^「引用 #([1-9]\d{0,15})」\n/);
+    return m&&Number(m[1])<p.id?{id:Number(m[1]),text:p.body.slice(m[0].length)}:null;
+  }
+  const excerpt=p=>author(p)+" · "+(reference(p)?.text||p.body).replace(/\s+/g," ").slice(0,72);
+  function resolveReferences(){
+    for(const btn of rows.querySelectorAll("[data-ref]:not([data-resolved])")){
+      const p=view.nodes.get(Number(btn.dataset.ref))?.post;
+      if(!p)continue;
+      btn.dataset.resolved="";
+      btn.textContent+=" · "+excerpt(p);
+    }
+  }
   function bubble(p){
     if(p.kind==="membership")return `<div class="ch-system" data-post="${p.id}">${short(p.body)}</div>`;
-    const self=p.sid===viewer, name=author(p);
+    const self=p.sid===viewer, name=author(p), quote=reference(p), ref=p.reply||quote?.id;
     const badge={urgent:"加急",notice:"群公告",announce:"群公告 · 通知全员"}[p.kind];
     const canMention=!observing()&&!self&&room.title&&room.members.includes(p.sid)&&eligible(p.sid);
     return `<div class="ch-post ${self?"mine":""}" data-post="${p.id}">
       <button data-at="${esc(p.sid)}" ${canMention?"":"disabled"} aria-label="提及 ${esc(name)}" title="${esc(name)}">${person(name)}</button>
       <div class="ch-body">
         ${!self&&room.title?'<small class="ch-by">'+esc(name)+'</small>':""}
-        <div class="ch-bubble" title="${stamp(p.ts)} · #${p.id}">${badge?'<b>'+badge+'</b>　':""}${p.reply?`<button data-ref="${p.reply}">回复 #${p.reply}</button>`:""}${short(p.body)}</div>
+        <div class="ch-bubble" title="${stamp(p.ts)} · #${p.id}">${badge?'<b>'+badge+'</b>　':""}${ref?`<button data-ref="${ref}" title="查看原消息">${p.reply?"回复":"引用"} #${ref}</button>`:""}${short(quote?.text||p.body)}</div>
         ${p.targets.length?'<div class="ch-status">'+delivery(p.targets)+'</div>':""}
-      </div></div>`;
+      </div>
+      ${observing()?"":`<button class="ch-reply" data-quote="${p.id}" title="引用回复" aria-label="引用回复 ${esc(name)} 的消息 #${p.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5 3 11l7 6v-4c6 0 9 2 11 6-1-7-4-10-11-10Z"/></svg></button>`}
+    </div>`;
   }
   function eventRow(e){
     return `<details class="ch-event" data-refid="${esc(e.id)}"><summary><small>${stamp(e.ts)} · ${esc(states[e.state]||e.state)} · ${e.reply_to?"回信":"消息"}</small>
@@ -240,6 +267,7 @@
       rows.insertBefore(frag,older?oldFirst:null);
       for(;el&&el!==oldFirst;el=el.nextElementSibling)separator(el);
       if(older)separator(oldFirst);
+      if(!trace)resolveReferences();
     }
     if(first||older)v.more=more;
     $("chOlder").hidden=!v.more;
@@ -396,6 +424,7 @@
       $("chNotice").hidden=trace||!v.notice;
       put("chNotice",v.notice?"群公告　"+v.notice:"");
       roster();
+      if(writable())writerStatus();
       merge(v,pages.reverse().flat(),more);
       v.ready=true;
       $("chTitle").disabled=!room.title||trace;
@@ -446,10 +475,9 @@
     $("chMore").setAttribute("aria-label",room?.title?"群聊信息":"和该联系人建群");
     $("chReadOnly").hidden=!observing();
     put("chReadOnly",observing()?"正在查看 "+nickname(viewer)+" 的收件箱 · 只读":"");
-    $("chPresence").hidden=$("chNotice").hidden=$("chPicker").hidden=true;
+    $("chPresence").hidden=$("chNotice").hidden=true;
     replace("chPresence","");
     put("chNotice","");
-    $("chPicker").replaceChildren();
     rows.replaceChildren();
     $("chOlder").hidden=$("chLatest").hidden=true;
     $("chOlder").disabled=false;
@@ -459,11 +487,7 @@
     $("chWrite").hidden=!room||trace||observing();
     $("chAt").hidden=!room?.title;
     input.placeholder=room?.title?"输入消息，@ 邀请成员回复":"输入消息…";
-    put("chHint",room?.title?"只唤醒 @ 的成员":"Enter 发送");
-    const draft=room&&!observing()&&drafts.get(room.id);
-    input.value=draft?.text||"";
-    $("chUrgent").checked=!!draft?.urgent;
-    $("chSend").disabled=!!room&&sending.has(room.id);
+    resetWriter();
     tell("");
     sidebar(true);
     if(!preview&&room&&!compact.matches&&!$("chWrite").hidden)input.focus({preventScroll:true});
@@ -494,22 +518,122 @@
       }
     }
   }
-  function compose(){
-    if(!room)return;
-    const text=$("chText").value,urgent=$("chUrgent").checked;
-    drafts.set(room.id,{text,urgent,key:crypto.randomUUID()});
-    const input=$("chText"),hit=input.value.slice(0,input.selectionStart).match(/(?:^|\s)@([\p{L}\p{N}_.-]*)$/u);
-    $("chPicker").hidden=!room.title||!hit;
-    if(room.title&&hit){
-      const options=available(room).filter(s=>nickname(s).toLowerCase().includes(hit[1].toLowerCase()));
-      $("chPicker").innerHTML=(!hit[1]?'<button data-at="all">@所有人</button>':"")+options.map(s=>`<button data-at="${esc(s)}">${person(nickname(s))}${esc(nickname(s))}</button>`).join("")||empty("没有匹配的成员");
-    }
+
+  const picker=$("chPicker"), urgent=$("chUrgent");
+  const writable=()=>current(view)&&room&&!observing()&&!trace;
+  const packed=d=>(d.quote?"「引用 #"+d.quote.id+"」\n":"")+d.text.trim();
+  // Match chat.mentions, including punctuation before @ and dots in names.
+  const requested=text=>new Set([...text.matchAll(/(?<![\p{L}\p{N}_@])@([\p{L}\p{N}_.-]+)/gu)].map(m=>m[1]));
+  function addressing(draft){
+    const names=requested(draft?.text||"");
+    const all=names.has("所有人"), candidates=available(room);
+    const targets=candidates.filter(s=>!room.title||all||names.has(nickname(s))).sort();
+    let issue="";
+    if(!room.title&&!targets.length)issue="对方已关闭，暂不能发送";
+    else if(room.title&&!all&&names.size!==targets.length)issue="请核对点名，名字后留空格";
+    else if(draft?.urgent&&targets.length!==1)issue="加急请指定一位成员";
+    if(draft?.quote&&Array.from(packed(draft)).length>8000)issue="含引用最多 8000 字";
+    return {targets,issue};
   }
-  function mention(name){
-    const el=$("chText"),prefix=el.value.slice(0,el.selectionStart);
-    const at=prefix.match(/(?:^|\s)(@[\p{L}\p{N}_.-]*)$/u);
-    el.setRangeText((at||!prefix||/\s$/.test(prefix)?"":" ")+"@"+(name?name+" ":""),el.selectionStart-(at?.[1].length||0),el.selectionEnd,"end");
-    el.focus();compose();
+  function resetWriter(){
+    hidePicker();
+    view.ime=false;
+    const draft=writable()&&drafts.get(room.id);
+    input.value=draft?.text||"";
+    urgent.checked=!!draft?.urgent;
+    $("chQuote").hidden=$("chFailed").hidden=true;
+    put("chQuoteOpen","");put("chFailedText","");put("chHint","");
+    if(writable())writerStatus();
+  }
+  function writerStatus(){
+    const id=room.id,draft=drafts.get(id),busy=sending.has(id),fail=failures.get(id);
+    const {targets,issue}=addressing(draft);
+    const quote=draft?.quote;
+    $("chQuote").hidden=!quote;
+    put("chQuoteOpen",quote?"引用 #"+quote.id+" · "+quote.preview:"");
+    $("chAlsoAt").hidden=!quote||!room.title||!available(room).includes(quote.sid)||targets.includes(quote.sid);
+    $("chFailed").hidden=!fail;
+    put("chFailedText",fail?fail.message+(fail.draft===draft?"":" · "+fail.draft.text.slice(0,38)):"");
+    put("chRetry",fail&&fail.draft!==draft?"重试原文":"重试");
+    $("chRetry").disabled=busy;
+    $("chSend").disabled=busy||!draft?.text.trim()||!!issue||!!fail&&fail.draft===draft;
+    put("chSend",busy?"发送中…":"发送");
+    const choosing=!picker.hidden&&picker.querySelector("[data-at]");
+    const hint=choosing?"↑↓ 选择 · Enter 确认":issue||(targets.length&&room.title?"将通知 "+targets.length+" 人":
+      (room.title?"点名才唤醒 · ":"")+"Enter 发送 · Shift + Enter 换行");
+    $("chHint").classList.toggle("ch-important",!choosing&&(!!issue||!!room.title&&!!targets.length));
+    put("chHint",hint);
+  }
+  function compose(e,quote){
+    if(!writable())return;
+    const old=drafts.get(room.id),editing=old&&sending.get(room.id)===old&&input.value!==old.text;
+    if(editing)urgent.checked=false;
+    const text=input.value;
+    if(quote===undefined)quote=editing?null:old?.quote;
+    if(old?.text!==text||old?.urgent!==urgent.checked||old?.quote!==quote){
+      if(!text&&!quote&&!urgent.checked)drafts.delete(room.id);
+      else drafts.set(room.id,{text,quote,urgent:urgent.checked,key:crypto.randomUUID()});
+    }
+    if(!view.ime&&!e?.isComposing)showPicker();
+    else writerStatus();
+  }
+  function quotePost(id){
+    if(!writable())return;
+    const p=view.nodes.get(id)?.post;
+    if(id&&!p)return;
+    compose(null,p?{id:p.id,sid:p.sid,preview:excerpt(p)}:null);
+    hidePicker();
+    writerStatus();
+    input.focus({preventScroll:true});
+  }
+  const hit=()=>input.value.slice(0,input.selectionStart).match(/(?<![\p{L}\p{N}_@])@([\p{L}\p{N}_.-]*)$/u);
+  function hidePicker(){
+    if(picker.hidden)return;
+    picker.hidden=true;
+    picker.replaceChildren();
+    input.removeAttribute("aria-activedescendant");
+    input.removeAttribute("aria-expanded");
+    if(view)view.cursor=-1;
+  }
+  function highlight(i){
+    const options=picker.querySelectorAll("[data-at]");
+    if(!options.length)return;
+    options[view.cursor]?.setAttribute("aria-selected","false");
+    view.cursor=(i+options.length)%options.length;
+    const option=options[view.cursor];
+    option.setAttribute("aria-selected","true");
+    input.setAttribute("aria-activedescendant",option.id);
+    option.scrollIntoView({block:"nearest"});
+  }
+  function showPicker(){
+    hidePicker();
+    const token=hit();
+    if(!writable())return;
+    if(!room.title||!token||view.ime)return writerStatus();
+    const q=token[1].toLowerCase(),name=s=>s==="all"?"所有人":nickname(s);
+    const ids=available(room).filter(s=>name(s).toLowerCase().includes(q));
+    if("所有人".includes(q)&&!urgent.checked)ids.push("all");
+    picker.innerHTML=ids.map((sid,i)=>`<button id="chOption${i}" role="option" aria-selected="false" tabindex="-1" data-at="${esc(sid)}">
+      ${sid==="all"?'<i class="ch-face tone3">@</i>':person(name(sid))}
+      <span>${esc(name(sid))}</span><small>${sid==="all"?"全群提醒":esc(statusOf(sid))}</small></button>`).join("")||empty("没有匹配的成员");
+    picker.hidden=false;
+    input.setAttribute("aria-expanded","true");
+    view.cursor=-1;
+    picker.scrollTop=0;
+    const exact=ids.findIndex(s=>name(s).toLowerCase()===q);
+    if(exact>=0)highlight(exact);
+    else if(ids.length===1&&ids[0]!=="all")highlight(0);
+    writerStatus();
+  }
+  function mention(sid){
+    if(!writable()||!room.title)return;
+    if(sid&&sid!=="all"&&!available(room).includes(sid))return hidePicker();
+    const name=sid==="all"?"所有人":sid&&nickname(sid);
+    const token=hit(),prefix=input.value.slice(0,input.selectionStart);
+    const insert=(token||!prefix||/[^\p{L}\p{N}_@]$/u.test(prefix)?"":" ")+"@"+(name?name+" ":"");
+    input.setRangeText(insert,token?.index??input.selectionStart,input.selectionEnd,"end");
+    input.focus({preventScroll:true});
+    compose();
   }
 
   // Member search and announcements are independent actions. None of the
@@ -739,26 +863,75 @@
       else save(publish,fields);
     };
   }
-  async function send(){
-    if(observing()||!room||trace)return;
-    const v=view;
-    const draft=drafts.get(room.id),id=room.id;
-    if(!draft?.text.trim()||sending.has(id))return;
-    const requested=new Set([...draft.text.matchAll(/(?:^|[^\p{L}\p{N}_@])@([\p{L}\p{N}_.-]+)/gu)].map(m=>m[1]));
-    const targets=available(room).filter(s=>!room.title||requested.has("所有人")||requested.has(nickname(s))).sort();
+
+  async function send(retry=false){
+    if(!writable())return;
+    const id=room.id, failed=failures.get(id);
+    const draft=retry?failed?.draft:drafts.get(id);
+    if(!draft?.text.trim()||sending.has(id)||!retry&&failed?.draft===draft)return;
+    const {issue,targets}=failed?.draft===draft?failed:addressing(draft);
+    if(issue){writerStatus();return}
     sending.set(id,draft);
-    $("chSend").disabled=true;tell("");
+    failures.delete(id);
+    hidePicker();
+    writerStatus();
+    if(!compact.matches){
+      input.focus({preventScroll:true});
+      if(drafts.get(id)===draft)input.select();
+    }
+    let sent=false;
     try{
-      await api({action:"chat-send",room:id,text:draft.text,kind:draft.urgent?"urgent":"normal",targets,request_id:draft.key});
-      if(drafts.get(id)===draft){
-        drafts.delete(id);
-        if(!observing()&&room?.id===id){$("chText").value="";$("chUrgent").checked=false;$("chPicker").hidden=true}
-      }
-      if(current(v))refreshChat();
-    }catch(e){if(current(v))tell(message(e))}
-    finally{
+      await api({action:"chat-send",room:id,text:packed(draft),kind:draft.urgent?"urgent":"normal",targets,request_id:draft.key});
+      if(drafts.get(id)===draft)drafts.delete(id);
+      sent=true;
+    }catch(e){
+      failures.set(id,{draft,targets,message:failure(e)?"结果未确认，请先核对消息":e.message});
+    }finally{
       sending.delete(id);
-      if(!observing()&&room?.id===id)$("chSend").disabled=false;
+      if(writable()&&room.id===id){
+        if(sent&&!drafts.has(id)&&!view.ime){
+          input.value="";
+          urgent.checked=false;
+          hidePicker();
+        }
+        writerStatus();
+        if(sent)refreshChat();
+      }
+    }
+  }
+  async function original(id){
+    const v=view,panel=$("chOriginal");
+    if(!room||trace||panel.open||!Number.isSafeInteger(id)||id<=0)return;
+    const content=document.createElement("div");
+    const valid=()=>current(v)&&panel.open&&content.isConnected;
+    panel.innerHTML=panelHead("原消息 #"+id);
+    content.textContent="正在读取…";
+    panel.append(content);
+    panel.showModal();
+    try{
+      let p=v.nodes.get(id)?.post;
+      if(!p||observing()){
+        const result=await page(id+1);
+        if(!valid())return;
+        p=result.posts.find(post=>post.id===id);
+      }
+      if(!p){content.textContent="当前视角无法查看原消息";return}
+      content.innerHTML=`<small>${esc(author(p))} · ${stamp(p.ts)}</small><div class="ch-original-text">${esc(p.body)}</div>`;
+      const row=v.nodes.get(id);
+      if(row){
+        const button=document.createElement("button");
+        button.textContent="定位原消息";
+        button.onclick=()=>{
+          panel.close();
+          row.scrollIntoView({block:"center"});
+          row.animate([{opacity:.25},{opacity:1}],500);
+        };
+        content.append(button);
+      }
+    }catch(e){
+      if(!valid())return;
+      if(e.status===400||e.status===404)unavailable(v,e);
+      else content.textContent=message(e);
     }
   }
 
@@ -770,15 +943,22 @@
     if("hide" in d)return btn.closest("dialog").close();
     if(d.room)return navigate(rooms.find(r=>r.id===d.room));
     if(d.dm)return openContact(d.dm);
-    if(d.at&&!observing())return mention(d.at==="all"?"所有人":nickname(d.at));
-    if(d.ref||d.link){
-      const row=feed.querySelector(d.ref?`[data-post="${CSS.escape(d.ref)}"]`:`[data-refid="${CSS.escape(d.link)}"]`);
+    if(d.at)return mention(d.at);
+    if(d.quote)return quotePost(Number(d.quote));
+    if(d.ref)return original(Number(d.ref));
+    if(d.link){
+      const row=feed.querySelector(`[data-refid="${CSS.escape(d.link)}"]`);
       if(!row)return tell("原消息不在本页，请向上查看");
       row.open=true;row.scrollIntoView({block:"center"});row.animate([{opacity:.3},{opacity:1}],400);
     }
     switch(btn.id){
       case "chAt":return mention("");
       case "chSend":return send();
+      case "chRetry":return send(true);
+      case "chDismiss":if(writable()){failures.delete(room.id);writerStatus()}return;
+      case "chCancelQuote":return quotePost(null);
+      case "chQuoteOpen":return original(drafts.get(room?.id)?.quote?.id);
+      case "chAlsoAt":return mention(drafts.get(room?.id)?.quote?.sid);
       case "chBack":return navigate(null);
       case "chTrace":return navigate(room,!trace);
       case "chOlder":return older();
@@ -794,11 +974,41 @@
     }
   };
   input.oninput=compose;
-  $("chUrgent").onchange=compose;
+  urgent.onchange=compose;
+  input.onclick=showPicker;
+  input.oncompositionstart=()=>{view.ime=true;hidePicker()};
+  input.oncompositionend=()=>{
+    if(view.ime){view.ime=false;compose()}
+  };
+  input.onkeyup=e=>{if(!composing(e)&&["ArrowLeft","ArrowRight","Home","End"].includes(e.key))showPicker()};
+  picker.onmousedown=e=>e.preventDefault();
+  box.addEventListener("pointerdown",e=>{
+    if(!picker.hidden&&!e.target.closest("#chPicker,#chText")){
+      hidePicker();
+      if(writable())writerStatus();
+    }
+  });
   input.onkeydown=e=>{
-    if(composing(e))return;
-    if(e.key==="Escape"&&!$("chPicker").hidden){e.preventDefault();$("chPicker").hidden=true}
-    if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}
+    if(composing(e)||view.ime||!writable())return;
+    if(e.key==="Escape"){
+      if(!picker.hidden){e.preventDefault();hidePicker();writerStatus()}
+      else if(drafts.get(room.id)?.quote){e.preventDefault();quotePost(null)}
+      return;
+    }
+    if(!picker.hidden&&["ArrowUp","ArrowDown"].includes(e.key)){
+      e.preventDefault();
+      highlight(e.key==="ArrowDown"?view.cursor+1:view.cursor<0?-1:view.cursor-1);
+      return;
+    }
+    if(e.key==="Enter"&&!e.shiftKey){
+      e.preventDefault();
+      if(e.repeat)return;
+      if(!picker.hidden){
+        const button=picker.querySelector('[aria-selected="true"]');
+        if(button)mention(button.dataset.at);
+        else highlight(0);
+      }else send();
+    }
   };
   $("chFind").oninput=()=>{sidebar();list.scrollTop=0};
   $("chWho").onchange=e=>as(e.target.value,room?.id);

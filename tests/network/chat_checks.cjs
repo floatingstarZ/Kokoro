@@ -33,6 +33,16 @@ async function exercise(browser,width){
   assert(await p.locator("#chNotice").textContent().then(t=>t.includes("进展")));
   const intro=p.locator(".ch-post").filter({hasText:"大家好"});
   assert.match(await intro.innerText(),/安装检查 · 排队中/);
+  if(width===320){
+    await intro.locator(".ch-reply").tap();
+    await p.tap("#chAlsoAt");
+    assert.equal(await p.inputValue("#chText"),"@向导 ");
+    await p.tap("#chCancelQuote");
+    await p.fill("#chText","");
+    await p.tap("#chAt");
+    await p.tap('#chPicker [data-at="b"]');
+    assert.equal(await p.inputValue("#chText"),"@安装检查 ");
+  }
   await p.fill("#chText","@");
   await p.click('[data-at="a"]#chPicker button, #chPicker [data-at="a"]');
   assert.equal(await p.inputValue("#chText"),"@向导 ");
@@ -185,6 +195,10 @@ async function history(browser){
   assert.equal((await group()).unread,0);
   assert.equal(marks.length,1);
   assert(await bottom());
+  await p.click("#chFeed [data-ref]");
+  await p.waitForSelector("#chOriginal .ch-original-text:has-text('跨页提问')");
+  await p.keyboard.press("Escape");
+  assert.equal((await ids()).length,50);
   // Both automatic prepends must keep the same partially visible record at the same y.
   const position=()=>p.evaluate(()=>{
     const f=document.getElementById("chFeed"),y=f.getBoundingClientRect().top;
@@ -345,11 +359,143 @@ async function members(browser){
   assert(!await p.isVisible("#chWrite"));
   await done();
 }
+
+async function composer(browser){
+  const {p,api,open,shot,done}=await launch(browser,1220);
+  const actions=[];
+  p.on("request",r=>{
+    if(r.url().endsWith("/api")&&r.postDataJSON().action.startsWith("chat-"))actions.push(r.postDataJSON());
+  });
+  const sends=()=>actions.filter(a=>a.action==="chat-send");
+  const room=(await api({action:"chat-inbox"})).rooms[0].id;
+  const posts=async()=>(await api({action:"chat-inbox",room})).posts;
+  const value=()=>p.inputValue("#chText"),type=text=>p.fill("#chText",text);
+  const press=key=>p.press("#chText",key);
+  const sent=()=>p.waitForFunction(()=>document.querySelector("#chText").value==="");
+  await open();
+  const reply=".ch-post:has-text('入群前的记录') .ch-reply";
+  await p.focus(reply);await p.keyboard.press("Enter");
+  assert(await p.isVisible("#chQuote"));
+  await p.click("#chAlsoAt");
+  assert.equal(await value(),"@安装检查 ");
+  await press("Escape");
+  assert(!await p.isVisible("#chQuote"));
+  await type("");
+  await p.click(reply);
+  await p.click("#chQuoteOpen");
+  await p.waitForSelector("#chOriginal .ch-original-text:has-text('入群前的记录')");
+  await p.keyboard.press("Escape");await p.focus("#chText");
+
+  // Chromium composition, followed by a keyCode 229 event as sent by some IMEs.
+  const ime=await p.context().newCDPSession(p);
+  await ime.send("Input.imeSetComposition",{text:"第一行",selectionStart:3,selectionEnd:3});
+  await p.keyboard.press("Enter");
+  await ime.send("Input.insertText",{text:"第一行"});
+  await ime.detach();
+  assert.equal((await value()).trim(),"第一行");
+  assert.equal(sends().length,0);
+  await type("第一行");
+  await p.dispatchEvent("#chText","keydown",{key:"Enter",keyCode:229,bubbles:true,cancelable:true});
+  await press("Shift+Enter");await p.keyboard.insertText("第二行");
+  assert.equal(await value(),"第一行\n第二行");
+  assert.equal(sends().length,0);
+  await press("Enter");await sent();
+  const quoted=(await posts()).at(-1);
+  assert.match(quoted.body,/^「引用 #\d+」\n第一行\n第二行$/);
+  assert.deepEqual(quoted.targets,[]);
+  await p.waitForSelector(".ch-bubble [data-ref]:has-text('安装检查')");
+
+  // The quoted source predates c's membership. It must not be copied to the
+  // post body, leaked from the owner's cache, or accessible by opening a link.
+  await p.selectOption("#chWho","c");
+  await p.waitForSelector("#chReadOnly");
+  await p.waitForSelector(".ch-bubble [data-ref]");
+  const begin=actions.length;
+  await p.click(".ch-bubble [data-ref]");
+  await p.waitForSelector("#chOriginal:has-text('无法查看')");
+  assert(!(await p.textContent("#chat")).includes("入群前的记录"));
+  await p.keyboard.press("Escape");
+  assert.equal(await p.locator(".ch-reply").count(),0);
+  await refresh(p);
+  await p.click("#chContacts");
+  await p.waitForSelector("#chRooms .ch-empty:has-text('暂无私聊')");
+  assert.equal(await p.locator("#chRooms [data-dm]").count(),0);
+  assert(actions.slice(begin).every(a=>a.action==="chat-inbox"&&a.as_sid==="c"&&!a.mark));
+  await p.selectOption("#chWho","user");
+  await p.click("#chGroups");await open();
+  await p.waitForSelector("#chWrite");
+
+  await p.click("#chAt");await press("Escape");
+  assert(!await p.isVisible("#chPicker"));
+  assert(await p.isVisible("#chat"));
+  await type("请核对，@验收");
+  assert.equal(await p.locator("#chPicker button").count(),2);
+  await press("ArrowDown");await press("ArrowDown");
+  await shot("mention");
+  await press("Enter");
+  assert.equal(await value(),"请核对，@验收协作组-数据清理.记录核验_1 ");
+  assert.equal(sends().length,1);
+  await p.check("#chUrgent");
+  assert(await p.isEnabled("#chSend"));
+  await p.click("#chAt");await p.click('#chPicker [data-at="a"]');
+  assert(await p.isDisabled("#chSend"));
+  assert.match(await p.innerText("#chHint"),/一位/);
+  await press("Enter");
+  await type("请核对，@验收协作组-数据清理.记录核验_1 确认");
+  await press("Enter");await sent();
+  assert.equal(sends().length,2);
+  assert.equal(sends()[1].kind,"urgent");
+  assert.deepEqual(sends()[1].targets,["r1"]);
+  assert.equal((await posts()).at(-1).targets[0].sid,"r1");
+  assert(!await p.isChecked("#chUrgent"));
+
+  // The first request succeeded but its acknowledgement was lost. A manual
+  // retry reuses its nonce and must not overwrite the next draft.
+  const slow=await hold(p,a=>a.action==="chat-send"&&a.room===room);
+  await type("待核对的记录");await press("Enter");await slow.hit;
+  await type("下一条草稿");await press("Enter");
+  assert(await p.isDisabled("#chSend"));
+  assert.equal(sends().length,3);
+  await p.click("#chContacts");await p.click('[data-dm="a"]');
+  await p.waitForSelector("#chWrite");
+  assert.equal(await value(),"");
+  await type("仅限私聊的草稿");
+  await slow.release(true);
+  assert(!await p.isVisible("#chFailed"));
+  assert.equal(await value(),"仅限私聊的草稿");
+  await press("Enter");await sent();
+  assert.deepEqual(sends()[3].targets,["a"]);
+  await type("向导的私密草稿");
+  await p.click("#chGroups");await open();
+  await p.waitForSelector("#chFailed:has-text('待核对的记录')");
+  assert.equal(await value(),"下一条草稿");
+  await p.waitForSelector(".ch-bubble:has-text('待核对的记录')");
+  await shot("retry");
+  await p.click("#chRetry");
+  await p.waitForSelector("#chSend:enabled");
+  assert.equal(sends()[4].request_id,sends()[2].request_id);
+  assert.equal((await posts()).filter(r=>r.body==="待核对的记录").length,1);
+  assert.equal(await value(),"下一条草稿");
+  const pending=await hold(p,a=>a.action==="chat-send");
+  await press("Enter");await pending.hit;
+  await p.keyboard.insertText("继续输入");await pending.release();
+  await p.waitForSelector("#chSend:enabled");
+  assert.equal(await value(),"继续输入");
+  await p.click("#chContacts");await p.click(".ch-row:has-text('向导')");
+  await p.waitForSelector("#chWrite");
+  assert.equal(await value(),"向导的私密草稿");
+  await p.selectOption("#chWho","b");
+  assert.equal(await value(),"");
+  assert(!await p.isVisible("#chWrite"));
+  assert(!(await p.textContent("#chat")).includes("仅限私聊"));
+  await done();
+}
 (async()=>{
   const browser=await chromium.launch();
   try{
     if(process.argv[3]==="history")await history(browser);
     else if(process.argv[3]==="members")await members(browser);
+    else if(process.argv[3]==="compose")await composer(browser);
     else for(const width of [1220,390,320])await exercise(browser,width);
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
