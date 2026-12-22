@@ -96,3 +96,4 @@ v0.14.0 · 2026-12-22 · 运行源码与测试基线 `3e567b7`。前面的 438 �
 - macOS 和 Ubuntu 各通过 15 项可选依赖检查。分别运行 `tests/direct_link.py`、`tests/android_link.py`、`tests/phone_link.py` 和 `tests/feishu_sdk.py`。使用隔离数据、回环服务和飞书 SDK 模拟事件，未向真实租户发送消息。
 - 两端在全新环境安装同一份 wheel 并执行 `tests/installed.py`，CLI、3 项技能、TUI 样式、隔离项目和 25 项 Web 资源通过。
 - Android 调试包与未签名发布包构建通过。两种构建的 lint 均为 0 错误、3 条警告，涉及 SDK 版本和备份声明。调试包签名校验通过。[手机断线恢复实测](v0.14.0/README.md#2026-12-22--手机断线恢复)单独记录。
+- macOS 执行 `nightly/.venv/bin/python -Bu scripts/verify.py --full`，54 套、478 项通过，无跳过。覆盖原生 CLI 和 App Server、Web、TUI、手机管理页及移动界面。手机管理页 19 项和移动界面 1 项已包含在 478 项内。
