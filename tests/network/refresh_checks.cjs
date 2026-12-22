@@ -23,7 +23,7 @@ async function fixture(t){
     const system={cpu:[lab.cpu],memory:{percent:50},time:100,boot:1,load:[]};
     const version=lab.legacy?undefined:body.sid+"-"+lab.version;
     if(version&&body.state_version===version)return route.fulfill({json:{unchanged:true,system}});
-    const messages=lab.messages||Array.from({length:35},(_,id)=>({id,sender:"user",ts:1,state:"completed",
+    const messages=lab.messages||Array.from({length:35},(_,id)=>({id:String(id),sender:"user",ts:1,state:"completed",
       body:body.sid+"-"+id,output:lab.answer||"完成"}));
     const result={...state,system,messages,state_version:version};
     if(state.replies?.items){
