@@ -43,7 +43,8 @@ import javax.crypto.spec.GCMParameterSpec
 private const val ORIGIN = "https://appassets.androidplatform.net"
 private const val HOME = "$ORIGIN/assets/index.html"
 private const val ALIAS = "kokoro.pair"
-private const val RECONNECT_MS = 5 * 60 * 1000L
+private const val RECONNECT_MINUTES = 30
+private const val RECONNECT_MS = RECONNECT_MINUTES * 60_000L
 private val backgroundColor = "#15161b".toColorInt()
 
 class MainActivity : ComponentActivity() {
@@ -145,7 +146,7 @@ class MainActivity : ComponentActivity() {
             temporary != null -> "连接已暂停，点按继续电脑上的对话"
             else -> "在电脑的「设备管理」中点击配对\n扫描自己的二维码并连接"
         }, 15f, "#b5b8ca")
-        if (!secure) text("未设锁屏，退出应用或后台超过 5 分钟需重新配对", 14f, "#ffca8a")
+        if (!secure) text("未设锁屏，后台保留配对 $RECONNECT_MINUTES 分钟\n退出应用或进程被回收后需重新配对", 14f, "#ffca8a")
         if (message.isNotEmpty()) text(message, 14f, "#ff9eba")
         if (saved || temporary != null) {
             if (saved) button("解锁 KoKoRo", true) { authenticate() }
