@@ -3,7 +3,7 @@
 import json
 import time
 
-from kokoro.core import decision, patrol, rework
+from kokoro.core import chat, decision, heartbeat, patrol, rework
 from kokoro.core.archive import folder
 from kokoro.errors import Conflict, RequestError
 from kokoro.runtime import uid
@@ -224,6 +224,8 @@ class Sessions:
                     WHERE sender=? AND state IN ('queued','sending','running','unknown')""", (name,))
                 space.db.execute("DELETE FROM peer_keys WHERE sid=?", (sid,))
                 space.db.execute("DELETE FROM trials WHERE sid=?", (sid,))
+                heartbeat.stop(space, sid)
+                chat.remove_member(space, sid)
                 space.db.execute("DELETE FROM agents WHERE sid=?", (sid,))
                 patrol.schedule(space, current)
         except Exception:
@@ -246,6 +248,19 @@ class Sessions:
         space.archive.emit("agent.deleted", name)
         return {"deleted": sid}
 
+    def finish(self, sid):
+        """Close only after the reply and any return-result have been recorded."""
+        space = self.space
+        row = space.by_sid(sid)
+        if row["closed_at"]:
+            return
+        space.db.execute("UPDATE agents SET closed_at=? WHERE sid=?", (time.time(), sid))
+        patrol.schedule(space, row)
+        tty = space.terminals.pop(row["name"], None)
+        if tty:
+            tty.close()
+        space.archive.emit("agent.closed", row["name"])
+
     def manage(self, data):
         space = self.space
         row = space.by_sid(data["sid"])
@@ -259,6 +274,7 @@ class Sessions:
             with space.db:
                 space.db.execute("UPDATE agents SET closed_at=NULL WHERE sid=?", (sid,))
                 patrol.schedule(space, row)
+                space.db.execute("UPDATE heartbeats SET due=?+seconds WHERE sid=?", (time.time(), sid))
                 # Preserve the next interval, without replaying missed ticks.
                 space.db.execute(
                     "UPDATE timers SET due=?+seconds WHERE name=? AND remaining>0", (time.time(), name)
@@ -273,11 +289,8 @@ class Sessions:
                     raise Conflict("当前任务已变化，请再次确认关闭")
                 space.client.request("turn/interrupt", dict(threadId=row["thread"], turnId=active["turn"]))
             with space.db:
-                space.db.execute("UPDATE agents SET closed_at=? WHERE sid=?", (time.time(), sid))
-                patrol.schedule(space, row)
-            tty = space.terminals.pop(name, None)
-            if tty:
-                tty.close()
+                self.finish(sid)
+            return dict(space.by_sid(sid))
         space.archive.emit(
             "agent." + {"pin": "pin_changed", "close": "closed", "reopen": "reopened"}[op], name
         )

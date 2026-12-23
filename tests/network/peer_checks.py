@@ -58,6 +58,30 @@ class PeerLab(web_checks.WebLab):
         self.assertTrue(any("[KoKoRo peer: qa]" in b and "review-done-731" in b for b in self.server.inputs))
         self.assertEqual(len(self.server.inputs), 5)
 
+    def test_busy_chat_mention(self):
+        """A reply mentions a busy peer. Deliver once after its existing turn."""
+        self.hold("qa")
+        ids = [self.s.agent(name)["sid"] for name in ("dev", "qa")]
+        room = self.s.action(dict(action="chat-create", title="demo", members=ids))["room"]
+        post = self.s.action(dict(action="chat-send", room=room, text="@dev intro"))["id"]
+        self.until(lambda: len(self.server.inputs) == 2)
+        args = ("chat-reply", str(post), "@qa demo-mention")
+        reply = self.cli("dev", *args)
+        self.assertEqual(reply, self.cli("dev", *args))
+        self.s.tick()
+        inbox = dict(action="chat-inbox", room=room)
+        queued = self.s.action(inbox)["posts"][-1]
+        self.assertEqual(queued["targets"], [dict(sid=ids[1], state="queued")])
+        self.assertEqual(len(self.server.inputs), 2)
+        self.server.release.set()
+        self.until(lambda: self.done("qa", 2) and self.done("dev", 1))
+        self.assertFalse(self.s.one("SELECT 1 FROM messages WHERE id GLOB 'chat-receipt-*'"))
+        posts = self.s.action(inbox)["posts"]
+        self.assertEqual([p["reply"] for p in posts], [None, post, reply["id"]])
+        self.assertEqual(posts[1]["targets"], [dict(sid=ids[1], state="answered")])
+        self.assertEqual(self.s.history("qa")[-1]["sender"], "dev")
+        self.assertIn("demo-mention", self.s.history("qa")[-1]["body"])
+
     def test_delegate_to_worker(self):
         """A peer's assignment can use the last two hops for a worker and its result."""
         self.s.sessions.create("helper", owner_sid=self.s.agent("qa")["sid"])
@@ -257,6 +281,125 @@ class PeerLab(web_checks.WebLab):
         self.server.release.set()
         self.until(lambda: self.done("d", 2))
         self.assertEqual(self.s.history("d")[-1]["depth"], 5)
+
+    def test_heartbeat_worker(self):
+        self.hold("dev")
+        worker = self.cli("dev", "worker", "engineer")
+        self.cli("dev", "send", "engineer", "inspect", "--worker")
+        self.until(lambda: len(self.server.inputs) == 2)
+        pulse = self.cli("engineer", "heartbeat", "--every", "10m", "check inputs")
+        self.assertEqual(pulse["sid"], worker["sid"])
+        self.assertEqual(pulse, self.cli("engineer", "heartbeat", "--every", "10m"))
+        self.assertIn("自己", self.cli("dev", "cancel", pulse["id"], ok=False))
+        self.assertFalse(self.cli("dev", "heartbeat")["enabled"])
+        with self.s.db:
+            self.s.db.execute("UPDATE heartbeats SET due=0")
+        self.s.tick()
+        self.assertEqual(len(self.s.history("engineer")), 1)
+        self.server.release.set()
+        self.until(lambda: self.done("engineer", 1) and self.done("dev", 1))
+        self.server.release.clear()
+        with self.s.db:
+            self.s.db.execute("UPDATE heartbeats SET due=0")
+        self.until(lambda: len(self.server.inputs) == 3)
+        self.assertEqual(self.s.history("engineer")[-1]["body"], "【心跳】check inputs")
+        self.assertFalse(self.cli("engineer", "heartbeat", "--off")["enabled"])
+        self.assertFalse(self.s.schedules())
+        self.cli("engineer", "send", "dev", "What files?", "--return-result")
+        self.server.release.set()
+        self.until(lambda: self.done("engineer", 3) and self.done("dev", 2))
+        self.assertEqual(self.s.history("engineer")[-1]["sender"], "dev")
+
+    def test_observe_worker(self):
+        self.s.action(dict(action="team-scope", lead=self.s.agent("dev")["sid"], observer=self.s.agent("qa")["sid"]))
+        self.hold("dev", "qa")
+        self.cli("dev", "worker", "Servant")
+        self.cli("dev", "observe", "Servant", "qa")
+        job = self.cli("dev", "send", "Servant", "do-work", "--worker", "--return-result")["id"]
+        self.until(lambda: len(self.server.inputs) == 3)
+        self.assertEqual(self.cli("Servant", "chat-inbox")["rooms"], [])
+        self.assertIn("被动", self.cli("Servant", "heartbeat", "--every", "1m", ok=False))
+        self.assertIn("本人", self.cli("Servant", "read", "qa", ok=False))
+        seen = self.cli("qa", "watch", "Servant")
+        self.assertEqual([(m["id"], m["state"], m["output"]) for m in seen], [(job, "running", "")])
+        self.cli("dev", "observe", "Servant", "qa", "--off")
+        self.assertIn("范围", self.cli("qa", "watch", "Servant", ok=False))
+        self.server.release.set()
+        self.until(lambda: self.done("dev", 2) and self.done("Servant", 1) and self.done("qa", 1))
+        self.assertEqual(self.s.history("dev")[-1]["reply_to"], job)
+        self.assertFalse(self.s.schedules())
+
+    def test_native_focus(self):
+        """Five real Codex threads call the Skill against an isolated loopback model."""
+        for name in ("writer", "reader", "review"):
+            self.s.sessions.create(name)
+        names = ("dev", "qa", "writer", "reader", "review")
+        ids = [self.s.agent(name)["sid"] for name in names]
+        room = self.s.action(dict(action="chat-create", title="工作组", members=ids))["room"]
+        send = dict(action="chat-send", room=room)
+        for n in range(498):
+            self.s.action(dict(send, text=f"quiet-background-{n}"), sender=names[n % 5])
+        self.s.action(dict(send, text="目标是验证五路通知", kind="notice"))
+        self.server.plan = {"focus-probe": ["catchup"]}
+        self.server.release.set()
+        request = self.s.action(dict(send, text="@所有人 focus-probe"))
+        self.until(lambda: all(self.done(name, 1) for name in names), timeout=30)
+        self.assertEqual(len({self.s.agent(name)["thread"] for name in names}), 5)
+        calls = [json.loads(req) for req in self.server.inputs]
+        outputs = [item["output"] for req in calls for item in req["input"]
+                   if isinstance(item, dict) and item.get("type") == "function_call_output"]
+        self.assertEqual(len(outputs), 5)
+        for text in outputs:
+            self.assertIn("待我处理 1", str(text))
+            self.assertIn("目标是验证五路通知", str(text))
+            self.assertNotIn("quiet-background-", str(text))
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts WHERE reply=?", request["id"])[0], 5)
+        self.assertEqual(self.s.one("SELECT count(*) FROM messages")[0], 5)
+
+    def test_chat_history(self):
+        sid = self.s.agent("dev")["sid"]
+        room = self.s.action(dict(action="chat-create", title="实验群", members=[sid]))["room"]
+        for i in range(104):
+            self.s.action(dict(action="chat-send", room=room, text=f"line-{i}"))
+        self.s.action(dict(action="chat-send", room=room, text="@dev 看看"))
+        self.until(lambda: len(self.server.inputs) == 1)
+        def history(*args):
+            return subprocess.check_output(
+                [sys.executable, self.server.script, "chat-history", *args], text=True, timeout=10,
+                env=dict(os.environ, KOKORO_PORT=str(self.http.server_port), CODEX_THREAD_ID=self.s.agent("dev")["thread"]),
+            ).splitlines()
+        page = history()
+        self.assertEqual(len(page), 11)
+        self.assertIn("主人 · @dev 看看", page[-2])
+        self.assertNotIn("chat-inbox", str(page))
+        lines = page[:-1]
+        for _ in range(2):
+            page = history("--before", page[-1].split()[-1], "--limit", "50")
+            lines = [line for line in page if line.startswith("#")] + lines
+        self.assertEqual([line.split(" · ")[-1] for line in lines], [f"line-{i}" for i in range(104)] + ["@dev 看看"])
+        self.assertEqual(self.s.action(dict(action="chat-inbox"), sender="dev")["rooms"][0]["unread"], 105)
+        self.server.release.set()
+        self.until(lambda: self.done("dev", 1))
+
+    def test_chat_retire(self):
+        sid = self.s.agent("dev")["sid"]
+        room = self.s.action(dict(action="chat-create", title="实验群", members=[sid]))["room"]
+        post = self.s.action(dict(action="chat-send", room=room, text="@dev 你来完成基建"))["id"]
+        self.until(lambda: len(self.server.inputs) == 1)
+        self.assertEqual(self.s.history("dev")[-1]["body"], "【群聊 · 实验群】主人\n@dev 你来完成基建")
+        self.assertEqual(self.cli("dev", "chat-inbox", "@here")["posts"][-1]["id"], post)
+        self.cli("dev", "heartbeat", "--every", "15m")
+        self.cli("dev", "retire")
+        self.assertFalse(self.s.by_sid(sid)["closed_at"])
+        self.server.release.set()
+        self.until(lambda: self.s.by_sid(sid)["closed_at"])
+        self.assertFalse(self.s.schedules())
+        posts = self.s.action(dict(action="chat-inbox", room=room))["posts"]
+        self.assertEqual(posts[-1]["reply"], post)
+        self.assertEqual(posts[-1]["body"], "offline-ok")
+        self.s.action(dict(action="reopen", sid=sid))
+        self.assertTrue(self.done("dev", 1))
+        self.assertFalse(self.s.schedules())
 
     def test_timer_retry(self):
         self.hold("dev")

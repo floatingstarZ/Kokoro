@@ -4,7 +4,7 @@ import json
 import time
 import traceback
 
-from kokoro.core import decision, patrol
+from kokoro.core import chat, decision, heartbeat, patrol
 from kokoro.errors import RequestError
 from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import uid
@@ -27,13 +27,34 @@ def timers(space):
             seconds = t["seconds"]
             due = t["due"] + seconds * (1 + int((now - t["due"]) // seconds))
             space.db.execute("UPDATE timers SET due=?,remaining=remaining-1 WHERE id=?", (due, t["id"]))
+        heartbeat.tick(space, now)
+
+
+def worker_alert(space, row):
+    """Once per failed delegated task. Never impersonate a successful return or retry it."""
+    if not row["return_result"] or row["rework"]:
+        return
+    owner = space.one("""
+        SELECT a.name,a.goal,w.name worker FROM agents a JOIN agents w ON w.owner_sid=a.sid
+        WHERE a.sid=? AND w.sid=? AND a.closed_at IS NULL AND w.closed_at IS NULL
+          AND NOT EXISTS(SELECT 1 FROM messages WHERE reply_to=? OR id=?)
+        """, row["sender_sid"], row["target_sid"], row["id"], "worker-alert-" + row["id"])
+    if not owner:
+        return
+    if owner["goal"]:
+        goal = json.loads(owner["goal"])
+        if goal["paused"] or len(goal["accepted"]) >= goal["count"]:
+            return
+    space.enqueue("worker-alert-" + row["id"], owner["name"], owner["worker"],
+                  f"【委托失败】请用 status {row['id']} 核对，未自动重试。", None, row["depth"] + 1)
+
 
 def dispatch(space, m):
     state, turn, error = "failed", None, ""
     try:
         tid = space.load(m["name"])
-        text = m["body"]
-        if m["sender"] != "user":
+        text = chat.delivery_text(space, m)
+        if m["sender"] != "user" and not m["id"].startswith("chat-") and not (m["timer_id"] or "").startswith("heartbeat-"):
             text = f"[KoKoRo peer: {m['sender']}]\n{text}"
             if m["return_result"]:
                 text = "[KoKoRo 会将本轮最终答复回传给委托方，无需调用 reply]\n" + text
@@ -63,6 +84,9 @@ def dispatch(space, m):
         space.db.execute(
             "UPDATE messages SET state=?,turn=?,output=? WHERE id=?", (state, turn, error, m["id"])
         )
+        if state == "failed":
+            worker_alert(space, m)
+
 
 def server_request(space, event):
     method, p, key = event["method"], event["params"], event["id"]
@@ -182,6 +206,7 @@ def handle_event(space, event):
                 )
                 if turn["status"] == "completed":
                     space.replies.add(row["id"], time.time(), final)
+                    chat.completed(space, row, final)
                     if row["timer_id"] == "patrol:" + str(row["target_sid"]):
                         patrol.report(space, row, final)
 
@@ -208,6 +233,12 @@ def handle_event(space, event):
                             row["id"],
                             rework=row["rework"],
                         )
+
+                if turn["status"] == "failed" and row["state"] == "running":
+                    worker_alert(space, row)
+                if row["retire"] and turn["status"] == "completed" and row["state"] == "running":
+                    heartbeat.stop(space, row["target_sid"])
+                    space.sessions.finish(row["target_sid"])
 
             with space.turn_finished:
                 space.turn_finished.notify_all()

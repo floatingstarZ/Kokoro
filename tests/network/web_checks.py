@@ -1692,6 +1692,8 @@ class WebLab(Lifecycle):
 
         # Either our listener or a real local service already owns the default port.
         listener = self.enterContext(socket.socket())
+        # Match WebServer so TIME_WAIT alone does not masquerade as a live listener.
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, WebServer.allow_reuse_address)
         try:
             listener.bind(("127.0.0.1", 8770))
             listener.listen()

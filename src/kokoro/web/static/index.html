@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/guide.css">
 <link rel="stylesheet" href="/marks.css">
 <link rel="stylesheet" href="/watch.css">
+<link rel="stylesheet" href="/chat.css">
 <link rel="stylesheet" href="/xterm.css">
 <script defer src="/xterm.js"></script>
 <script defer src="/addon-fit.js"></script>
@@ -28,6 +29,9 @@
 <script defer src="/marks.js"></script>
 <script defer src="/watch.js"></script>
 <script defer src="/templates.js"></script>
+<script defer src="/chat-focus.js"></script>
+<script defer src="/chat-usage.js"></script>
+<script defer src="/chat.js"></script>
 </head>
 <body>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -65,6 +69,7 @@
   </div>
   <div class="path">
     <button id="sharedBtn" aria-label="共享空间" title="共享空间 · 事件与触发器"><svg><use href="#folder"/></svg><span id="cwd">Space</span><small>共享空间</small></button>
+    <button id="chatBtn" title="群聊与私聊" aria-label="聊天">聊天</button>
     <button id="preferencesBtn" title="查看所有 Agent 记录的偏好">偏好</button>
   </div>
   <div id="projectLinks" hidden>
@@ -278,5 +283,6 @@
   <div id="trialBody"></div>
   <div role="alert" id="trialError"></div>
 </dialog>
+<dialog id="chat" aria-label="聊天"></dialog>
 </body>
 </html>

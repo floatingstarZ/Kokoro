@@ -1,0 +1,7 @@
+project_doc_max_bytes = 0
+[features]
+apps = false
+memories = false
+external_agent_memory_import = false
+[analytics]
+enabled = false

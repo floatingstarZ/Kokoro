@@ -7,6 +7,8 @@ const drafts = new Map(), readings = new Map(), narrow = matchMedia("(max-width:
 let data, selected="", seq=0, modalAction, error="", pending=new Map(), timer;
 const cli = new NativeView(()=>view(false));
 const current = () => data?.bySid.get(selected);
+// A fresh #chat needs the roster, but must not select or attach a workbench session.
+const inChat = () => location.hash==="#chat" || $("chat").open;
 function snapshot(next){
   if(!Array.isArray(next?.agents))throw new Error("未能读取会话状态");
   const bySid=new Map(),colors=new Map(),open=[];
@@ -178,11 +180,14 @@ function render(){
   syncAttention(data.attention);
   const checks=patrols.map(w=>`<button class="watchTimer" data-sid="${w.patrol_sid}" title="查看 Goal · ${esc(w.patrol_name)}">
     ${icon("clock")}<b>${esc(w.patrol_name)}</b>巡检 · ${time(w.patrol_due)}</button>`).join("");
-  replace("timers",checks+data.timers.map(t=>'<div class="timer">'+button("cancel","取消",t.id)+"<b>"+esc(t.name)+"</b><p title=\""+esc(t.body)+"\">"+esc(t.body)+"</p><small>每 "+t.seconds+" 秒 · 剩 "+t.remaining+" 次 · "+(t.paused?"已暂停":time(t.due))+"</small></div>").join("")||'<div class="hint">暂无定时消息</div>');
+  replace("timers",checks+data.timers.map(t=>'<div class="timer">'+button("cancel","取消",t.id)+"<b>"+esc(t.name)+"</b><p title=\""+esc(t.body)+"\">"+esc(t.body)+"</p><small>每 "+t.seconds+" 秒 · "+(t.remaining==null?"心跳":"剩 "+t.remaining+" 次")+" · "+(t.paused?"已暂停":time(t.due))+"</small></div>").join("")||'<div class="hint">暂无定时消息</div>');
   if((!a||inCLI)&&transcript)leaveLog();
   if(!a) return;
   $("logLabel").textContent=a.state==="unknown"?"核对记录":a.queued?"记录 · "+a.queued:"记录";
-  if(inCLI){cli.open(a,data.terminal);return;}
+  if(inCLI){
+    if(!inChat())cli.open(a,data.terminal);
+    return;
+  }
   if(cli.term)cli.close();
   if(data.messages)renderLog(a);
   renderAttention(a);
@@ -230,7 +235,7 @@ let networkWidth;
 function stateRequest(poll){
   const network=!$("network").hidden,reading=!network&&!inCLI;
   const dialog=$("dialog").open,list=dialog&&$("attentionList"),item=list?.item;
-  const panel=network?"network":!dialog?"":$("terminalPanel")?"terminals":
+  const panel=network?"network":!dialog?(inChat()?"members":""):$("terminalPanel")?"terminals":
     list&&(!item||item.checking)?"attention":$("sharedPanel")?.dataset.tab||"";
   const reuse=poll&&replyScroll!=="locate"&&(!network||networkWidth===innerWidth);
   const focus=reading&&attentionFocus;
@@ -269,10 +274,14 @@ async function refresh(poll=false){
     if(next.unchanged)return renderLive(request.panel,next.system);
     const initial=!data;
     data=snapshot(next);
-    if(initial)restoreDrafts();
+    if(initial){
+      restoreDrafts();
+      // Honor the latest hash before a busy or closed agent triggers another refresh.
+      if(location.hash==="#chat")$("chatBtn").click();
+    }
     if(request.panel==="network"){networkWidth=innerWidth;return drawNetwork()}
     if(selected&&!current()){resetAttention();cli.close();inCLI=true}
-    if(!selected && data.agents.length){
+    if(!selected && data.agents.length && !inChat()){
       const old=sessionStorage.getItem("agent:"+data.cwd);
       selectAgent((data.bySid.get(old)||data.open[0]||data.agents[0]).sid);
       if($("dialog").open&&$("guide"))inCLI=false;
@@ -490,6 +499,9 @@ $("composer").onsubmit=async e=>{
   refresh();
 };
 function routeView(){
+  const chat=location.hash==="#chat";
+  if(chat&&data&&$("network").hidden&&!$("dialog").open)return $("chatBtn").click();
+  if(!chat&&$("chat").open)$("chat").close();
   if(transcript){rememberReading();leaveLog()}
   resetAttention();
   const network=location.hash==="#network";
@@ -506,8 +518,18 @@ function routeView(){
   document.body.classList.toggle("networkMode",network);
   $("network").hidden=!network;
   if(!network)expandedSid="";
+  if(chat&&data)$("chatBtn").click();
   refresh();
 }
+$("chat").addEventListener("close",()=>{
+  if($("chat").open)return;
+  if(location.hash==="#chat"){
+    const url=current()?agentHash(selected,inCLI,replyFocus):location.pathname+location.search;
+    history.replaceState(null,"",url);
+  }else if(location.hash&&!location.hash.startsWith("#agent="))return;
+  // Resume the normal selection and occupancy checks, including a pending view change.
+  if(!selected||current()&&inCLI&&!cli.socket)refresh();
+});
 window.addEventListener("hashchange",routeView);
 document.addEventListener("visibilitychange",()=>{
   if(document.hidden)clearTimeout(timer);

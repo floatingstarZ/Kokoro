@@ -1,0 +1,717 @@
+--- a/shared/skills/kokoro-space/SKILL.md
++++ b/shared/skills/kokoro-space/SKILL.md
+@@ -96,4 +96,6 @@
+ ## 持久 Worker
+
++实验负责人可选用 `python3 scripts/peers.py fork-worker Servant 新名字` 从自己的 Worker 最近已完成轮次分叉。独立会话仍是自己的 Worker，共享工作区，需另行委托。
++
+ 用 `workers` 找到自己的 Worker，按需复用或新建。新 Worker 有独立上下文，收到任务才启动。
+
+--- a/shared/skills/kokoro-space/scripts/peers.py
++++ b/shared/skills/kokoro-space/scripts/peers.py
+@@ -199,4 +199,7 @@
+     accept.add_argument("evidence")
+     commands.add_parser("worker", help="创建或找回自己的 Worker").add_argument("name")
++    fork = commands.add_parser("fork-worker", help="从自己的 Worker 最近完成轮次分叉，保留归属")
++    fork.add_argument("name")
++    fork.add_argument("new_name")
+     commands.add_parser("workers", help="列出自己的 Worker")
+     commands.add_parser("release", help="解除自己的 Worker 关联，保留会话").add_argument("name")
+--- a/src/kokoro/core/archive.py
++++ b/src/kokoro/core/archive.py
+@@ -57,23 +57,4 @@
+         self.stats = {}
+         self.requests = 0
+-        self.usage_groups = {}
+-
+-    def record_usage(self, p, tid):
+-        # A fork can contain its parent's requests. Price only this thread's own work.
+-        if p.get("thread_id") and p["thread_id"] != tid:
+-            self.stats.setdefault("usage_groups", [])
+-            return
+-        usage = p.get("usage") or {}
+-        if not isinstance(usage, dict) or not all(k in usage for k in ("input_tokens", "output_tokens")):
+-            return
+-        keys = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")
+-        if any(type(usage.get(k, 0)) is not int or usage.get(k, 0) < 0 for k in keys):
+-            return
+-        model = p.get("model") if isinstance(p.get("model"), str) else ""
+-        # Long pricing applies to the entire request, never the running session total.
+-        long = usage["input_tokens"] > 272_000
+-        group = self.usage_groups.setdefault((model, long), dict(model=model, long=long))
+-        for k in keys:
+-            group[k] = group.get(k, 0) + usage.get(k, 0)
+
+     def read(self, path, tid, end=None):
+@@ -99,5 +80,4 @@
+                 elif d["type"] == "token_usage_record":
+                     self.requests += 1
+-                    self.record_usage(p, tid)
+                 elif d["type"] == "event_msg" and p.get("type") == "token_count" and p.get("info"):
+                     info = p["info"]
+@@ -117,6 +97,4 @@
+                 self.position = f.tell()
+         self.stats["model_requests"] = self.requests or None
+-        if self.usage_groups:
+-            self.stats["usage_groups"] = [dict(g) for g in self.usage_groups.values()]
+         turns = self.conversation.turns.values()
+         self.stats["statistics"] = dict(
+--- a/src/kokoro/core/chat.py
++++ b/src/kokoro/core/chat.py
+@@ -100,6 +100,4 @@
+ def eligible(s, sid):
+     agent = s.by_sid(sid)
+-    if s.scope and agent["owner_sid"]:
+-        raise Conflict("被动实验 Worker 不参与聊天")
+     if agent["closed_at"] or agent["patrol_sid"]:
+         raise Conflict(f"{agent['name']} 已关闭或仅限巡检，请重新选择")
+@@ -287,4 +285,6 @@
+     prompt = header(room, sender) + "\n" + body
+     for t in targets:
++        if t["name"] == "织心":
++            continue
+         active = None
+         if (
+--- a/src/kokoro/core/delivery.py
++++ b/src/kokoro/core/delivery.py
+@@ -113,4 +113,6 @@
+         server_request(space, event)
+         return
++    from kokoro.core import pilot
++    pilot.observe(space,event)
+     method, p = event["method"], event["params"]
+     if method == "thread/name/updated":
+--- a/src/kokoro/core/sessions.py
++++ b/src/kokoro/core/sessions.py
+@@ -120,5 +120,5 @@
+         ]
+
+-    def fork(self, source, new, turn):
++    def fork(self, source, new, turn, *, owner_sid=None):
+         space = self.space
+         space.validate_name(new)
+@@ -152,6 +152,6 @@
+         })
+         with space.db:
+-            space.db.execute("INSERT INTO agents(name,sid,thread,parent_sid) VALUES(?,?,?,?)",
+-                            (new, uid(), tid, source["sid"]))
++            space.db.execute("INSERT INTO agents(name,sid,thread,parent_sid,owner_sid) VALUES(?,?,?,?,?)",
++                            (new, uid(), tid, source["sid"], owner_sid))
+             agent = dict(space.agent(new))
+             space.archive.bind(agent)
+--- a/src/kokoro/core/space.py
++++ b/src/kokoro/core/space.py
+@@ -15,5 +15,5 @@
+ from kokoro.codex.capture import Capture
+ from kokoro.codex.client import Codex
+-from kokoro.core import attention, chat, decision, delivery, heartbeat, patrol, rework, team_scope
++from kokoro.core import pilot, attention, chat, decision, delivery, heartbeat, patrol, rework, team_scope
+ from kokoro.core.alignment import Alignment
+ from kokoro.core.archive import Archive
+@@ -72,5 +72,5 @@
+                 raise ValueError(f"会话目录冲突：{index}")
+         source = Path(os.getenv("KOKORO_NATIVE_HOME") or os.getenv("CODEX_HOME") or "~/.codex").expanduser()
+-        for name in ("config.toml", "auth.json", "AGENTS.md", "rules", "skills"):
++        for name in ("config.toml", "auth.json"):
+             src, dst = source / name, self.home / name
+             if src.exists() and not dst.exists() and not dst.is_symlink():
+@@ -136,4 +136,5 @@
+         self.scope = self.one("SELECT lead,observer FROM team_scope")
+         chat.init(self.db)
++        pilot.init(self.db)
+         self.chat_signals = {}
+         self.client = None
+@@ -209,11 +210,9 @@
+         role = decision.ROLE if row and row["decision_sid"] else None
+         config = {"agents.enabled": False}
+-        if self.scope and row and row["owner_sid"]:
+-            role = "你是被动实验 Worker。按负责人委托执行，只在最终答复汇报，系统会自动回传。不要设置心跳、主动联络或查阅其他会话。"
+         if row and row["patrol_sid"]:
+             role = patrol.ROLE
+             _, goal = patrol.binding(self, row)
+             config["web_search"] = "live" if goal and goal["patrol"]["search"] else "disabled"
+-        return dict(
++        return pilot.options(self, name, dict(
+             cwd=str(self.cwd),
+             sandbox="danger-full-access",
+@@ -227,5 +226,5 @@
+             ),
+             **({"config": config} if role else {}),
+-        )
++        ))
+
+     def load(self, name):
+@@ -267,4 +266,6 @@
+         with self.lock:
+             self.drain()
++            if pilot.gate(self):
++                raise Conflict("观察暂停，当前只读")
+             if client is not self.client or not client.connected:
+                 raise RequestError("终端已断开，请重新连接")
+@@ -464,5 +465,5 @@
+             capture=bool(self.capture),
+             activity={
+-                name: {k: state.get(k) for k in ("model", "usage", "statistics", "usage_groups")}
++                name: {k: state.get(k) for k in ("model", "usage", "statistics")}
+                 for name, state in self.archive.last.items()
+             } if panel in (None, "members") else {},
+@@ -560,4 +561,9 @@
+                 auto_name=not name, request_id=key, goal=decision.goal_spec(data.get("goal")),
+             )
++        if op == "fork-worker" and sender in ("Master", "Steward"):
++            owner, source = self.agent(sender), self.agent(name)
++            if source["owner_sid"] != owner["sid"] or source["closed_at"]:
++                raise RequestError("只能分叉自己仍开放的 Worker")
++            return self.sessions.fork(source, data.get("new_name"), None, owner_sid=owner["sid"])
+         if op == "worker":
+             owner = self.by_sid(data.get("owner_sid")) if sender == "user" else self.agent(sender)
+@@ -794,5 +800,5 @@
+             raise RequestError("转发或定时任务不能创建定时器")
+         twin = self.agent(active["name"])
+-        if self.scope:
++        if self.scope and op in ("observe","watch"):
+             result = team_scope.peer(self, twin, data)
+             if result is not None:
+@@ -860,4 +866,9 @@
+         with self.lock:
+             self.drain()
++            hold = pilot.gate(self)
++            if hold == 'paused':
++                self.warning = "实验已暂停，后续消息保留在队列中。"
++                self.archive.sync()
++                return
+             self.triggers.poll()
+             self.triggers.fire()
+@@ -869,5 +880,6 @@
+                   AND rowid=(SELECT min(rowid) FROM messages q WHERE q.name=m.name AND q.state='queued')
+                   ORDER BY m.rowid LIMIT ?""", slots):
+-                delivery.dispatch(self, m)
++                if m["name"] != "织心" and (not hold or m["name"] == "Master"):
++                    delivery.dispatch(self, m)
+             self.archive.sync()
+
+--- a/src/kokoro/web/server.py
++++ b/src/kokoro/web/server.py
+@@ -36,5 +36,5 @@
+         "app.js", "api.js", "reader.js", "sessions.js", "attention.js", "goals.js",
+         "collaboration.js", "network.js", "trace.js", "templates.js",
+-        "chat.js", "chat-usage.js", "chat-focus.js", "chat.css", "guide.js", "guide.css", "marks.js", "marks.css", "watch.js", "watch.css",
++        "chat.js", "chat-focus.js", "chat.css", "guide.js", "guide.css", "marks.js", "marks.css", "watch.js", "watch.css",
+         "alignment.js", "compare.js", "terminal.js", "history-search.js", "style.css",
+     )},
+--- a/src/kokoro/web/static/app.js
++++ b/src/kokoro/web/static/app.js
+@@ -1,3 +1,5 @@
+ "use strict";
++let labPair=location.hash.startsWith("#chat/")?location.hash.slice(6):null;
++if(labPair)history.replaceState(null,"","#chat");
+ const $ = id => document.getElementById(id);
+ const esc = x => String(x ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+@@ -263,4 +265,5 @@
+ }
+ async function refresh(poll=false){
++  if(location.hash.startsWith("#all"))return;
+   clearTimeout(timer);
+   const n=++seq;
+@@ -500,4 +503,6 @@
+ };
+ function routeView(){
++  if(location.hash.startsWith("#chat/"))return location.reload();
++  if(location.hash.startsWith("#all"))return;
+   const chat=location.hash==="#chat";
+   if(chat&&data&&$("network").hidden&&!$("dialog").open)return $("chatBtn").click();
+--- a/src/kokoro/web/static/chat.css
++++ b/src/kokoro/web/static/chat.css
+@@ -316,4 +316,43 @@
+  #chat #chFocus :is(select,input:not([type=checkbox])){padding:5px}
+ }
++#labAll{--paper:#fff;--ink:#172232;--muted:#677587;--side:#f2f4f8;--sel:#e2e8ff;--mine:#d9f8e7;--accent:#434dc2;--line:#dfe4ec;box-sizing:border-box;inset:0;border:0;padding:0;margin:auto;width:min(1300px,97vw);max-width:100%;height:95dvh;max-height:100dvh;color:var(--ink);background:var(--side);display:grid;grid-template-columns:285px minmax(0,1fr);border-radius:17px;font:14px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;overflow:hidden}
++#labAll::backdrop{background:#151e34ed}
++#labAll :is(aside,section){display:flex;flex-direction:column;min-height:0;min-width:0;position:static;padding:0;gap:0;width:auto;height:auto;background:none;border:none;border-radius:0}
++#labAll aside{background:var(--paper);border-right:1px solid var(--line)}
++#labAll :is(header,footer){display:flex;align-items:center;justify-content:space-between;min-height:52px;padding:8px 15px;gap:8px;position:static;flex:none}
++#labAll header{background:var(--paper);border-bottom:1px solid var(--line);font-size:16px}
++#labAll header b{overflow-wrap:anywhere}#labAll a,#labAll button{color:var(--accent);font-size:13px;background:none;border:0;cursor:pointer}
++#labAll :is(footer,small,article div,#labCount){font-size:12px;color:var(--muted)}
++#labAll nav{padding:7px;flex:1;min-height:0;overflow-y:auto;display:block}
++#labAll nav button{box-sizing:border-box;display:block;text-align:left;padding:13px 12px;width:100%;border-radius:10px;color:var(--ink);font-size:14px;line-height:1.65}
++#labAll nav button[aria-pressed=true]{background:var(--sel);color:var(--accent)}
++#labAll nav button:hover{box-shadow:inset 0 0 0 1px var(--accent)}
++#labAll nav :is(b,small){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
++#labFind{background:var(--side);color:var(--ink);margin:13px 13px 0;padding:11px;border-radius:9px;border:none;width:calc(100% - 26px)}
++#labFeed{padding:20px clamp(12px,3vw,35px);overflow:auto;flex:1;min-height:0;user-select:text;overflow-wrap:anywhere}
++#labAll article{margin-bottom:19px;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
++#labAll article.lead{align-items:flex-end}
++#labAll article b{font-size:14px;color:var(--ink)}
++#labAll article p{border:1px solid var(--line);margin:0;padding:13px 16px;background:var(--paper);border-radius:3px 15px 15px;max-width:min(92%,770px);box-sizing:border-box;white-space:pre-wrap;line-height:1.65;font-size:15px}
++#labAll article.lead p{background:var(--mine);border-radius:15px 3px 15px 15px}
++#labAll article small{max-width:100%}#labAll footer button{flex:none}
++#chGlobal{font-size:13px;margin:0 15px 10px;color:var(--ch-accent);text-decoration:none;font-weight:600}
++@media(prefers-color-scheme:dark){#labAll{--side:#151a23;--paper:#212836;--ink:#e1ecfe;--muted:#a0adc5;--sel:#383870;--accent:#c2bcff;--mine:#1e463d;--line:#384259}}
++@media(max-width:740px){#labAll{height:100dvh;width:100vw;border-radius:0;display:flex;flex-direction:column}#labAll section{flex:1}#labAll aside{flex:none}#labAll aside footer,#labAll nav small{display:none}#labAll nav{display:flex;overflow-x:auto;flex:none;gap:4px}#labAll nav button{width:auto;flex:none;padding:7px}#labAll :is(header,footer){min-height:39px;padding:5px 10px}#labFind{margin-top:7px;padding:7px}#labAll article p{max-width:100%;font-size:14px;padding:10px}#labCount{flex:none}}
++#labAll article small,#labAll article div,#labAll footer span{white-space:normal;overflow-wrap:anywhere;max-width:100%}
++#labAll article{scroll-margin-top:18px}
++#labAll article p{cursor:text}
++#labAll article div{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px}
++#labAll nav button{cursor:pointer}
++#labAll footer{min-height:42px}
++#labAll article small button{padding:1px 3px;font-size:12px;text-align:left;white-space:normal;overflow-wrap:anywhere}
++#labAll article.flash p{outline:2px solid #8a84db}
++
++#chat .ch-row .pair-face{position:relative;background:none}
++#chat .ch-row .pair-face i{position:absolute;right:0;bottom:0;border-radius:8px;width:27px;height:27px;font-size:13px;box-shadow:0 0 0 2px var(--ch-side)}
++#chat .ch-row .pair-face i:first-child{left:0;top:0}
++#chat .pair-state{display:flex;gap:10px;align-items:baseline}
++#chat .pair-state button{padding:0;min-height:0;font-size:12px;color:var(--ch-accent)}
++#chat .pair-by{overflow-wrap:anywhere}
+
+ /* Session totals use the chat's existing state refresh. */
+--- a/src/kokoro/web/static/chat.js
++++ b/src/kokoro/web/static/chat.js
+@@ -1,2 +1,107 @@
++"use strict";
++// OpenAI Standard, USD per million tokens. Short: input, cache hit, output.
++// Long (>272k input including cached): 2x input and cache, 1.5x output.
++// https://developers.openai.com/api/docs/pricing.md · 2026-12-23
++const chatUsage=(()=>{
++  const rates=new Map(Object.entries({
++    "gpt-6.3-astra":[8,.4,40], "gpt-6.2-astra":[8,.4,40], "gpt-6.2-sol":[2,.1,10],
++    "gpt-6.1-terra":[1,.05,5], "gpt-6.1-sol":[2,.1,10],
++    "gpt-6-astra":[10,1,50], "gpt-6-sol":[2,.2,10], "gpt-6-luna":[.1,.01,.5],
++    "gpt-5.6-sol":[5,.5,30], "gpt-5.6-terra":[2,.2,12], "gpt-5.6-luna":[.2,.02,1.2],
++    "gpt-5.5":[5,.5,30], "gpt-5.4":[2.5,.25,15]
++  }));
++  const compact=new Intl.NumberFormat("en",{notation:"compact",maximumFractionDigits:2});
++  const money=x=>x==null?"暂无报价":x>0&&x<.0001?"<$0.0001":"$"+x.toFixed(x<1?4:2);
++  const count=n=>n.toLocaleString("en");
++  function estimate(info){
++    const groups=info?.usage_groups;
++    // Earlier servers have only a session total. Never use it to select the long rate.
++    const rows=groups??(info?.usage?[{...info.usage,model:info.model}]:[]);
++    if(!rows.length)return null;
++    let tokens=0,cost=0,hit=0,input=0,output=0,writes=0,priced=true;
++    const models=new Set();
++    for(const row of rows){
++      const {model,input_tokens:i,cached_input_tokens:c=0,output_tokens:o,cache_write_input_tokens:w=0}=row;
++      if(![i,c,o,w].every(n=>Number.isSafeInteger(n)&&n>=0)||c+w>i)return null;
++      models.add(model||"未知模型");
++      tokens+=i+o;input+=i-c-w;hit+=c;output+=o;writes+=w;
++      const rate=rates.get(model);
++      if(!rate||(w&&["gpt-5.4","gpt-5.5"].includes(model))){priced=false;continue}
++      const [a,b,d]=rate;
++      // Reasoning is included in output. Cache writes use the 30-minute price.
++      cost+=((i-c-w)*a+c*b+w*a*1.25)*(row.long?2:1)+o*d*(row.long?1.5:1);
++    }
++    return {tokens,input,hit,output,writes,usd:priced?cost/1e6:null,models:[...models].join(" / "),fallback:!groups?.length};
++  }
++  function summary(snapshot){
++    const rows=snapshot.agents.map(a=>({name:a.name,usage:estimate(snapshot.activity?.[a.name])}));
++    let tokens=0,usd=0,partial=false,fallback=false,priced=0;
++    for(const {usage:u} of rows){
++      if(!u)continue;
++      tokens+=u.tokens;
++      if(u.usd==null)partial=true;
++      else{usd+=u.usd;priced++}
++      fallback||=u.fallback;
++    }
++    return {rows,tokens,usd:priced?usd:null,partial,fallback};
++  }
++  function line(u){
++    return u?compact.format(u.tokens)+" tokens · "+(u.usd==null?"暂无报价":"≈ "+money(u.usd)):"";
++  }
++  function details({name,usage:u}){
++    const title='<b>'+esc(name)+'</b>';
++    if(!u)return '<div class="cu-row">'+title+'<small>暂无用量记录</small></div>';
++    return '<div class="cu-row"><div>'+title+'<small>'+esc(u.models)+'</small></div>'+
++      '<div>'+count(u.tokens)+'<small>tokens</small></div><strong>'+esc(money(u.usd))+'</strong>'+
++      '<small>普通输入 '+count(u.input)+'　缓存命中 '+count(u.hit)+(u.writes?'　写入 '+count(u.writes):'')+
++      '　输出 '+count(u.output)+'</small></div>';
++  }
++  function render(snapshot,hidden){
++    const btn=$("chCost"),panel=$("chUsage");
++    btn.hidden=hidden;
++    if(hidden){if(panel.open)panel.close();return}
++    const s=summary(snapshot);
++    const total=s.tokens?line(s)+(s.partial&&s.usd!=null?"*":""):"暂无用量记录";
++    if(btn.lastElementChild.textContent!==total)btn.lastElementChild.textContent=total;
++    if(!panel.open)return;
++    replace("cuTotal",esc(total));
++    replace("cuRows",s.rows.sort((a,b)=>(b.usage?.usd??-1)-(a.usage?.usd??-1)).map(details).join(""));
++    replace("cuNote","当前空间各会话累计，含已关闭会话。进行中的消耗可能延迟到本轮结束后更新。"+
++      (s.partial?" 无报价的用量未计入美元合计。":"")+
++      (s.fallback?" 部分记录仅有累计用量，按最后模型的短上下文估算。":""));
++  }
++  function open(snapshot){
++    const panel=$("chUsage");
++    const prices=[...rates].map(([name,r])=>'<tr><td>'+name+'</td>'+r.map(n=>'<td>'+n+'</td>').join("")+'</tr>').join("");
++    panel.innerHTML='<header class="ch-line"><strong>Agent 用量</strong><button data-hide aria-label="关闭用量">'+icon("close")+'</button></header>'+
++      '<div class="cu-scroll"><strong id="cuTotal"></strong><p id="cuNote"></p><div id="cuRows"></div>'+
++      '<details><summary>计价依据 · OpenAI Standard · 2026-12-23</summary>'+
++      '<p>美元 / 百万 tokens。单次输入含缓存超过 272,000 时，输入和缓存单价翻倍，输出为 1.5 倍。缓存写入按 30 分钟估算，为输入价的 1.25 倍。推理已含在输出内。</p>'+
++      '<table><thead><tr><th>模型</th><th>输入</th><th>命中</th><th>输出</th></tr></thead><tbody>'+prices+'</tbody></table>'+
++      '<a href="https://developers.openai.com/api/docs/pricing/" target="_blank" rel="noreferrer">OpenAI API 定价 ↗</a></details>'+
++      '<p>按 API 标准价估算，不含工具、订阅及其他附加费。实际扣费以账单为准。</p></div>';
++    panel.showModal();
++    render(snapshot,false);
++  }
++  return {estimate,summary,line,render,open};
++})();
++
++
++const labDirectCache=new Map();
++  async function labDirect(a){
++    const tag=[a.updated,a.last,a.state,a.queued,a.active_id].join('/');
++    const prev=labDirectCache.get(a.sid);
++    if(prev?.tag===tag)return prev.rows;
++    let rows=await api({action:'read',sid:a.sid,name:a.name,limit:100});
++    let more=rows.length===100;
++    while(more){
++      const page=await api({action:'history',sid:a.sid,before:'msg:'+rows[0].id,limit:100});
++      if(!page.messages.length)break;
++      rows=page.messages.concat(rows);more=page.messages.length===100&&!rows[0].inherited;
++    }
++    const out=rows.filter(m=>m.id&&!m.inherited&&!m.timer_id&&!m.id.startsWith('chat-')&&m.sender!=='user'&&m.sender!==a.name)
++      .map(m=>({id:m.id,ts:m.ts,from:m.sender,to:a.name,sid:m.sender_sid,target:a.sid,task:m.return_result,body:m.body,state:m.state,reply:m.reply_to}));
++    labDirectCache.set(a.sid,{tag,rows:out});return out;
++  }
+ "use strict";
+ (()=>{
+@@ -72,4 +177,5 @@
+       <button id="chCost" title="查看各 Agent 的累计用量和 API 估算费用" aria-haspopup="dialog"><b>用量 ›</b><span>读取中…</span></button>
+       <label class="ch-view">视角<select aria-label="聊天视角" id="chWho"></select></label>
++      <a id="chGlobal" href="/#all" target="_blank" rel="noopener">全部对话 · 只读旁观 ↗</a>
+       <div class="ch-tabs">
+         <button id="chGroups">群聊<em hidden></em></button>
+@@ -141,8 +247,108 @@
+     replace("chWho",'<option value="user">我 · 离线</option>'+data.agents.filter(a=>!a.patrol_sid).map(a=>`<option value="${esc(a.sid)}">${esc(a.name)}</option>`).join(""));
+     set($("chWho"),"value",viewer);
+-    put("chReadOnly",observing()?"只读 · "+nickname(viewer)+" 的收件箱":"");
++    if(!view.pair)put("chReadOnly",observing()?"只读 · "+nickname(viewer)+" 的收件箱":"");
+   }
+   function saveList(){
+     if(list.clientHeight)filters[+contacts]={query:$("chFind").value,top:list.scrollTop};
++  }
++  // Private conversations are visible only from the owner's chat list.
++  // They are not rooms a viewer can join, acknowledge or send messages to.
++  let pairs=new Map();
++  const pairKey=(a,b)=>[a,b].sort().join(".");
++  function pairList(match){
++    if(contacts||observing())return "";
++    const found=[...pairs.values()].filter(p=>match(p.name)||match(p.preview))
++      .sort((a,b)=>b.ts-a.ts);
++    if(!found.length)return "";
++    return '<div class="ch-label">Agent 私聊 · 只读旁观</div>'+found.map(p=>
++      '<button class="ch-row '+(view.pair===p.key?'chosen':'')+'" data-pair="'+esc(p.key)+'" title="'+esc(p.name)+'">'+
++      '<i class="ch-group pair-face">'+p.members.map(s=>person(nickname(s))).join("")+'</i>'+
++      '<span><b>'+esc(p.name)+'</b><small>'+esc(p.preview)+'</small></span><i class="ch-side"><time>'+stamp(p.ts,true)+'</time></i></button>'
++    ).join("");
++  }
++  async function getPairs(){
++    const agents=data.agents.filter(a=>!a.patrol_sid), byId=new Map(agents.map(a=>[a.sid,a]));
++    const next=new Map();
++    function pair(a,b){
++      if(!byId.has(a)||!byId.has(b)||a===b)return;
++      const key=pairKey(a,b);
++      if(!next.has(key)){
++        const members=byId.get(a).owner_sid===b?[b,a]:byId.get(b).owner_sid===a?[a,b]:[a,b].sort();
++        next.set(key,{key,members,name:members.map(nickname).join(" ↔ "),jobs:[],ts:0});
++      }
++      return next.get(key);
++    }
++    const sources=await Promise.all(agents.map(a=>Promise.all([
++      labDirect(a),api({action:"chat-inbox",as_sid:a.sid,mark:false})
++    ])));
++    for(const [jobs,idx] of sources){
++      for(const m of jobs){
++        const p=pair(m.sid,m.target);
++        if(!p)continue;
++        p.jobs.push(m);
++        if(m.ts>=p.ts){p.ts=m.ts;p.preview=nickname(m.sid)+" · "+m.body.slice(0,80)}
++      }
++      for(const r of idx.rooms){
++        if(r.title||!r.last||r.members.length!==2||!r.members.includes(idx.self))continue;
++        const p=pair(...r.members);
++        if(!p||p.dm)continue;
++        p.dm={room:r.id,as_sid:idx.self,last:r.last};
++        if(r.ts>=p.ts){p.ts=r.ts;p.preview=r.author+" · "+r.preview}
++      }
++    }
++    return next;
++  }
++  async function showPair(v,p,valid){
++    presence(p.members);
++    put("chTitle",p.name);
++    put("chReadOnly","私聊旁观 · 仅你可见，不改变双方已读");
++    $("chReadOnly").hidden=false;
++    const dm=p.dm;
++    if(v.lastDM!==dm?.last){
++      const posts=[];
++      let before;
++      while(dm){
++        const page=await api({action:"chat-inbox",room:dm.room,as_sid:dm.as_sid,mark:false,before});
++        if(!valid())return;
++        for(const m of page.posts)posts.push({id:"dm-"+m.id,sid:m.sid,body:m.body,ts:m.ts,
++          reply:m.reply?"dm-"+m.reply:null,dm:true});
++        if(!page.more||!page.posts.length)break;
++        before=page.posts[0].id;
++      }
++      v.posts=posts;v.lastDM=dm?.last;
++    }
++    const items=p.jobs.concat(v.posts||[]).sort((a,b)=>a.ts-b.ts);
++    const sig=JSON.stringify([p.name,items.map(m=>[m.id,m.state])]);
++    if(v.sig===sig)return;
++    const follow=!v.ready||atEnd(),a=follow?null:anchor();
++    const nodes=new Map();
++    for(const m of items){
++      const lead=m.sid===p.members[0],name=nickname(m.sid);
++      const kind=m.dm?"私聊":m.reply?"回信":m.task?"委托":"直接消息";
++      let el=v.nodes.get(m.id);
++      if(!el){
++        el=document.createElement("div");
++        el.dataset.pairMsg=m.id;
++        el.innerHTML='<div class="ch-post '+(lead?'mine':'')+'">'+person(name)+'<div class="ch-body">'+
++          '<small class="pair-by">'+esc(name)+' · '+stamp(m.ts)+'</small>'+
++          '<div class="ch-bubble">'+short(m.body)+'</div>'+
++          '<small class="pair-state">'+(m.reply?'<button data-origin="'+esc(m.reply)+'">↖ '+(m.dm?'原消息':'原委托')+'</button>':'')+'<span></span></small></div></div>';
++        if(v.ready&&!follow)v.newCount++;
++      }
++      set(el.querySelector(".pair-state span"),"textContent",kind+(m.state?" · "+(states[m.state]||m.state):""));
++      nodes.set(m.id,el);
++    }
++    v.nodes=nodes;v.sig=sig;v.ready=true;
++    rows.replaceChildren(...nodes.values());
++    $("chEmpty").hidden=true;
++    if(follow)bottom();else restore(a);
++    v.top=feed.scrollTop;v.height=feed.clientHeight;
++    latest();
++  }
++  function jumpPair(id){
++    const el=view.nodes.get(id);
++    if(!el)return tell("找不到对应的原消息");
++    el.scrollIntoView({block:"center"});
++    el.animate([{opacity:.3},{opacity:1}],550);
+   }
+   function sidebar(restore=false){
+@@ -157,5 +363,5 @@
+       set(badge,"textContent",String(count));
+     }
+-    set($("chFind"),"placeholder",contacts?"搜索联系人或私聊摘要":"搜索群名或群成员");
++    set($("chFind"),"placeholder",contacts?"搜索联系人或私聊摘要":"搜索群聊或 Agent 私聊");
+     const listed=new Set();
+     const recent=rooms.map(r=>{
+@@ -175,5 +381,5 @@
+       `<button class="ch-row" data-dm="${esc(a.sid)}" title="${esc(a.name)}" ${pendingContact===a.sid?"disabled":""}>
+         ${person(a.name)}<span><b>${label(a.name)}</b><small>${pendingContact===a.sid?"正在打开…":esc(statusOf(a.sid))}</small></span></button>`).join("");
+-    const html=(contacts&&recent?'<div class="ch-label">最近私聊</div>':"")+recent+
++    const html=(contacts&&recent?'<div class="ch-label">最近私聊</div>':"")+recent+pairList(match)+
+       (people?'<div class="ch-label">联系人</div>'+people:"");
+     const canCreate=!observing()&&data.open.some(a=>!a.patrol_sid);
+@@ -183,10 +389,10 @@
+     const hint=loadingIndex?"正在读取…":q?"没有匹配的会话":contacts?"暂无私聊":
+       observing()?"还没有加入群聊":canCreate?"还没有群聊":"暂无可邀请的联系人";
+-    if(!room)replace("chEmpty",first&&!compact.matches?start:html?(contacts?"选择联系人":"选择群聊"):"");
++    if(!room&&!view.pair)replace("chEmpty",first&&!compact.matches?start:html?(contacts?"选择联系人":"选择群聊"):"");
+     const focus=list.contains(document.activeElement)&&document.activeElement.dataset;
+     replace("chRooms",html||(first&&compact.matches?start:empty(hint)));
+     if(restore)list.scrollTop=saved.top||0;
+     if(focus&&!list.contains(document.activeElement)){
+-      const key=focus.room?"room":"dm";
++      const key=focus.room?"room":focus.pair?"pair":"dm";
+       list.querySelector('[data-'+key+'="'+CSS.escape(focus[key])+'"]')?.focus({preventScroll:true});
+     }
+@@ -344,5 +550,5 @@
+   }
+   function latest(){
+-    if(!room||!view.ready)return;
++    if((!room&&!view.pair)||!view.ready)return;
+     if(view.follow)view.newCount=0;
+     set($("chLatest"),"hidden",view.follow);
+@@ -443,5 +649,5 @@
+   }
+   feed.onscroll=()=>{
+-    if(!room||!view.ready||view.follow&&composerResizing())return;
++    if((!room&&!view.pair)||!view.ready||view.follow&&composerResizing())return;
+     const top=feed.scrollTop, up=top<view.top;
+     view.top=top;
+@@ -510,5 +716,22 @@
+         if(!picker.hidden)updatePicker();
+       }
++      if(!observing()&&!contacts){
++        try{
++          const next=await getPairs();
++          if(!valid())return;
++          pairs=next;
++        }catch(err){
++          if(!valid())return;
++          if(v.pair)throw err;
++          tell("私聊暂时不可用，正在重试");
++        }
++        if(v.pair&&!pairs.has(v.pair))return navigate(null);
++      }
+       sidebar();
++      if(v.pair){
++        await showPair(v,pairs.get(v.pair),valid);
++        if(valid()){tell("");v.failed=false}
++        return;
++      }
+       if($("chChoose").open)$("chChoose").sync();
+       for(const el of $("chChoose").querySelectorAll("[data-state]")){
+@@ -583,5 +806,5 @@
+   // Navigation replaces the token shared by polling, pagination and actions.
+   // Invalidate before clearing dialogs so no delayed callback reopens a room.
+-  function navigate(next,activity=false,{openId,reset=false,preview=false}={}){
++  function navigate(next,activity=false,{openId,reset=false,preview=false,pair}={}){
+     const previous=room?.id;
+     if(!reset)saveList();
+@@ -591,5 +814,5 @@
+     // Pending requests may still retain the previous token after revocation.
+     if(view){view.nodes.clear();view.unresolved.clear();view.notice=""}
+-    view={round:0,nodes:new Map(),unresolved:new Set(),top:0,follow:true,newCount:0,openId,preview};
++    view={pair,round:0,nodes:new Map(),unresolved:new Set(),top:0,follow:true,newCount:0,openId,preview};
+     for(const panel of box.querySelectorAll("dialog")){
+       if(panel.open)panel.close();
+@@ -599,5 +822,5 @@
+     trace=activity;
+     if(room)contacts=!room.title;
+-    box.classList.toggle("ch-selected",!!room);
++    box.classList.toggle("ch-selected",!!room||!!pair);
+     syncViewers();
+     $("chTrace").hidden=observing()||!room?.title;
+@@ -619,5 +842,5 @@
+     put("chOlder","更早消息");
+     $("chEmpty").hidden=false;
+-    if(room)replace("chEmpty","正在读取…");
++    if(room||pair)replace("chEmpty","正在读取…");
+     $("chWrite").hidden=!room||trace||observing();
+     $("chAt").hidden=!room?.title;
+@@ -626,5 +849,5 @@
+     tell("");
+     sidebar(true);
+-    if(compact.matches&&room)$("chBack").focus({preventScroll:true});
++    if(compact.matches&&(room||pair))$("chBack").focus({preventScroll:true});
+     else if(compact.matches&&previous&&!reset&&!openId){
+       list.querySelector('[data-room="'+CSS.escape(previous)+'"]')?.focus({preventScroll:true});
+@@ -633,4 +856,6 @@
+   }
+   function as(sid,openId,preview=false){
++    $("chGlobal").hidden=sid!=="user";
++    pairs.clear();
+     viewer=sid;
+     rooms=[];
+@@ -1166,4 +1391,6 @@
+     if("exit" in d)return box.close();
+     if("hide" in d)return btn.closest("dialog").close();
++    if(d.pair&&!observing()&&pairs.has(d.pair))return navigate(null,false,{pair:d.pair});
++    if(d.origin&&view.pair)return jumpPair(d.origin);
+     if(d.room)return navigate(rooms.find(r=>r.id===d.room));
+     if(d.dm)return openContact(d.dm);
+@@ -1274,5 +1501,10 @@
+     contacts=false;
+     box.showModal();
+-    as("user",null,true);
++    const pair=labPair;labPair=null;
++    if(pair?.startsWith("room-"))return as("user",pair.slice(5),true);
++    if(pair&&location.hash==="#chat"){
++      viewer="user";rooms=[];loadingIndex=true;
++      navigate(null,false,{reset:true,pair});
++    }else as("user",null,true);
+   };
+   function engage(e){
+@@ -1282,5 +1514,5 @@
+   for(const type of ["pointerdown","keydown","wheel"])box.querySelector(".ch-main").addEventListener(type,engage);
+   box.oncancel=e=>{
+-    if(trace||room&&compact.matches){
++    if(trace||(room||view.pair)&&compact.matches){
+       e.preventDefault();
+       navigate(trace?room:null);
+@@ -1294,2 +1526,82 @@
+   window.addEventListener("focus",()=>{if(box.open)scheduleMark()});
+ })();
++
++/* Read-only lab viewer. Only message bodies, never native turns or private reasoning. */
++if(location.hash.startsWith("#all"))(()=>{
++  const dlg=document.createElement('dialog');
++  dlg.id='labAll';document.body.append(dlg);
++  dlg.innerHTML='<aside><header><b>全部对话</b><a href="/#chat" target="_blank" rel="noopener">群聊 ↗</a></header><input id="labFind" placeholder="搜索成员或正文" aria-label="搜索成员或正文"><nav></nav><footer><span>只读旁观</span><button id="labRefresh">刷新</button></footer></aside><section><header><b id="labTitle">正在加载</b><span id="labCount"></span></header><div id="labFeed"></div><footer><span id="labInfo">所有实验群、私聊和直接委托</span><button id="labBottom">回到最新 ↓</button></footer></section>';
++  dlg.addEventListener('cancel',e=>e.preventDefault());dlg.showModal();
++  const feed=$('labFeed'),nav=dlg.querySelector('nav'),q=$('labFind'),domain=new Map();
++  let key=location.hash.slice(5)||'*',busy=false,items=[],previous='',lastNav='',schedule=0;
++  const stamp=t=>new Date(t*1000).toLocaleTimeString('zh-CN',{hour12:false});
++  const crop=s=>s.replace(/\s+/g,' ').slice(0,56);
++  const display=s=>s==='user'?'主人':s;
++  function paint(jump=false){
++    const search=q.value.toLowerCase().trim();
++    const list=items.filter(x=>!search||[x.from,x.title,x.body].join(' ').toLowerCase().includes(search));
++    const rooms=new Map([['*','时间线']]);
++    for(const x of [...list].reverse())rooms.set(x.key,x.title);
++    if(!search)for(const [k,v]of domain)rooms.set(k,v);
++    if(!rooms.has(key))key='*';
++    const shown=list.filter(x=>key==='*'||x.key===key);
++    let html='';
++    for(const [k,name]of rooms){
++      const last=list.findLast(x=>k==='*'||x.key===k);
++      html+='<button data-id="'+esc(k)+'" aria-pressed="'+(k===key)+'"><b>'+esc(name)+'</b><small>'+esc(last?last.from+' · '+crop(last.body):'暂无消息')+'</small></button>';
++    }
++    if(html!==lastNav){nav.innerHTML=html;lastNav=html}
++    $('labTitle').textContent=rooms.get(key);$('labCount').textContent=shown.length+' 条';
++    const sig=JSON.stringify([key,search,shown.map(x=>[x.id,x.state])]);
++    if(previous===sig&&!jump)return;
++    previous=sig;
++    const bottom=jump||feed.scrollHeight-feed.clientHeight-feed.scrollTop<45,old=feed.scrollTop;
++    feed.innerHTML=shown.map(x=>'<article data-job="'+esc(x.id)+'" class="'+(x.from==='Master'?'lead':'')+'"><div><b>'+esc(x.from)+'</b>　'+esc(x.route)+' · '+stamp(x.ts)+'</div><p>'+esc(x.body)+'</p><small>'+(x.reply?'<button data-ref="'+esc(x.reply)+'">'+esc(x.note)+' ↗</button>':esc(x.note))+(x.state?'　'+esc(states[x.state]||x.state):'')+'</small></article>').join('')||'<p>没有匹配的消息</p>';
++    feed.scrollTop=bottom?Math.min(feed.scrollHeight,Math.max(0,(feed.lastElementChild?.offsetTop||0)-feed.offsetTop-18)):old;
++  }
++  feed.onclick=e=>{
++    const id=e.target.closest('[data-ref]')?.dataset.ref;
++    if(!id)return;
++    let el=[...feed.children].find(a=>a.dataset.job===id);
++    if(!el&&q.value){q.value='';paint(true);el=[...feed.children].find(a=>a.dataset.job===id)}
++    if(el){el.scrollIntoView({block:'start'});el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1600)}
++  };
++  nav.onclick=e=>{const b=e.target.closest('[data-id]');if(b){key=b.dataset.id;history.replaceState(null,'','#all/'+key);paint(true)}};
++  q.oninput=()=>paint(true);
++  $('labBottom').onclick=()=>feed.scrollTop=feed.scrollHeight;
++  async function sync(){
++    clearTimeout(schedule);
++    if(busy||document.hidden)return;
++    busy=true;
++    try{
++      const {agents}=await api({action:'list'});
++      const nick=new Map(agents.map(a=>[a.sid,a.name]));nick.set('user','主人');
++      const rooms=new Map(),all=[],people=['user',...agents.map(a=>a.sid)];
++      const mine=await Promise.all(people.map(id=>api({action:'chat-inbox',as_sid:id==='user'?undefined:id})));
++      for(const src of mine)for(const r of src.rooms)if(!rooms.has(r.id))rooms.set(r.id,{...r,as:src.self});
++      const raw=(await Promise.all(agents.map(labDirect))).flat();
++      const byid=new Map(raw.map(m=>[m.id,m]));
++      domain.clear();
++      for(const r of rooms.values()){
++        const label=r.title?'群 · '+r.title:'私聊 · '+r.members.map(id=>nick.get(id)||'已移除').join(' ↔ ');
++        domain.set(r.id,label);
++        let before;
++        do{
++          const page=await api({action:'chat-inbox',room:r.id,mark:false,before,as_sid:r.as==='user'?undefined:r.as});
++          for(const p of page.posts)all.push({key:r.id,title:label,id:'post'+p.id,from:display(p.author),ts:p.ts,body:p.body,route:label,reply:p.reply?'post'+p.reply:'',note:'#'+p.id+(p.reply?' · 回复 #'+p.reply:'')});
++          before=page.more&&page.posts.length?page.posts[0].id:null;
++        }while(before)
++      }
++      for(const m of raw){
++        const pair=[m.from,m.to].sort(),id='p-'+pair.map(encodeURIComponent).join('~'),title=pair.join(' ↔ ');
++        domain.set(id,title);
++        const orig=m.reply&&byid.get(m.reply);
++        all.push({...m,key:id,title,route:'→ '+m.to,note:(m.reply?'回信 · 对应 '+m.reply.slice(0,8)+(orig?' · '+crop(orig.body).slice(0,23):''):'直接消息 · '+m.id.slice(0,8))});
++      }
++      items=all.sort((a,b)=>a.ts-b.ts);paint();
++      $('labInfo').textContent='只读 · '+stamp(Date.now()/1000)+' 更新 · 不推进已读';
++    }catch(e){$('labInfo').textContent='读取失败 · '+e.message}
++    finally{busy=false;if(!document.hidden)schedule=setTimeout(sync,6000)}
++  }
++  $('labRefresh').onclick=sync;document.addEventListener('visibilitychange',sync);sync();
++})();
+--- a/src/kokoro/web/static/index.html
++++ b/src/kokoro/web/static/index.html
+@@ -31,5 +31,4 @@
+ <script defer src="/templates.js"></script>
+ <script defer src="/chat-focus.js"></script>
+-<script defer src="/chat-usage.js"></script>
+ <script defer src="/chat.js"></script>
+ </head>

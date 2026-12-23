@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+root="$PWD"
+for var in ${!KOKORO_@} ${!CODEX_@}; do unset "$var"; done
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR
+export PYTHONPATH="$root/engine/src" KOKORO_CODE="$root/engine" KOKORO_PREFERENCES="$root/private/preferences"
+export NO_PROXY="localhost,127.0.0.1,::1" no_proxy="localhost,127.0.0.1,::1"
+py=${LAB_PYTHON:-$(cat desk/python)}
+export LAB_ROOT="$root" KOKORO_NATIVE_HOME="$root/private/native" LIMA_HOME="$root/.lima"
+case "${1:-}" in
+  vm)
+    test -s desk/sta.yaml || { echo 'Prepare with --image first' >&2; exit 1; }
+    if [ -f .lima/sta/lima.yaml ]; then
+      limactl start --tty=false sta
+    else
+      limactl start --name=sta --tty=false desk/sta.yaml
+    fi
+    if ! ./linux 'test -e "$HOME/cudd/include/cudd.h"'; then
+      ./linux 'bash -s' <desk/provision.sh >desk/provision.log 2>&1
+    fi
+    ./linux 'cmake -S . -B "$HOME/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCUDD_DIR="$HOME/cudd" && cmake --build "$HOME/build" --target sta --parallel 5 && "$HOME/build/sta" -version'
+    exit ;;
+  vm-stop) exec limactl stop sta ;;
+  replay) exec bash workspace/replay/power-corners.sh ;;
+  tests) exec "$py" -B desk/fork_test.py ;;
+  launch)
+    if [ -f desk/OFFLINE ] || [ ! -f private/native/auth.json ]; then
+      echo 'Requires a private reference and local Codex login' >&2; exit 1
+    fi
+    ./linux '"$HOME/build/sta" -version' ;;
+esac
+export HOME="$root/home"
+case "${1:-}" in
+  stop) cd room; exec "$py" -B "$root/engine/src/kokoro_web.py" stop --global ;;
+  web) cd room; exec "$py" -B "$root/engine/src/kokoro_web.py" start --global --port "$(cat "$root/desk/port")" ;;
+  guide) exec "$py" -B desk/guide.py ;;
+  report) exec "$py" -B desk/board.py ;;
+  audit)
+    "$py" -B desk/roles-check.py
+    "$py" -B desk/context-summary.py
+    exec "$py" -B desk/audit.py ;;
+  status|launch|pause|resume|check|progress|board) exec "$py" -B desk/control.py "$@" ;;
+  *) echo "usage: ./lab {tests|vm|web|launch|guide|status|check|audit|report|board|progress|pause|resume|replay|stop|vm-stop}" >&2; exit 2 ;;
+esac

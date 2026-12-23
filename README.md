@@ -19,7 +19,7 @@
   <a href="#开发与验证">开发与验证</a> ·
   <a href="docs/guide.md">首次使用与排障</a> ·
   <a href="docs/feishu.md">飞书自用机器人</a> ·
-  <a href="docs/v0.14.0/README.md">v0.14.0 版本日志</a>
+  <a href="docs/v0.16.0/README.md">v0.16.0 版本日志</a>
 </p>
 
 **KoKoRo** 是在本机或服务器上运行的 Codex 协作工作空间。你可以和主 Agent 讨论取舍，从对话记录创建 **KoKoRo 决策分身**，让它把目标拆给各有独立上下文的 **Worker**，再根据回信决定下一步。
@@ -35,11 +35,13 @@
 | 想怎么用 | 在 Web 上这样做 |
 | --- | --- |
 | 两个窗口分别跟进不同会话 | 点侧栏会话名旁的 **↗**，新标签页直接打开「记录」。拖出标签页就能放到另一块屏幕上。 |
+| 和多个 Agent 聊天 | 点 **聊天** 建群或私聊，切换成员视角，查看运行状态。见 [v0.15.0 聊天指南](docs/v0.15.0/README.md)。 |
+| 离开一阵后追进展 | 在 **聊天 → 收件箱** 看谁在等你，进群点 **补看** 查目标与新进展，按话题回到原文。[收件箱与 Agent 工具](docs/v0.16.0/README.md) |
 | 一个窗口看整个小组 | 点 **并排看**，勾选 1–4 位 Agent。摘要只读，点卡片标题看原文。窄屏上下排列。 |
 | 从昨天的结论接着做 | 在问答旁点 **☆**，打开 **记忆点** 写一句备注。下次按备注找回原文和相邻讨论。 |
 | 反复交代相同的验收要求 | 在 **记录 → 任务模板** 选「独立验收」，或把自己的草稿保存为模板。内容会追加到输入框，修改后再发送。 |
 
-**v0.14.0** · [macOS 与 Linux 验收范围](docs/verification.md#合入前复验) · [新手入门与六项变化](docs/v0.14.0/README.md) · [多开与草稿的边界](docs/guide.md#多开和并排看) · [核对正在运行的版本](docs/guide.md#更新已有项目的运行代码)
+**[v0.16.0](docs/v0.16.0/README.md)** · [v0.14.0 macOS 与 Linux 验收范围](docs/verification.md#合入前复验) · [新手入门与六项变化](docs/v0.14.0/README.md) · [多开与草稿的边界](docs/guide.md#多开和并排看) · [核对正在运行的版本](docs/guide.md#更新已有项目的运行代码)
 
 <details>
 <summary>想看团队的分工、委托和验收证据？展开协作星图</summary>
@@ -65,7 +67,7 @@
 > [!IMPORTANT]
 > Web 和 TUI 默认使用 **Full Access**。Agent 可以在项目外读写文件、联网和执行命令，同一 Space 的 Agent 可以互读历史。只在可信环境运行，保护端口和完整访问地址。提示词中的「只读」无法限制系统权限。
 
-以下命令获取公开稳定版。本文演示的 v0.14.0 功能需要对应的源码版本。如果手头已有本版源码，直接在仓库根目录从 `python3 --version` 开始。下例会在 KoKoRo 源码目录创建 `.kokoro/`。要用空项目和独立状态试跑，见[第一次使用](docs/guide.md#第一次使用)。
+以下命令获取公开稳定版。本文的聊天与收件箱操作需要 v0.16.0 或更新源码。如果手头已有本版源码，直接在仓库根目录从 `python3 --version` 开始。下例会在 KoKoRo 源码目录创建 `.kokoro/`。要用空项目和独立状态试跑，见[第一次使用](docs/guide.md#第一次使用)。
 
 ```sh
 git clone --branch main https://github.com/floatingstarZ/Kokoro.git
@@ -78,7 +80,7 @@ P="$PWD"
 ```
 
 1. 打开输出的完整地址，Linux 上须保留 `#key=` 及其后的内容。在左下角核对版本，点 **检查** 确认页面和后台是否同步。`--port 0` 让系统为新服务选端口，已有服务会被复用。
-2. 在 v0.14.0 点 **新手入门 → 打个招呼 → 创建并填入草稿**。看清要发的内容再点发送。旧版可点 **新建 Agent**，取名「向导」，切到 **记录** 发送「请只回复『收到』。」等到 **已完成**，核对回复。
+2. 点 **新手入门 → 打个招呼 → 创建并填入草稿**。看清要发的内容再点发送。旧版可点 **新建 Agent**，取名「向导」，切到 **记录** 发送「请只回复『收到』。」等到 **已完成**，核对回复。
 3. 在同一终端运行 `./nightly.sh tui -C "$P"`。选中「向导」，按 `Enter` 接入，`Ctrl+Q` 返回列表，`q` 退出。网页和后台仍可用。
 4. 继续体验分身时，告诉「向导」你的取舍，例如「优先 Web，发布检查请附文件和行号」。等回复完成，再点 **… → 创建 KoKoRo**。结束试用时，确认任务空闲并保存草稿，用 `./nightly.sh web stop -C "$P"` 停止整个 Space。
 
@@ -280,7 +282,7 @@ P="$PWD"
 | 管理终端工作台 | [dashboard.py](src/kokoro/tui/dashboard.py) · [rows.py](src/kokoro/tui/rows.py) · [inputs.py](src/kokoro/tui/inputs.py) · [goals.py](src/kokoro/tui/goals.py) | 快捷键、会话树、表单和 Goal 控制 |
 | 恢复历史和自动化 | [archive.py](src/kokoro/core/archive.py) · [triggers.py](src/kokoro/core/triggers.py) | 线程绑定、会话清单、事件及文件触发 |
 
-遇到启动失败或页面与后台不一致时，先看[维护与排障](docs/maintenance.md)。本次变化见[版本日志](docs/v0.14.0/README.md)。
+遇到启动失败或页面与后台不一致时，先看[维护与排障](docs/maintenance.md)。本次变化见[版本日志](docs/v0.16.0/README.md)。
 
 ### 运行隔离专项测试
 
@@ -305,6 +307,7 @@ PYTHONPATH="$PWD/src" nightly/.venv/bin/python -Bu tests/network/tabs_checks.py 
 | 理解消息、会话和调度 | [core](src/kokoro/core/) · [Codex 接入](src/kokoro/codex/) |
 | 改界面 | [Web](src/kokoro/web/) · [TUI](src/kokoro/tui/) |
 | 调整 Agent 的行为 | [通用约定](shared/AGENTS.md) · [技能](shared/skills/) |
+| 复现自主研发实验 | [实验 001](experiments/001_autonomous_research/) · [运行手册](experiments/001_autonomous_research/docs/RUNBOOK.md) |
 | 跑回归或查旧设计 | [验证指南](docs/verification.md) · [版本记录](docs/README.md) · [实验归档](exps/README.md) |
 
 ## 版本与开发

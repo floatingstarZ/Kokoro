@@ -1,0 +1,4 @@
+#!/bin/bash
+set -eu
+export LIMA_HOME="$(cd "$(dirname "$0")" && pwd)/.lima"
+exec limactl shell --workdir /mnt/sta/code sta bash --norc -ceu "$1"

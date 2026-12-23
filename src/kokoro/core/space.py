@@ -14,7 +14,7 @@ from pathlib import Path
 
 from kokoro.codex.capture import Capture
 from kokoro.codex.client import Codex
-from kokoro.core import attention, decision, delivery, patrol, rework
+from kokoro.core import attention, chat, decision, delivery, heartbeat, patrol, rework, team_scope
 from kokoro.core.alignment import Alignment
 from kokoro.core.archive import Archive
 from kokoro.core.history import apply_live, inherited_prefix
@@ -90,6 +90,7 @@ class Space:
             CREATE TABLE IF NOT EXISTS definitions(
             id TEXT PRIMARY KEY,file TEXT UNIQUE,enabled INTEGER,body TEXT);
             CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, sid TEXT UNIQUE, thread TEXT UNIQUE);
+            CREATE TABLE IF NOT EXISTS team_scope(lead TEXT PRIMARY KEY, observer TEXT);
             CREATE TABLE IF NOT EXISTS peer_keys(
                 sid TEXT, request_id TEXT, signature TEXT, receipt TEXT, PRIMARY KEY(sid,request_id));
             CREATE TABLE IF NOT EXISTS reworks(
@@ -105,14 +106,17 @@ class Space:
                 WHERE timer_id IS NULL AND sender!='user';
             CREATE TABLE IF NOT EXISTS timers(id TEXT PRIMARY KEY,name TEXT,sender TEXT,body TEXT,
                 seconds INTEGER,remaining INTEGER,due REAL);
+            CREATE TABLE IF NOT EXISTS heartbeats(
+                sid TEXT PRIMARY KEY,id TEXT UNIQUE,seconds INTEGER,body TEXT,due REAL);
+            CREATE INDEX IF NOT EXISTS heartbeat_clock ON heartbeats(due);
             CREATE INDEX IF NOT EXISTS by_active_timer ON timers(name) WHERE remaining>0;
         """)
         # Additive migration for existing Spaces. Preserve SIDs, turns and timer receipts.
         migrations = {
-            "agents": dict(parent_sid="TEXT", owner_sid="TEXT", decision_sid="TEXT", goal="TEXT",
+            "agents": dict(parent_sid="TEXT", observer_sid="TEXT", owner_sid="TEXT", decision_sid="TEXT", goal="TEXT",
                            patrol_sid="TEXT", patrol_due="REAL", naming_id="TEXT", closed_at="REAL",
                            pinned="INTEGER DEFAULT 0"),
-            "messages": dict(rework="TEXT", decision="TEXT", started="REAL", sender_sid="TEXT",
+            "messages": dict(retire="INTEGER", rework="TEXT", decision="TEXT", started="REAL", sender_sid="TEXT",
                              target_sid="TEXT", reply_to="TEXT", return_result="INTEGER DEFAULT 0"),
             "definitions": dict(baseline="TEXT", last_run="TEXT"),
         }
@@ -129,6 +133,9 @@ class Space:
             CREATE UNIQUE INDEX IF NOT EXISTS one_patrol ON agents(patrol_sid) WHERE patrol_sid IS NOT NULL;
             CREATE INDEX IF NOT EXISTS patrol_clock ON agents(patrol_due) WHERE patrol_due IS NOT NULL;
         """)
+        self.scope = self.one("SELECT lead,observer FROM team_scope")
+        chat.init(self.db)
+        self.chat_signals = {}
         self.client = None
         self.loaded = set()
         self.approvals = {}
@@ -201,6 +208,8 @@ class Space:
         row = self.one("SELECT * FROM agents WHERE name=?", name)
         role = decision.ROLE if row and row["decision_sid"] else None
         config = {"agents.enabled": False}
+        if self.scope and row and row["owner_sid"]:
+            role = "你是被动实验 Worker。按负责人委托执行，只在最终答复汇报，系统会自动回传。不要设置心跳、主动联络或查阅其他会话。"
         if row and row["patrol_sid"]:
             role = patrol.ROLE
             _, goal = patrol.binding(self, row)
@@ -214,6 +223,7 @@ class Space:
                 f"Shared Space: {self.archive.root}\n"
                 + (f"Project-local KoKoRo source: {LOCAL_CODE} ($KOKORO_CODE).\n" if LOCAL_CODE else "")
                 + (role or (SHARED / "AGENTS.md").read_text())
+                + chat.GUIDANCE
             ),
             **({"config": config} if role else {}),
         )
@@ -292,6 +302,7 @@ class Space:
             (SELECT count(*) FROM messages WHERE name=a.name AND state='queued') queued,
             (SELECT state FROM messages WHERE name=a.name ORDER BY rowid DESC LIMIT 1) last,
             (SELECT max(ts) FROM messages WHERE name=a.name) updated,
+            EXISTS(SELECT 1 FROM heartbeats h WHERE h.sid=a.sid) +
             (SELECT count(*) FROM timers t JOIN definitions d ON t.id=d.id WHERE t.name=a.name AND t.remaining>0 AND d.enabled=1) timer_count
             FROM agents a ORDER BY a.pinned DESC,a.rowid""")
 
@@ -346,7 +357,9 @@ class Space:
 
     def schedules(self):
         return self.rows("""SELECT t.*, a.closed_at IS NOT NULL AS paused FROM timers t
-                      JOIN agents a ON t.name=a.name WHERE t.remaining>0 AND t.id IN (SELECT id FROM definitions WHERE enabled=1) ORDER BY paused,t.due""")
+                      JOIN agents a ON t.name=a.name WHERE t.remaining>0 AND t.id IN (SELECT id FROM definitions WHERE enabled=1)
+                      UNION ALL SELECT h.id,a.name,a.name,h.body,h.seconds,NULL,h.due,a.closed_at IS NOT NULL
+                      FROM heartbeats h JOIN agents a ON a.sid=h.sid ORDER BY paused,due""")
 
     def history(self, name, limit=100):
         return self._history(self.agent(name), limit)
@@ -412,6 +425,8 @@ class Space:
             running_count=len(running),
             shared=str(self.archive.root),
             supports_workers=True,
+            supports_heartbeat=True,
+            supports_team_scope=True,
             supports_decisions=True,
             supports_patrol=True,
         )
@@ -448,7 +463,7 @@ class Space:
             triggers=self.triggers.last,
             capture=bool(self.capture),
             activity={
-                name: {k: state.get(k) for k in ("model", "usage", "statistics")}
+                name: {k: state.get(k) for k in ("model", "usage", "statistics", "usage_groups")}
                 for name, state in self.archive.last.items()
             } if panel in (None, "members") else {},
             events=list(reversed(self.archive.recent)) if panel in (None, "events") else [],
@@ -509,8 +524,12 @@ class Space:
 
     def action(self, data, sender="user", depth=0, key=None, reply_to=None):
         op, name = data.get("action"), data.get("name")
+        if isinstance(op, str) and op.startswith("chat-"):
+            return chat.handle(self, data, sender)
         if op == "list":
             return dict(self._overview(self._pending()), self=sender, supports_return_result=True, supports_team=True)
+        if op == "team-scope" and sender == "user":
+            return team_scope.enable(self, data)
         if op == "team" and sender == "user":
             return self.team(data.get("sid"), data.get("selected"), data.get("detail"))
         if op in ("goal-pause", "goal-resume") and sender == "user":
@@ -553,7 +572,7 @@ class Space:
                 raise RequestError("只能解除自己的 Worker")
             with self.db:
                 rework.revoke(self, worker["sid"])
-                self.db.execute("UPDATE agents SET owner_sid=NULL WHERE sid=?", (worker["sid"],))
+                self.db.execute("UPDATE agents SET owner_sid=NULL, observer_sid=NULL WHERE sid=?", (worker["sid"],))
                 released = self.agent(name)
                 self.archive.bind(released)
             self.archive.emit("worker.released", name)
@@ -582,7 +601,9 @@ class Space:
         if op == "read":
             target = target or self.agent(name)
             rows = self._history(target, max(1, min(100, int(data.get("limit", 5)))))
-            return [self.brief(row, target) for row in rows]
+            # Peer transcript access must not expose another member's private inbox.
+            return [self.brief(row, target) for row in rows
+                    if sender == "user" or not str(row.get("id")).startswith("chat-")]
         if op == "status" and sender == "user" and data.get("final_only") is True:
             if target is None:
                 raise RequestError("请指定会话 SID")
@@ -604,7 +625,7 @@ class Space:
             return dict(msg)
         if op == "status":
             msg = self.one("SELECT * FROM messages WHERE id=?", data.get("id"))
-            if not msg:
+            if not msg or (sender != "user" and msg["id"].startswith("chat-")):
                 raise RequestError("找不到消息，请核对当前 Space 和消息 ID")
             row = self.brief(dict(msg))
             row["replies"] = [
@@ -618,6 +639,13 @@ class Space:
             return self.sessions.create(name)
         if op == "cancel":
             tid = data.get("timer_id")
+            if isinstance(tid, str) and tid.startswith("heartbeat-"):
+                row = self.one("SELECT sid FROM heartbeats WHERE id=?", tid)
+                if not row or sender != "user":
+                    raise RequestError("心跳已变更，或请使用 heartbeat --off 停止自己的心跳")
+                with self.db:
+                    heartbeat.stop(self, row["sid"])
+                return dict(cancelled=tid)
             if not self.one("SELECT 1 FROM timers WHERE id=?", tid):
                 raise RequestError("找不到定时器")
             with self.db:
@@ -765,8 +793,23 @@ class Space:
         if op == "timer" and (active["sender"] != "user" or active["timer_id"]):
             raise RequestError("转发或定时任务不能创建定时器")
         twin = self.agent(active["name"])
+        if self.scope:
+            result = team_scope.peer(self, twin, data)
+            if result is not None:
+                return result
         if twin["patrol_sid"] and op not in ("list", "read", "status"):
             raise RequestError("巡检报告由后台转交，派工和验收由决策分身负责")
+        if op in ("heartbeat", "retire"):
+            if active["rework"] or twin["goal"]:
+                raise RequestError("返工或 Goal 请使用原有调度")
+            return heartbeat.configure(self, active, data)
+        if op in ("chat-create", "chat-inbox", "chat-dm", "chat-send", "chat-reply",
+                  "chat-focus", "chat-topic", "chat-caught", "chat-done"):
+            if active["rework"]:
+                raise RequestError("返工期间请使用原委托通道")
+            if data.get("room") == "@here":
+                data = dict(data, room=chat.current_room(self, active))
+            return self.action(data, sender=active["name"])
         if twin["decision_sid"]:
             if twin["goal"] and op == "rework-send":
                 raise RequestError("Goal 派工请使用 send")

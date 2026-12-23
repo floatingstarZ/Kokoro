@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>谁来推进下一轮？ · KoKoRo 实验 001</title>
+<style>
+:root{--ink:#172c38;--paper:#f5f5ef;--card:#fff;--muted:#4e6470;--line:#d4dedb;--green:#006954;--blue:#3454a2;--wash:#e3efe8;--orange:#984820}
+@media(prefers-color-scheme:dark){:root{--ink:#e2e8ee;--paper:#101b21;--card:#182930;--muted:#b3c0c6;--line:#374f58;--green:#7fe3bf;--blue:#abbfff;--wash:#193b35;--orange:#f7ba91}}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.75 system-ui,sans-serif}main{max-width:1040px;margin:auto;padding:30px clamp(16px,5vw,64px) 80px}nav,footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-weight:650;font-size:14px}nav{border-bottom:1px solid var(--line);padding-bottom:18px}nav span{color:var(--green)}h1{font-size:clamp(30px,5vw,52px);line-height:1.2;letter-spacing:-.045em;margin:34px 0 16px}h2{margin-top:40px;line-height:1.45}p{margin:.6em 0;color:var(--muted)}small,b{color:var(--green)}small{font:650 12px ui-monospace,monospace;letter-spacing:.07em}.map,details,.stats{background:var(--card);border:1px solid var(--line);border-radius:15px}.map{padding:22px;display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:stretch}.role{padding:15px;background:var(--paper);border-radius:12px;min-width:0}.role strong{display:block;font-size:20px}.role p{font-size:14px}.master{background:var(--wash)}.steward strong{color:var(--blue)}.bridge,.arrow{align-self:center;text-align:center;font-size:14px;color:var(--muted)}.bridge{padding:4px}.bridge b{display:block}.arrow{font-size:13px}.stats{display:flex;flex-wrap:wrap;padding:20px;gap:18px}.stats div{flex:1;min-width:140px;color:var(--muted);font-size:14px}.stats strong{display:block;font:650 25px ui-monospace,monospace;color:var(--green)}
+details{padding:14px 18px;margin:9px 0}summary{font-weight:600;cursor:pointer}summary::marker{color:var(--orange)}details[open] summary{padding-bottom:10px;border-bottom:1px solid var(--line)}pre,code{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.65 ui-monospace,monospace}.seq{display:grid;grid-template-columns:9em 1fr;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}.seq:last-child{border:0}.seq span{color:var(--muted)}.seq b{font-size:14px}footer{margin-top:32px;border-top:1px solid var(--line);padding-top:18px;color:var(--muted)}
+@media(max-width:610px){.map{grid-template-columns:1fr;gap:7px;padding:12px}.arrow,.blank{display:none}.bridge b{display:inline}.servant{grid-row:2}.seq{grid-template-columns:1fr;gap:0}}
+</style>
+<main>
+<nav>KoKoRo　/　实验 001 <span>OpenSTA　·　V2.4a R5</span></nav>
+<h1>谁来推进下一轮？</h1>
+<p>让 Master 像项目用户一样提出需求，和同一个 Servant 把新功能做出来。Steward 有独立的判断，只在风险值得打断工作时介入。</p>
+<h2>两个负责人，各有自己的节奏</h2>
+<section class="map" aria-label="角色与消息关系">
+<div class="role master"><small>决策 · 3 分钟空闲心跳</small><strong>Master</strong><p>亲读 user 与 agent 的完整对话，选方向、定取舍。每轮有进展时在群里说一句。</p></div>
+<div class="bridge"><b>项目群</b>进展与风险</div>
+<div class="role steward"><small>独立观察 · 2 分钟空闲心跳</small><strong>Steward</strong><p>看群消息，独立判断交付和恢复风险。必要时才协调，不逐条回信。</p></div>
+<div class="arrow">↓ 工程委托　↑ 结果</div><div class="blank"></div><div class="arrow">↓ 按需核验　↑ 证据</div>
+<div class="role servant"><strong>Servant</strong><p>持久会话负责调查、实现、单元测试和回放。需要另一条路线时可从已完成轮次分叉。</p></div>
+<div class="blank"></div><div class="role"><strong>核验 Worker</strong><p>Steward 自行命名。独立工作，结论先回给 Steward，避免把每条检查都推给 Master。</p></div>
+</section>
+<h2>实例 · 两个工作角，功耗为什么不同？</h2>
+<p>下面是基于公开测试夹具的流程示意。展开每个阶段，查看谁被唤醒，以及什么证据足以继续。</p>
+<details open><summary>01　从需求到第一笔委托</summary>
+<div class="seq"><b>启动器 → Master</b><span>给项目目标和本地 JSON 路径。Master 分段读原文，理解前一句回答如何引出用户的下一次追问。</span></div>
+<div class="seq"><b>Master → Servant</b><span>同一个逆变器在快角、慢角各用哪个模型？拿掉慢角模型后，报告还能说明什么？让 Servant 自己设计最小实验。</span></div>
+<div class="seq"><b>Master → 群</b><span>简短说明这一轮在查什么，结束当前轮，无需等待 Steward 批准。</span></div></details>
+<details><summary>02　从回信到能运行的新功能</summary><p>同一个实例分别加载两份 Liberty 文件，观察缺少模型时的输出。查到数值有差异，只能说明结果发生变化。要解释原因，还需要明确关联实际选用的库、单元和场景。</p><p>回信触发 Master 的下一轮。它可以接着让同一个 Servant 做可选的明细展示，并为正常与缺失模型编写单元测试。这里描述的是候选需求。</p></details>
+<details><summary>03　哪些事情值得打断 Master？</summary><p>若回放可能覆盖唯一证据，Steward 应尽快提醒。若独立复跑与已有结论一致，写入自己的记录即可。空闲心跳用于发现遗漏，忙时跳过。</p></details>
+<details><summary>04　暂停、复现与分叉</summary><p>暂停只阻止后续调度。确认在途任务结束再停机。复现时从固定 Git 基线、新输出目录和明确输入开始。分叉保留对话、分叉来源和 Worker 归属，文件系统仍共享，应划分写入范围。</p></details>
+<h2>如何判断实验有效</h2>
+<section class="stats"><div><strong>1,334</strong>原实验输入消息</div><div><strong>15</strong>首次派工前核对的分段</div><div><strong>1</strong>R5 首批委托对象</div></section>
+<p>这是原实验开场记录。后续要看交付的新能力、实际运行的单元测试和独立回放。轮数和步数只能描述活动量。</p>
+<!--LOCAL-->
+<footer>KoKoRo · Autonomous Research <span>本页离线可读，不含原始会话</span></footer>
+</main>
+</html>

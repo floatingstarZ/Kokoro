@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from kokoro.core.archive import Rollout
 from kokoro.core.space import Space
 from kokoro.runtime import space_dir
 from kokoro.web.server import Handler, WebServer
@@ -137,6 +138,32 @@ class WebRefresh(unittest.TestCase):
             view["state_version"] = state["state_version"]
         self.http.bridge = dict(self.http.bridge, token="new")
         self.assertEqual(self.read(**view)["terminal"]["token"], "new")
+
+    def test_prices_use_individual_requests_and_own_thread(self):
+        log = Rollout()
+        path = Path(self.s.cwd) / "meter.jsonl"
+
+        def event(model, tokens, tid="child"):
+            return json.dumps(dict(type="token_usage_record", payload=dict(
+                model=model, thread_id=tid, usage=dict(input_tokens=tokens,
+                cached_input_tokens=500, output_tokens=75)))) + "\n"
+
+        path.write_text(event("astra", 300000, "parent"))
+        log.read(path, "child")
+        self.assertEqual(log.stats["usage_groups"], [])
+        with path.open("a") as f:
+            f.write(event("astra", 272000))
+        log.read(path, "child")
+        first = log.stats["usage_groups"]
+        with path.open("a") as f:
+            f.write(event("astra", 200000) + event("astra", 272001) + event("luna", 1000))
+        log.read(path, "child")
+        log.read(path, "child")
+        self.assertEqual(first[0]["input_tokens"], 272000)
+        self.assertEqual([(g["model"], g["long"], g["input_tokens"], g["cached_input_tokens"])
+                          for g in log.stats["usage_groups"]],
+                         [("astra", False, 472000, 1000), ("astra", True, 272001, 500),
+                          ("luna", False, 1000, 500)])
 
     def test_panels_and_board_without_sql(self):
         s = self.s
