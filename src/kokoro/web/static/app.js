@@ -235,7 +235,7 @@ let networkWidth;
 function stateRequest(poll){
   const network=!$("network").hidden,reading=!network&&!inCLI;
   const dialog=$("dialog").open,list=dialog&&$("attentionList"),item=list?.item;
-  const panel=network?"network":!dialog?"":$("terminalPanel")?"terminals":
+  const panel=network?"network":!dialog?(inChat()?"members":""):$("terminalPanel")?"terminals":
     list&&(!item||item.checking)?"attention":$("sharedPanel")?.dataset.tab||"";
   const reuse=poll&&replyScroll!=="locate"&&(!network||networkWidth===innerWidth);
   const focus=reading&&attentionFocus;

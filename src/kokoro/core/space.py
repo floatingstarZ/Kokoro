@@ -463,7 +463,7 @@ class Space:
             triggers=self.triggers.last,
             capture=bool(self.capture),
             activity={
-                name: {k: state.get(k) for k in ("model", "usage", "statistics")}
+                name: {k: state.get(k) for k in ("model", "usage", "statistics", "usage_groups")}
                 for name, state in self.archive.last.items()
             } if panel in (None, "members") else {},
             events=list(reversed(self.archive.recent)) if panel in (None, "events") else [],

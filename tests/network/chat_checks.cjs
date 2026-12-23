@@ -1124,10 +1124,30 @@ async function quickReturn(browser,width,height){
   assert.equal((await inbox()).unread,0);
   await touch.detach();await done();
 }
+async function usage(browser,width){
+  const {p,open,back,done}=await launch(browser,width,width===320);
+  await p.waitForFunction(()=>document.getElementById("chCost").textContent.includes("$4.41"));
+  await open();
+  await p.waitForSelector("#chPresence [data-usage]");
+  assert.match(await p.innerText("#chPresence"),/110K tokens · ≈ \$0.5160/);
+  await p.locator("#chPresence [data-usage]").first().click();
+  assert.match(await p.innerText("#cuTotal"),/525.1K tokens · ≈ \$4.41\*/);
+  assert.match(await p.innerText("#cuRows"),/暂无报价/);
+  assert.match(await p.innerText("#cuRows"),/暂无用量记录/);
+  await p.click("#chUsage summary");
+  assert.equal(await p.locator(".cu-scroll").evaluate(el=>el.scrollWidth-el.clientWidth),0);
+  await p.click("#chUsage [data-hide]");
+  await back();await p.click("#chCost");await p.waitForSelector("#cuRows .cu-row");
+  await p.keyboard.press("Escape");
+  await p.selectOption("#chWho","a");
+  await p.waitForSelector("#chCost",{state:"hidden"});
+  await done();
+}
 (async()=>{
   const browser=await chromium.launch();
   try{
-    if(process.argv[3]==="entry")await entry(browser);
+    if(process.argv[3]==="usage")for(const w of [1220,320])await usage(browser,w);
+    else if(process.argv[3]==="entry")await entry(browser);
     else if(process.argv[3]==="short")for(const [w,h] of [[320,568],[390,430]])await shortFeed(browser,w,h);
     else if(process.argv[3]==="first")await firstGroup(browser);
     else if(process.argv[3]==="history")await history(browser);

@@ -56,6 +56,25 @@ class Rollout:
         self.meta = {}
         self.stats = {}
         self.requests = 0
+        self.usage_groups = {}
+
+    def record_usage(self, p, tid):
+        # A fork can contain its parent's requests. Price only this thread's own work.
+        if p.get("thread_id") and p["thread_id"] != tid:
+            self.stats.setdefault("usage_groups", [])
+            return
+        usage = p.get("usage") or {}
+        if not isinstance(usage, dict) or not all(k in usage for k in ("input_tokens", "output_tokens")):
+            return
+        keys = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")
+        if any(type(usage.get(k, 0)) is not int or usage.get(k, 0) < 0 for k in keys):
+            return
+        model = p.get("model") if isinstance(p.get("model"), str) else ""
+        # Long pricing applies to the entire request, never the running session total.
+        long = usage["input_tokens"] > 272_000
+        group = self.usage_groups.setdefault((model, long), dict(model=model, long=long))
+        for k in keys:
+            group[k] = group.get(k, 0) + usage.get(k, 0)
 
     def read(self, path, tid, end=None):
         if path.stat().st_size < self.position:
@@ -79,6 +98,7 @@ class Rollout:
                     )
                 elif d["type"] == "token_usage_record":
                     self.requests += 1
+                    self.record_usage(p, tid)
                 elif d["type"] == "event_msg" and p.get("type") == "token_count" and p.get("info"):
                     info = p["info"]
                     self.stats.update(
@@ -96,6 +116,8 @@ class Rollout:
                         turn["completed_text"] = p.get("last_agent_message") or p.get("last_assistant_message")
                 self.position = f.tell()
         self.stats["model_requests"] = self.requests or None
+        if self.usage_groups:
+            self.stats["usage_groups"] = [dict(g) for g in self.usage_groups.values()]
         turns = self.conversation.turns.values()
         self.stats["statistics"] = dict(
             turns=len(turns),

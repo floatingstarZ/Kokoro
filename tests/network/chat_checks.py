@@ -290,6 +290,19 @@ class Chats(watch_checks.Watch):
         self.post("你好，今天轮到我了。", sender="安装检查")
         self.run_browser("chat")
 
+    def test_browser_usage(self):
+        self.s.archive.last.update({
+            "向导": dict(model="gpt-6.3-astra", usage=dict(
+                input_tokens=100000, cached_input_tokens=90000, output_tokens=10000,
+                reasoning_output_tokens=9000, total_tokens=110000)),
+            "安装检查": dict(model="gpt-6-luna", usage_groups=[
+                dict(model="gpt-6-luna", input_tokens=100000, output_tokens=5000),
+                dict(model="gpt-6.3-astra", input_tokens=300000, long=True,
+                     cached_input_tokens=100000, output_tokens=10000)]),
+            "文档校对": dict(model="unknown", usage=dict(input_tokens=100, output_tokens=1)),
+        })
+        self.run_browser("usage")
+
     def test_browser_entry(self):
         changes = self.s.db.total_changes
         self.run_browser("entry")

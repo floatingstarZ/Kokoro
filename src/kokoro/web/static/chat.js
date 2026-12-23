@@ -69,6 +69,7 @@
         <button id="chCreate" title="发起群聊">${icon("plus")}建群</button>
         <button data-exit aria-label="关闭聊天">${icon("close")}</button>
       </div>
+      <button id="chCost" title="查看各 Agent 的累计用量和 API 估算费用" aria-haspopup="dialog"><b>用量 ›</b><span>读取中…</span></button>
       <label class="ch-view">视角<select aria-label="聊天视角" id="chWho"></select></label>
       <div class="ch-tabs">
         <button id="chGroups">群聊<em hidden></em></button>
@@ -112,6 +113,7 @@
       </div>
     </div>
     <div id="chError" role="alert"></div>
+    <dialog id="chUsage" aria-label="Agent 用量"></dialog>
     <dialog id="chManage" aria-label="群聊信息"></dialog>
     <dialog id="chChoose" aria-label="选择成员"></dialog>
     <dialog id="chConfirm" aria-label="确认操作"></dialog>
@@ -124,7 +126,18 @@
     <button id="chGoContacts">去联系人</button>
   </div>`;
   compact.addEventListener("change",()=>{if(box.open&&!room)sidebar()});
+  function presence(sids){
+    set($("chPresence"),"hidden",false);
+    replace("chPresence",sids.map(sid=>{
+      const a=data.bySid.get(sid);
+      const usage=a&&!observing()?chatUsage.line(chatUsage.estimate(data.activity?.[a.name])):"";
+      const state=sid==="user"?"offline":a?.state==="running"?"busy":"";
+      const badge=usage?'<button data-usage title="会话累计用量 · API 估算">'+esc(usage)+'</button>':"";
+      return '<span class="'+state+'">'+esc(sid===viewer?"我":nickname(sid))+' · '+esc(statusOf(sid))+badge+'</span>';
+    }).join(""));
+  }
   function syncViewers(){
+    chatUsage.render(data,observing());
     replace("chWho",'<option value="user">我 · 离线</option>'+data.agents.filter(a=>!a.patrol_sid).map(a=>`<option value="${esc(a.sid)}">${esc(a.name)}</option>`).join(""));
     set($("chWho"),"value",viewer);
     put("chReadOnly",observing()?"只读 · "+nickname(viewer)+" 的收件箱":"");
@@ -534,9 +547,8 @@
       v.follow=follow;
       replace("chTitle",label(title(room),6)+(room.title?" ("+room.members.length+") ›":""));
       set($("chTitle"),"title",room.title?title(room)+" · 查看成员与公告":title(room));
-      set($("chPresence"),"hidden",false);
       const present=participants();
-      replace("chPresence",present.map(s=>`<span class="${s==="user"?"offline":data.bySid.get(s)?.state==="running"?"busy":""}">${esc(s===viewer?"我":nickname(s))} · ${esc(statusOf(s))}</span>`).join(""));
+      presence(present);
       v.notice=result.notice||"";
       set($("chNotice"),"hidden",trace||!v.notice);
       put("chNotice",v.notice?"群公告　"+v.notice:"");
@@ -1150,6 +1162,7 @@
     const btn=e.target.closest("button");
     if(!btn||btn.disabled)return;
     const d=btn.dataset;
+    if(btn.id==="chCost"||"usage" in d)return chatUsage.open(data);
     if("exit" in d)return box.close();
     if("hide" in d)return btn.closest("dialog").close();
     if(d.room)return navigate(rooms.find(r=>r.id===d.room));
@@ -1263,7 +1276,7 @@
     as("user",null,true);
   };
   function engage(e){
-    if(e.target.closest("#chCatch"))return;
+    if(e.target.closest("#chCatch,[data-usage]"))return;
     if(view.preview&&room){view.preview=false;scheduleMark()}
   }
   for(const type of ["pointerdown","keydown","wheel"])box.querySelector(".ch-main").addEventListener(type,engage);
