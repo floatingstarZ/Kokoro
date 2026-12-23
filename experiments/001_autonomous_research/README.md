@@ -2,7 +2,7 @@
 
 **问题**　当项目需要持续开发时，能否让一个 Agent 把握用户意图，让同一位工程伙伴持续实现功能，同时保留独立判断？
 
-[最终时间线](docs/FINAL.md) · [设计与时序图](docs/DESIGN.html) · [运行和复现](docs/RUNBOOK.md) · [版本演进](docs/CHANGELOG.md) · [验证记录](docs/VERIFICATION.md)
+[七个阶段看完 R5](docs/FINAL.md) · [结项数据](docs/R5-RECORD.md) · [设计与时序图](docs/DESIGN.html) · [运行和复现](docs/RUNBOOK.md) · [版本演进](docs/CHANGELOG.md) · [验证记录](docs/VERIFICATION.md)
 
 本目录提供 V2.4a R5 的公开复现版。完整克隆 KoKoRo 后，可先用临时目录做不联网的实验检查。需要 Git、tar、patch 和装有项目依赖的 Python 3.11+。
 
