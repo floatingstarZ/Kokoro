@@ -269,3 +269,49 @@
  #chat #chWrite:has(#chPicker [data-at]) #chText{flex:1;margin:0}
  #chat #chWrite:has(#chPicker[hidden]) #chText:not(:placeholder-shown){field-sizing:content;height:auto;min-height:34px;max-height:58px}
 }
+
+/* Inbox and topic details share one transient sheet. */
+#chat #chInbox,#chat #chCatch{color:var(--ch-accent);font-size:13px;padding-inline:6px}
+#chat #chFocus{width:min(600px,96vw);height:min(740px,92dvh);max-height:100%;padding:14px 16px 0;overflow:hidden}
+#chat #chFocus[open]{display:flex;flex-direction:column;gap:9px}
+#chFocus>.ch-line>strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chFocus #cfControls{display:grid;gap:9px}
+#chat #chFocus .ch-tabs{margin:0}
+#chat #chFocus .ch-tabs button{white-space:nowrap;padding-inline:2px}
+#chFocus #cfSearch{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) auto;gap:6px}
+#chat #cfSearch label{font-size:13px;color:var(--ch-dim)}
+#chat #cfSearch #cfSince{grid-column:span 2;padding-block:4px}
+#cfSummary{display:flex;gap:6px}
+#chat #cfSummary button{display:grid;gap:0;flex:1;padding:6px 1px;background:var(--ch-side);font-size:12px;color:var(--ch-dim)}
+#chat #cfSummary [aria-pressed=true]{background:var(--ch-select);color:var(--ch-accent)}
+#chat #cfGoal{width:100%;background:var(--ch-note);color:var(--ch-warn);text-align:left;font-size:13px;justify-content:flex-start;gap:8px}
+#chat #cfGoal b{flex:none}
+#chat #cfGoal span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#chat #cfControls{grid-template-columns:minmax(0,1fr)}
+#cfSummary b{font-size:18px;color:var(--ch-ink)}
+#cfSummary [data-cat=todo] b{color:var(--ch-accent)}
+#cfInfo small{margin-right:auto}
+#chat #cfInfo button,#chat #cfEnter,#chat #cfSearch button{background:var(--ch-select);color:var(--ch-accent);font-size:13px}
+#chat #cfInfo:empty,#cfSummary:empty,#cfStatusText:empty{display:none}
+#cfStatusText{padding:12px 0;color:var(--ch-dim);overflow-wrap:anywhere;text-align:center}
+#cfItems{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding-bottom:10px}
+#cfItems .cf-row{border-top:1px solid var(--ch-edge);padding:10px 4px;overflow-wrap:anywhere}
+#chat #cfItems [data-open]{display:grid;text-align:left;justify-content:stretch;width:100%;padding:4px}
+#cfItems [data-open] span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#cfItems .cf-text{white-space:pre-wrap;line-height:1.65}
+#cfItems .cf-target{background:var(--ch-select);border-radius:8px}
+#chat #cfItems button:not([data-open]){color:var(--ch-accent);font-size:13px}
+#chat #cfMore{width:100%;background:var(--ch-side)}
+@media(max-width:700px){
+ #chat #chCatch svg{display:none}
+ #chat #chCatch{padding-inline:4px}
+ #chat #chFocus{border:0;border-radius:0;width:100%;height:100dvh;max-width:100%;padding:max(8px,env(safe-area-inset-top)) 12px env(safe-area-inset-bottom)}
+ #chat #chFocus input{font-size:16px}
+}
+@media(max-height:510px){
+ #chat #chFocus[open],#chFocus #cfControls{gap:3px}
+ #chat #chFocus{padding-top:4px}
+ #chat #cfSummary button{display:flex;gap:5px;padding:0}
+ #chat #cfSummary b{font-size:14px}
+ #chat #chFocus :is(select,input:not([type=checkbox])){padding:5px}
+}

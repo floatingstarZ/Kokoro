@@ -65,6 +65,7 @@
     <div class="ch-list">
       <div class="ch-line ch-head">
         <strong>聊天</strong>
+        <button id="chInbox">收件箱</button>
         <button id="chCreate" title="发起群聊">${icon("plus")}建群</button>
         <button data-exit aria-label="关闭聊天">${icon("close")}</button>
       </div>
@@ -80,6 +81,7 @@
       <div class="ch-line ch-head">
         <button id="chBack" aria-label="返回聊天列表">${icon("chevron")}</button>
         <button id="chTitle" title="查看成员与公告">KoKoRo</button>
+        <button id="chCatch" title="补看、话题与搜索" hidden>${icon("searchIcon")}补看</button>
         <button id="chTrace" hidden>协作记录</button><button id="chMore" hidden></button>
         <button data-exit aria-label="关闭聊天窗口">${icon("close")}</button>
       </div>
@@ -113,7 +115,8 @@
     <dialog id="chManage" aria-label="群聊信息"></dialog>
     <dialog id="chChoose" aria-label="选择成员"></dialog>
     <dialog id="chConfirm" aria-label="确认操作"></dialog>
-    <dialog id="chOriginal" aria-label="查看原消息"></dialog>`;
+    <dialog id="chOriginal" aria-label="查看原消息"></dialog>
+    <dialog id="chFocus" aria-label="聊天收件箱"></dialog>`;
   const feed=$("chFeed"), rows=$("chRows"), list=$("chRooms"), input=$("chText");
   const filters=[{},{}];
   const start=`<div id="chStart">
@@ -190,10 +193,10 @@
     const summary=[...counts].map(([state,n])=>state+" "+n).join(" · ");
     return `<details class="ch-receipts"><summary>${esc(summary)}</summary>${labels.map(t=>'<span>'+esc(t)+'</span>').join("")}</details>`;
   }
-  // A user quote is a readable line of ordinary text. Never copy the original
+  // A quote is a readable line of ordinary text. Never copy the original
   // body (and its mentions) into a send. Resolve previews in this room only.
   function reference(p){
-    if(p.sid!=="user"||!["normal","urgent"].includes(p.kind))return null;
+    if(!["normal","urgent"].includes(p.kind))return null;
     const m=p.body.match(/^「引用 #([1-9]\d{0,15})」\n/);
     return m&&Number(m[1])<p.id?{id:Number(m[1]),text:p.body.slice(m[0].length)}:null;
   }
@@ -472,6 +475,8 @@
       syncViewers();
       rooms=index.rooms.filter(r=>r.members.includes(viewer));
       loadingIndex=false;
+      $("chInbox").disabled=false;
+      if($("chFocus").open)$("chFocus").sync(rooms);
       if(v.openId){
         const target=rooms.find(r=>r.id===v.openId);
         v.openId=null;
@@ -584,6 +589,8 @@
     box.classList.toggle("ch-selected",!!room);
     syncViewers();
     $("chTrace").hidden=observing()||!room?.title;
+    $("chInbox").disabled=loadingIndex;
+    $("chCatch").hidden=!room||trace;
     put("chTrace",trace?"返回聊天":"协作记录");
     $("chTitle").disabled=$("chMore").disabled=true;
     replace("chTitle",room?label(title(room),6):observing()?label(nickname(viewer))+" 的聊天":"KoKoRo");
@@ -714,14 +721,23 @@
     }
     showPicker();
   }
-  function quotePost(id){
+  function quotePost(id,p=view.nodes.get(id)?.post){
     if(!writable())return;
-    const p=view.nodes.get(id)?.post;
     if(id&&!p)return;
     compose(p?{id:p.id,sid:p.sid,preview:excerpt(p)}:null);
     hidePicker();
     writerStatus();
     input.focus({preventScroll:true});
+  }
+  function focusInbox(selected){
+    openChatFocus({viewer,selected,rooms,title,nickname,stamp,receipts,read,message,closeButton,
+      enter(id,post){
+        const target=rooms.find(r=>r.id===id);
+        if(!target)return tell("已无法访问这段聊天");
+        if(room?.id!==id||trace)navigate(target);
+        if(post)quotePost(post.id,post);
+      }
+    });
   }
   const hit=()=>input.value.slice(0,input.selectionStart).match(/(?<![\p{L}\p{N}_@])@([\p{L}\p{N}_.-]*)$/u);
   const caret=()=>input.selectionStart===input.selectionEnd?input.selectionStart:-1;
@@ -1156,6 +1172,8 @@
       case "chQuoteOpen":return original(drafts.get(room?.id)?.quote?.id);
       case "chAlsoAt":return mention(drafts.get(room?.id)?.quote?.sid);
       case "chBack":return navigate(null);
+      case "chInbox":return focusInbox();
+      case "chCatch":return focusInbox(room.id);
       case "chTrace":return navigate(room,!trace);
       case "chOlder":return older();
       case "chLatest":return bottom();
@@ -1244,7 +1262,8 @@
     box.showModal();
     as("user",null,true);
   };
-  function engage(){
+  function engage(e){
+    if(e.target.closest("#chCatch"))return;
     if(view.preview&&room){view.preview=false;scheduleMark()}
   }
   for(const type of ["pointerdown","keydown","wheel"])box.querySelector(".ch-main").addEventListener(type,engage);

@@ -366,11 +366,14 @@ class Chats(watch_checks.Watch):
             self.post(f"集合安排 {i}")
         self.run_browser("quick-return")
 
+    def test_browser_focus(self):
+        self.run_browser("focus")
+
     def run_browser(self, mode):
         threading.Thread(target=self.http.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.http.shutdown)
         subprocess.run(
-            ["node", Path(__file__).with_suffix(".cjs"), f"http://127.0.0.1:{self.http.server_port}", mode],
+            ["node", Path(__file__).with_name("chat_focus_checks.cjs" if mode == "focus" else "chat_checks.cjs"), f"http://127.0.0.1:{self.http.server_port}", mode],
             timeout=60,
             check=True,
         )

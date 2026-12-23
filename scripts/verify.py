@@ -20,7 +20,7 @@ FULL = ("web", "watch", "chat", "peer", "rework", "preferences", "decision", "al
         "version", "tui_pty", "tui_reader", "tui_goal_control")
 # The value names the Python test that starts this browser script.
 BROWSER = {
-    "chat": "chat.browser", "watch": "watch.browser", "alignment": "alignment.browser", "decision": "decision.browser",
+    "chat_focus": "chat.browser_focus", "chat": "chat.browser", "watch": "watch.browser", "alignment": "alignment.browser", "decision": "decision.browser",
     "version": "version.browser", "reading_resume": "reading_resume.desktop",
     "tabs": "tabs.browser", "delete": "tabs.delete", "preferences": "tabs.preferences",
     "reply": "tabs.replies", "reply_window": "tabs.reply_window",
