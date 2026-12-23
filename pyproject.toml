@@ -44,5 +44,6 @@ dependencies = {file = ["nightly/requirements.txt"]}
 "kokoro.infra" = ["*.html"]
 # Do not include local preferences, Space databases or conversation history.
 "kokoro._defaults" = ["AGENTS.md", "skills/kokoro/SKILL.md", "skills/kokoro-space/SKILL.md",
+    "skills/kokoro-space/references/*.md",
     "skills/kokoro-space/scripts/peers.py", "skills/kokoro-space/scripts/read_capture.py",
     "skills/kokoro-preferences/SKILL.md", "skills/kokoro-preferences/scripts/preferences.py"]

@@ -181,10 +181,52 @@ def chat_tools(commands):
             command.add_argument("--mine", action="store_true", help="仅看投递给我的消息")
 
 
+def team_tools(commands):
+    for op, help_text in (("fork-self", "分叉自己"), ("fork-worker", "分叉直属 Worker")):
+        command = commands.add_parser(op, help=help_text + "，默认取最新已完成轮次")
+        if op == "fork-worker":
+            command.add_argument("name")
+        command.add_argument("new_name")
+        command.add_argument("--turn", help="已完成的原生轮次 ID")
+    rename = commands.add_parser("rename", help="重命名自己或直属 Worker")
+    rename.add_argument("name", help="@me 或直属 Worker 名")
+    rename.add_argument("new_name")
+    for op, help_text in (("pause", "暂停 Worker 排队投递"), ("resume", "恢复 Worker 排队投递")):
+        commands.add_parser(op, help=help_text).add_argument("name")
+    for op, help_text in (("context", "查看上下文用量"), ("compact", "排队执行原生上下文压缩")):
+        commands.add_parser(op, help=help_text).add_argument("name", nargs="?", default="@me",
+                                                            help="默认自己，也可指定直属 Worker")
+    commands.add_parser("models", help="列出原生模型与推理强度")
+    model = commands.add_parser("set-model", help="为直属 Worker 之后的队列任务选择模型")
+    model.add_argument("name")
+    model.add_argument("model")
+    model.add_argument("--effort", help="省略时采用模型默认值")
+    handoff = commands.add_parser("handoff", help="向同伴交接项目摘要与下一步")
+    handoff.add_argument("name")
+    handoff.add_argument("summary")
+    handoff.add_argument("--key", dest="request_id")
+    group = commands.add_parser("group-manage", help="管理自己创建的群")
+    group.add_argument("room", help="群 ID 或 @here")
+    ops = group.add_subparsers(dest="operation", required=True)
+    for op in ("add", "remove"):
+        ops.add_parser(op).add_argument("members", nargs="+")
+    ops.add_parser("rename").add_argument("title")
+    notice = ops.add_parser("notice", help="更新群公告，不全员点名")
+    notice.add_argument("text")
+    notice.add_argument("--key", dest="request_id")
+    sub = commands.add_parser("subscribe", help="下次事件发生时提醒自己一次")
+    sub.add_argument("kind", choices=("agent", "group", "file"))
+    sub.add_argument("target", help="Agent 名、群 ID 或 workspace 相对文件路径")
+    sub.add_argument("--event", choices=("turn.completed", "turn.failed", "agent.crashed"))
+    commands.add_parser("subscriptions", help="查看自己的待触发订阅")
+    commands.add_parser("unsubscribe", help="取消自己的订阅").add_argument("id")
+
+
 def main():
     parser = argparse.ArgumentParser(description="操作当前目录的 KoKoRo Agent")
     commands = parser.add_subparsers(dest="action", required=True)
     chat_tools(commands)
+    team_tools(commands)
     commands.add_parser("list", help="查看自己、所有会话和定时器")
     commands.add_parser("create", help="创建或查找会话").add_argument("name")
     twin = commands.add_parser("kokoro", help="为自己创建并命名 KoKoRo 决策分身")
@@ -276,6 +318,13 @@ def main():
         else:
             print_focus(mode, result)
         return
+    if args["action"] == "subscribe" and args["kind"] != "agent" and args["event"]:
+        parser.error("只有 Agent 订阅支持 --event")
+    if args["action"] == "handoff":
+        summary = args.pop("summary").strip()
+        if not summary:
+            parser.error("请提供交接摘要")
+        args.update(action="send", text="【项目交接】\n" + summary)
     if args["action"] == "chat-history":
         limit = args.pop("limit")
         if not 1 <= limit <= 50:

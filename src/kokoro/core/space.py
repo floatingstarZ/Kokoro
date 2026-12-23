@@ -14,7 +14,7 @@ from pathlib import Path
 
 from kokoro.codex.capture import Capture
 from kokoro.codex.client import Codex
-from kokoro.core import attention, chat, decision, delivery, heartbeat, patrol, rework, team_scope
+from kokoro.core import agent_tools, attention, chat, decision, delivery, heartbeat, patrol, rework, team_scope
 from kokoro.core.alignment import Alignment
 from kokoro.core.archive import Archive
 from kokoro.core.history import apply_live, inherited_prefix
@@ -106,6 +106,10 @@ class Space:
                 WHERE timer_id IS NULL AND sender!='user';
             CREATE TABLE IF NOT EXISTS timers(id TEXT PRIMARY KEY,name TEXT,sender TEXT,body TEXT,
                 seconds INTEGER,remaining INTEGER,due REAL);
+            CREATE TABLE IF NOT EXISTS subscriptions(
+                id TEXT PRIMARY KEY,sid TEXT,kind TEXT,target TEXT,event TEXT,baseline TEXT,
+                UNIQUE(sid,kind,target,event));
+            CREATE INDEX IF NOT EXISTS subscriptions_by_target ON subscriptions(kind,target);
             CREATE TABLE IF NOT EXISTS heartbeats(
                 sid TEXT PRIMARY KEY,id TEXT UNIQUE,seconds INTEGER,body TEXT,due REAL);
             CREATE INDEX IF NOT EXISTS heartbeat_clock ON heartbeats(due);
@@ -115,7 +119,8 @@ class Space:
         migrations = {
             "agents": dict(parent_sid="TEXT", observer_sid="TEXT", owner_sid="TEXT", decision_sid="TEXT", goal="TEXT",
                            patrol_sid="TEXT", patrol_due="REAL", naming_id="TEXT", closed_at="REAL",
-                           pinned="INTEGER DEFAULT 0"),
+                           pinned="INTEGER DEFAULT 0", worker_paused="INTEGER NOT NULL DEFAULT 0",
+                           worker_model="TEXT", worker_effort="TEXT"),
             "messages": dict(retire="INTEGER", rework="TEXT", decision="TEXT", started="REAL", sender_sid="TEXT",
                              target_sid="TEXT", reply_to="TEXT", return_result="INTEGER DEFAULT 0"),
             "definitions": dict(baseline="TEXT", last_run="TEXT"),
@@ -270,6 +275,9 @@ class Space:
                 raise RequestError("终端已断开，请重新连接")
             if not self.one("SELECT 1 FROM agents WHERE thread=? AND closed_at IS NULL", params["threadId"]):
                 raise Conflict("会话已关闭或已删除")
+            if self.one("""SELECT 1 FROM agents a JOIN messages m ON m.target_sid=a.sid
+                            WHERE a.thread=? AND m.timer_id='native-compact' AND m.state='sending'""", params["threadId"]):
+                raise Conflict("正在启动上下文压缩，请稍后重试")
             if self.running_count() >= self.agent_limit:
                 raise RequestError(f"已有 {self.agent_limit} 个 Agent 运行中。本次未发送，请稍后重试或在记录页排队。")
             result = client.request("turn/start", params)
@@ -572,7 +580,8 @@ class Space:
                 raise RequestError("只能解除自己的 Worker")
             with self.db:
                 rework.revoke(self, worker["sid"])
-                self.db.execute("UPDATE agents SET owner_sid=NULL, observer_sid=NULL WHERE sid=?", (worker["sid"],))
+                self.db.execute("""UPDATE agents SET owner_sid=NULL, observer_sid=NULL, worker_paused=0,
+                                   worker_model=NULL, worker_effort=NULL WHERE sid=?""", (worker["sid"],))
                 released = self.agent(name)
                 self.archive.bind(released)
             self.archive.emit("worker.released", name)
@@ -799,6 +808,12 @@ class Space:
                 return result
         if twin["patrol_sid"] and op not in ("list", "read", "status"):
             raise RequestError("巡检报告由后台转交，派工和验收由决策分身负责")
+        if op in agent_tools.ACTIONS:
+            if active["rework"] or twin["decision_sid"] and op not in agent_tools.TEAM:
+                raise RequestError("此操作超出当前角色的范围")
+            if data.get("room") == "@here":
+                data = dict(data, room=chat.current_room(self, active))
+            return agent_tools.handle(self, twin, data)
         if op in ("heartbeat", "retire"):
             if active["rework"] or twin["goal"]:
                 raise RequestError("返工或 Goal 请使用原有调度")
@@ -859,12 +874,18 @@ class Space:
     def tick(self):
         with self.lock:
             self.drain()
+            # A missing start event must not permanently reserve a running slot.
+            if self.one("SELECT 1 FROM messages WHERE state='sending'"):
+                with self.db:
+                    self.db.execute("""UPDATE messages SET state='unknown', output='未收到压缩开始事件，请核对'
+                                       WHERE state='sending' AND timer_id='native-compact' AND started<?""",
+                                    (time.time() - 30,))
             self.triggers.poll()
             self.triggers.fire()
             delivery.timers(self)
             slots = max(0, self.agent_limit - self.running_count())
             for m in self.rows("""SELECT * FROM messages m WHERE state='queued'
-                  AND EXISTS (SELECT 1 FROM agents a WHERE a.name=m.name AND a.closed_at IS NULL)
+                  AND EXISTS (SELECT 1 FROM agents a WHERE a.name=m.name AND a.closed_at IS NULL AND NOT a.worker_paused)
                   AND NOT EXISTS (SELECT 1 FROM messages b WHERE b.name=m.name AND b.state IN ('running','unknown','sending'))
                   AND rowid=(SELECT min(rowid) FROM messages q WHERE q.name=m.name AND q.state='queued')
                   ORDER BY m.rowid LIMIT ?""", slots):

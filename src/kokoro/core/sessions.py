@@ -119,7 +119,7 @@ class Sessions:
             for m in reversed(inherited) if m["state"] == "completed"
         ]
 
-    def fork(self, source, new, turn):
+    def fork(self, source, new, turn, *, owner_sid=None):
         space = self.space
         space.validate_name(new)
         name, parent = source["name"], source["thread"]
@@ -151,8 +151,10 @@ class Sessions:
             "items": [{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": note}]}],
         })
         with space.db:
-            space.db.execute("INSERT INTO agents(name,sid,thread,parent_sid) VALUES(?,?,?,?)",
-                            (new, uid(), tid, source["sid"]))
+            space.db.execute(
+                "INSERT INTO agents(name,sid,thread,parent_sid,owner_sid) VALUES(?,?,?,?,?)",
+                (new, uid(), tid, source["sid"], owner_sid),
+            )
             agent = dict(space.agent(new))
             space.archive.bind(agent)
         space.loaded.add(tid)
@@ -226,6 +228,8 @@ class Sessions:
                 space.db.execute("DELETE FROM trials WHERE sid=?", (sid,))
                 heartbeat.stop(space, sid)
                 chat.remove_member(space, sid)
+                space.db.execute("DELETE FROM subscriptions WHERE sid=? OR (kind='agent' AND target=?)", (sid, sid))
+                space.db.execute("UPDATE agents SET worker_paused=0 WHERE owner_sid=?", (sid,))
                 space.db.execute("DELETE FROM agents WHERE sid=?", (sid,))
                 patrol.schedule(space, current)
         except Exception:

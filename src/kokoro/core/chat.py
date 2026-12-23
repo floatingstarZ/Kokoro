@@ -3,7 +3,7 @@
 import re
 import time
 
-from kokoro.core import chat_focus
+from kokoro.core import chat_focus, subscriptions
 from kokoro.errors import Conflict, RequestError
 from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import uid
@@ -69,6 +69,8 @@ def init(db):
     """)
     if "joined_after" not in {r[1] for r in db.execute("PRAGMA table_info(members)")}:
         db.execute("ALTER TABLE members ADD COLUMN joined_after INTEGER NOT NULL DEFAULT 0")
+    if "creator_sid" not in {r[1] for r in db.execute("PRAGMA table_info(rooms)")}:
+        db.execute("ALTER TABLE rooms ADD COLUMN creator_sid TEXT")
     chat_focus.init(db)
 
 
@@ -129,12 +131,12 @@ def create(s, data, sid):
     if data["action"] != "chat-dm":
         title = text(title, 48) if title else "、".join(names[:3])[:45] + ("等" if len(names) > 3 else "")
     with s.db:
-        s.db.execute("INSERT OR IGNORE INTO rooms(id,title) VALUES (?,?)", (key, title))
+        s.db.execute("INSERT OR IGNORE INTO rooms(id,title,creator_sid) VALUES (?,?,?)", (key, title, sid if title else None))
         s.db.executemany("INSERT OR IGNORE INTO members(room,sid) VALUES (?,?)", [(key, i) for i in ids])
     return dict(room=key)
 
 
-def manage(s, room, data):
+def manage(s, room, data, *, actor=None):
     if not room["title"]:
         raise RequestError("私聊不能修改群成员")
     rid, op = room["id"], data["action"]
@@ -171,11 +173,16 @@ def manage(s, room, data):
                     WHERE p.room=? AND i.sid=? AND i.steered IS NULL)""",
                 [(rid, i) for i in ids],
             )
+            s.db.executemany("DELETE FROM subscriptions WHERE kind='group' AND target=? AND sid=?",
+                            [(rid, i) for i in ids])
+            s.db.executemany("""UPDATE messages SET state='cancelled' WHERE state='queued'
+                               AND timer_id=? AND target_sid=?""", [("subscription-group-" + rid, i) for i in ids])
             event = " 已移出群聊"
         s.db.execute(
             """INSERT INTO posts(room,sid,author,body,ts,kind)
-                        VALUES (?,'user','user',?,?,'membership')""",
-            (rid, "、".join(names) + event, time.time()),
+                        VALUES (?,?,?,?,?,'membership')""",
+            (rid, actor["sid"] if actor else "user", actor["name"] if actor else "user",
+             "、".join(names) + event, time.time()),
         )
     return dict(room=rid)
 
@@ -332,6 +339,12 @@ def answer(s, post, sid, body, *, automatic=False):
         VALUES (?,?,?,?,?,'reply',?)""",
         (target["room"], sid, name, body, time.time(), post),
     ).lastrowid
+    route_answer(s, target, key, sid, name, body, post)
+    subscriptions.group(s, target["room"], sid, key)
+    return dict(id=key)
+
+
+def route_answer(s, target, key, sid, name, body, post):
     # A reply can address someone other than the original author. Never let an
     # unavailable name in generated text roll back a completed turn.
     if "@" in body:
@@ -345,12 +358,10 @@ def answer(s, post, sid, body, *, automatic=False):
             ]
             deliver(s, room, key, name, body, targets, "reply")
             if targets and (chat_focus.signal(body) != "alert" or any(t["sid"] == target["sid"] for t in targets)):
-                return dict(id=key)  # Already notified through the actionable mention.
+                return  # Already notified through the actionable mention.
     # Receipts stay in the thread. Only questions and corrections need a new turn.
-    if chat_focus.signal(body) not in ("question", "alert"):
-        return dict(id=key)
-    notify(s, target["room"], post, target["sid"], key, name, body)
-    return dict(id=key)
+    if chat_focus.signal(body) in ("question", "alert"):
+        notify(s, target["room"], post, target["sid"], key, name, body)
 
 
 def notify(s, room, original, sid, key, sender, body):
@@ -399,8 +410,9 @@ def send(s, room, sid, sender, data):
     kind = data.get("kind", "normal")
     notice = kind in ("notice", "announce")
     group = room["title"] is not None
-    if kind not in ("normal", "urgent", "notice", "announce") or notice and (sid != "user" or not group):
-        raise RequestError("仅用户可以发布群公告")
+    can_publish = sid == "user" or (kind == "notice" and sid == room["creator_sid"])
+    if kind not in ("normal", "urgent", "notice", "announce") or notice and (not group or not can_publish):
+        raise RequestError("仅用户和建群者可发公告，全员通知仅限用户")
     body = text(data.get("text"), 1000 if notice else 8000)
     if "quote" in data:
         ref = chat_focus.visible(s, room, data["quote"])
@@ -448,6 +460,8 @@ def send(s, room, sid, sender, data):
             root, owner = chat_focus.closed_origin(s, room, int(quote[1]), post)
             if owner and owner != sid and all(t["sid"] != owner for t in targets):
                 notify(s, rid, root, owner, post, sender, body)
+        if group:
+            subscriptions.group(s, rid, sid, post)
     if steering:
         steer(s, *steering)
     return dict(id=post)

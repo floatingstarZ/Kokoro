@@ -41,6 +41,11 @@ class LocalCode(unittest.TestCase):
         sid = first("create", name="样本")["sid"]
         self.assertFalse(other("list")["agents"])
         self.assertTrue((self.code / "shared/skills/kokoro-space/scripts/peers.py").is_file())
+        skill = self.code / "shared/skills/kokoro-space"
+        for name in ("sessions", "team", "chat", "roles", "events"):
+            doc = f"references/{name}.md"
+            self.assertIn(doc, (skill / "SKILL.md").read_text())
+            self.assertTrue((skill / doc).is_file())
         self.assertTrue((self.code / "src/kokoro/tui/tui.tcss").is_file())
         for name in ("preferences", "sessions", "auth.json", "service.json", ".venv", "__pycache__"):
             self.assertFalse(list(self.code.rglob(name)))

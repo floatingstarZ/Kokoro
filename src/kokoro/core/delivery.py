@@ -4,7 +4,7 @@ import json
 import time
 import traceback
 
-from kokoro.core import chat, decision, heartbeat, patrol
+from kokoro.core import chat, decision, heartbeat, patrol, subscriptions
 from kokoro.errors import RequestError
 from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import uid
@@ -58,7 +58,8 @@ def dispatch(space, m):
             text = f"[KoKoRo peer: {m['sender']}]\n{text}"
             if m["return_result"]:
                 text = "[KoKoRo 会将本轮最终答复回传给委托方，无需调用 reply]\n" + text
-        goal = space.agent(m["name"])["goal"]
+        agent = space.agent(m["name"])
+        goal = agent["goal"]
         if goal and m["body"] != decision.NAMING:
             text += "\n\n" + decision.guidance(json.loads(goal))
         if m["rework"] and not m["return_result"]:
@@ -66,9 +67,16 @@ def dispatch(space, m):
         with space.db:
             space.db.execute("UPDATE messages SET state='sending' WHERE id=?", (m["id"],))
         state = "unknown"
-        reply = space.client.request(
-            "turn/start", dict(threadId=tid, input=[dict(type="text", text=text)])
-        )
+        if m["timer_id"] == "native-compact":
+            # The RPC has no turn ID. Bind its subsequent turn/started event below.
+            with space.db:
+                space.db.execute("UPDATE messages SET started=? WHERE id=?", (time.time(), m["id"]))
+            space.client.request("thread/compact/start", {"threadId": tid})
+            return
+        params = dict(threadId=tid, input=[dict(type="text", text=text)])
+        if agent["worker_model"]:
+            params.update(model=agent["worker_model"], effort=agent["worker_effort"])
+        reply = space.client.request("turn/start", params)
         turn = reply["turn"]["id"]
         state = "running"
     except AppServerRpcError as exc:
@@ -86,6 +94,8 @@ def dispatch(space, m):
         )
         if state == "failed":
             worker_alert(space, m)
+            if not m["timer_id"]:
+                subscriptions.agent(space, space.agent(m["name"])["sid"], m["name"], "turn.failed", m["id"])
 
 
 def server_request(space, event):
@@ -126,6 +136,11 @@ def handle_event(space, event):
         return
     if method == "turn/started":
         with space.db:
+            space.db.execute(
+                """UPDATE messages SET turn=?,state='running' WHERE timer_id='native-compact' AND state='sending'
+                   AND target_sid=(SELECT sid FROM agents WHERE thread=?)
+                   AND NOT EXISTS (SELECT 1 FROM messages WHERE turn=?)""", (tid, p["threadId"], tid),
+            )
             space.index_native(p["threadId"], tid)
             space.db.execute(
                 "UPDATE messages SET started=? WHERE turn=?",
@@ -236,6 +251,9 @@ def handle_event(space, event):
 
                 if turn["status"] == "failed" and row["state"] == "running":
                     worker_alert(space, row)
+                if turn["status"] in ("completed", "failed") and not row["timer_id"]:
+                    subscriptions.agent(space, space.agent(row["name"])["sid"], row["name"],
+                                        "turn." + turn["status"], row["id"])
                 if row["retire"] and turn["status"] == "completed" and row["state"] == "running":
                     heartbeat.stop(space, row["target_sid"])
                     space.sessions.finish(row["target_sid"])

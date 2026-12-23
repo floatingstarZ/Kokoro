@@ -50,7 +50,7 @@ def configure(s, active, data):
 def tick(s, now):
     for row in s.rows(
         """SELECT h.*,a.name FROM heartbeats h JOIN agents a ON a.sid=h.sid
-                         WHERE a.closed_at IS NULL AND h.due<=?""",
+                         WHERE a.closed_at IS NULL AND NOT a.worker_paused AND h.due<=?""",
         now,
     ):
         # One check at most after downtime. Busy sessions skip this interval.

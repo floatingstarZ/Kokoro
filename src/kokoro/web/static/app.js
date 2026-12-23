@@ -76,6 +76,7 @@ const duration=seconds=>{
 const durationSince=t => duration(Date.now()/1000-t);
 const stamp=t=>t?new Date(t*1000).toLocaleString("zh-CN",{hour12:false}):"—";
 function stateText(a){
+  if(a.worker_paused && ["queued","idle"].includes(a.state))return "派工已暂停";
   if(a.state==="queued" && data.running_count>=data.agent_limit)return "等待运行名额";
   if(a.state==="idle" && !a.thread)return "未启动";
   if(a.state==="idle" && a.terminal==="exited")return "终端已退出";
@@ -83,6 +84,7 @@ function stateText(a){
 }
 function statusLabel(a,header){
   const extras=[];
+  if(a.worker_paused && a.active_id)extras.push("后续派工已暂停");
   if(a.started)extras.push(durationSince(a.started));
   if(a.queued)extras.push(a.queued+" 条排队");
   if(header && !a.closed_at && a.terminal!=="exited")extras.push("终端"+terminals[a.terminal]);
