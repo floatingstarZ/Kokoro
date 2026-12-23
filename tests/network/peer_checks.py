@@ -494,6 +494,15 @@ class PeerLab(web_checks.WebLab):
         self.s.action(dict(action="send", name=name, text="hold"))
         self.until(lambda: len(self.server.inputs) > count)
 
+    def test_release_keeps_worker_own_compaction(self):
+        self.s.sessions.create("build", owner_sid=self.s.agent("dev")["sid"])
+        self.hold("dev", "build")
+        job = self.cli("build", "compact")
+        self.cli("dev", "release", "build")
+        self.assertEqual(self.cli("build", "status", job["id"])["state"], "queued")
+        self.server.release.set()
+        self.until(lambda: self.s.one("SELECT state FROM messages WHERE id=?", job["id"])[0] == "completed")
+
     def test_compaction(self):
         self.hold("dev")
         job = self.cli("dev", "compact")

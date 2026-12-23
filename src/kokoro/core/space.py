@@ -580,8 +580,8 @@ class Space:
                 raise RequestError("只能解除自己的 Worker")
             with self.db:
                 rework.revoke(self, worker["sid"])
-                self.db.execute("""UPDATE agents SET owner_sid=NULL, observer_sid=NULL, worker_paused=0,
-                                   worker_model=NULL, worker_effort=NULL WHERE sid=?""", (worker["sid"],))
+                self.sessions.reset_worker(worker["sid"])
+                self.db.execute("UPDATE agents SET owner_sid=NULL, observer_sid=NULL WHERE sid=?", (worker["sid"],))
                 released = self.agent(name)
                 self.archive.bind(released)
             self.archive.emit("worker.released", name)

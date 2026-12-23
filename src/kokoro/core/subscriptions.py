@@ -60,13 +60,14 @@ def notify(s, row, text, *, room=None):
 
 
 def agent(s, sid, name, event, job=None):
+    matched = set()
     for row in s.rows(
         """SELECT sub.id,sub.sid,a.name FROM subscriptions sub JOIN agents a ON a.sid=sub.sid
                          WHERE kind='agent' AND target=? AND event IN ('',?) AND a.closed_at IS NULL""",
         sid,
         event,
     ):
-        if job and s.one(
+        if row["sid"] in matched or job and s.one(
             """SELECT 1 FROM messages WHERE target_sid=? AND (reply_to=? OR id=?)""",
             row["sid"],
             job,
@@ -75,6 +76,7 @@ def agent(s, sid, name, event, job=None):
             s.db.execute("DELETE FROM subscriptions WHERE id=?", (row["id"],))
         else:
             notify(s, row, f"{name} · {event}")
+        matched.add(row["sid"])
 
 
 def group(s, room, sender, post):

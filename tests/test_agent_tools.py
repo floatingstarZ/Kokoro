@@ -154,6 +154,36 @@ class AgentTools(unittest.TestCase):
         with self.assertRaises(RequestError):
             self.cli(*args)
 
+    def test_overlapping_subscriptions(self):
+        self.cli("subscribe", "agent", "复核")
+        self.cli("subscribe", "agent", "复核", "--event", "agent.crashed")
+        self.cli("subscribe", "agent", "复核", "--event", "turn.failed")
+        self.s.triggers.pending.append(("agent.crashed", "复核", None))
+        self.s.triggers.fire()
+        self.assertEqual([r["event"] for r in self.cli("subscriptions")], ["turn.failed"])
+        self.assertEqual(self.s.one("SELECT count(*) FROM messages WHERE state='queued'")[0], 1)
+
+    def test_release_before_compact(self):
+        self.cli("pause", "复核")
+        request = self.cli("compact", "复核")
+        work = self.cli("send", "复核", "继续既有委托", "--worker")
+        self.cli("release", "复核")
+        self.assertEqual(self.cli("status", work["id"])["state"], "queued")
+        self.assertEqual(self.cli("status", request["id"])["state"], "cancelled")
+
+    def test_delete_owner_before_compact(self):
+        self.cli("pause", "复核")
+        request = self.cli("compact", "复核")
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET worker_model='demo',worker_effort='high' WHERE sid=?", (self.worker,))
+            self.s.db.execute("UPDATE messages SET state='completed' WHERE state='running'")
+        self.s.sessions.delete(self.s.by_sid(self.owner), direct=True)
+        worker = self.s.by_sid(self.worker)
+        self.assertFalse(worker["worker_paused"])
+        self.assertIsNone(worker["worker_model"])
+        self.assertIsNone(worker["worker_effort"])
+        self.assertEqual(self.s.one("SELECT state FROM messages WHERE id=?", request["id"])[0], "cancelled")
+
     def test_file(self):
         for path in ("../private", "/etc/passwd"):
             with self.assertRaises(RequestError):

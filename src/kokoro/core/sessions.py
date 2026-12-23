@@ -162,6 +162,13 @@ class Sessions:
         space.archive.next_sync = 0
         return agent
 
+    def reset_worker(self, sid):
+        """Drop owner controls without cancelling ordinary tasks or self-compaction."""
+        db = self.space.db
+        db.execute("UPDATE agents SET worker_paused=0,worker_model=NULL,worker_effort=NULL WHERE sid=?", (sid,))
+        db.execute("""UPDATE messages SET state='cancelled' WHERE state='queued' AND target_sid=?
+                      AND timer_id='native-compact' AND sender!=name""", (sid,))
+
     def delete(self, source, *, direct=False, active_id=None):
         space = self.space
         space.drain()
@@ -229,7 +236,8 @@ class Sessions:
                 heartbeat.stop(space, sid)
                 chat.remove_member(space, sid)
                 space.db.execute("DELETE FROM subscriptions WHERE sid=? OR (kind='agent' AND target=?)", (sid, sid))
-                space.db.execute("UPDATE agents SET worker_paused=0 WHERE owner_sid=?", (sid,))
+                for worker in space.rows("SELECT sid FROM agents WHERE owner_sid=?", sid):
+                    self.reset_worker(worker["sid"])
                 space.db.execute("DELETE FROM agents WHERE sid=?", (sid,))
                 patrol.schedule(space, current)
         except Exception:

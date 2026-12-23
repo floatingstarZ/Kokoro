@@ -1,6 +1,6 @@
 # 提醒与记录
 
-只等下一次变化时用 subscribe。提醒发给自己，触发一次即结束，重复订阅同一条件返回同一 ID。跨重启保留。需要定期自查用 heartbeat，固定次数用 timer，已知某项委托需要结果优先用 send --return-result。
+只等下一次变化时用 subscribe。提醒发给自己，触发一次即结束，重复订阅同一条件返回同一 ID。一次事件同时命中多条 Agent 订阅时，每位订阅者只收到一次提醒。跨重启保留。需要定期自查用 heartbeat，固定次数用 timer，已知某项委托需要结果优先用 send --return-result。
 
 ```sh
 python3 scripts/peers.py subscribe agent 校对 --event turn.failed

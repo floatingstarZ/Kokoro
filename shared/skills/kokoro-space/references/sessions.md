@@ -22,7 +22,7 @@ python3 scripts/peers.py set-model 校对 MODEL --effort high
 python3 scripts/peers.py resume 校对
 ```
 
-只管理直属 Worker。pause 暂停后续队列投递，保留待办，让在途任务继续，手动终端仍可用。resume 允许继续派发。两者都不会重新加载技能。模型名和强度以 models 返回为准，省略强度采用模型默认值。从该 Worker 下一次队列任务生效，不改全局配置。
+只管理直属 Worker。pause 暂停后续队列投递，保留待办，让在途任务继续，手动终端仍可用。解除关系或删除负责人时，清除派工暂停和模型指定，取消原负责人排队的压缩，保留普通委托和 Worker 自己的压缩。resume 允许继续派发。两者都不会重新加载技能。模型名和强度以 models 返回为准，省略强度采用模型默认值。从该 Worker 下一次队列任务生效，不改全局配置。
 
 ## 阅读和压缩
 
