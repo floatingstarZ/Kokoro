@@ -1,9 +1,10 @@
+import json
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "engine/src"))
@@ -21,7 +22,6 @@ class ForkTest(unittest.TestCase):
         s.connect = Mock()
         s.drain = Mock()
         s.client = Mock()
-        import json
 
         d = s.home / "sessions/2026/12/23"
         d.mkdir(parents=True, exist_ok=True)
@@ -79,6 +79,56 @@ class ForkTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.peer("Master", self.req)
         s.client.request.assert_not_called()
+
+    def test_steward_notes(self):
+        from kokoro.core import delivery, pilot
+        from kokoro.infra.app_server import AppServerRpcError
+
+        s = self.s
+        agents = {name: s.agent(name)["sid"] for name in ("Master", "Steward")}
+        members = list(agents.values())
+        room = s.action(dict(action="chat-create", members=members))["room"]
+        other = s.action(dict(action="chat-create", members=members))["room"]
+        desk = Path(os.environ["HOME"])
+        (desk / "group.json").write_text(json.dumps(dict(room=room, agents=agents)))
+        self.enterContext(patch.object(pilot, "DESK", desk))
+        s.load = Mock(return_value="Master")
+
+        def post(text, group=room):
+            s.action(dict(action="chat-send", room=group, text=text), sender="Steward")
+
+        def dispatch(key, sender="Servant", reply="job"):
+            with s.db:
+                s.enqueue(key, "Master", sender, "结果", None, 1, reply_to=reply)
+            delivery.dispatch(s, s.one("SELECT * FROM messages WHERE id=?", key))
+            return s.client.request.call_args.args[1]["input"][0]["text"]
+
+        post("只查有效实例也会报错")
+        post("另一个群", other)
+        self.assertFalse(s.one("SELECT 1 FROM messages WHERE state='queued'"))
+        post("@Master 单独通知")
+        post("检查退出码")
+        s.client.request.side_effect = AppServerRpcError("turn/start", -1, "rejected")
+        dispatch("failed")
+        self.assertFalse(s.one("SELECT 1 FROM lab_notes"))
+        s.client.request.side_effect = None
+        s.client.request.return_value = {"turn": {"id": "heartbeat"}}
+        self.assertNotIn("Steward", dispatch("beat", sender="Master", reply=None))
+        s.client.request.return_value = {"turn": {"id": "accepted"}}
+        text = dispatch("first")
+        self.assertIn("无需回复", text)
+        self.assertLess(text.index("只查有效实例也会报错"), text.index("检查退出码"))
+        self.assertNotIn("另一个群", text)
+        self.assertNotIn("单独通知", text)
+        self.assertEqual(s.one("SELECT body FROM messages WHERE id='first'")["body"], "结果")
+        pilot.init(s.db)
+        s.client.request.return_value = {"turn": {"id": "next"}}
+        self.assertEqual(dispatch("second"), "[KoKoRo peer: Servant]\n结果")
+        post("新的建议")
+        s.client.request.return_value = {"turn": {"id": "third"}}
+        text = dispatch("third")
+        self.assertIn("新的建议", text)
+        self.assertNotIn("检查退出码", text)
 
     def test_normal(self):
         self.finish()
