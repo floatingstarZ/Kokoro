@@ -74,11 +74,33 @@
          if (
 --- a/src/kokoro/core/delivery.py
 +++ b/src/kokoro/core/delivery.py
-@@ -113,4 +113,6 @@
+@@ -5,5 +5,5 @@
+ import traceback
+
+-from kokoro.core import chat, decision, heartbeat, patrol
++from kokoro.core import chat, decision, heartbeat, patrol, pilot
+ from kokoro.errors import RequestError
+ from kokoro.infra.app_server import AppServerRpcError
+@@ -64,4 +64,8 @@
+         if m["rework"] and not m["return_result"]:
+             text = f"[KoKoRo 返工 id={m['rework']} decision={m['id']}，用 rework-status 查看额度]\n" + text
++        notes = pilot.steward_notes(space, m)
++        if notes:
++            text += "\n\n【项目群 · Steward 留言，仅供参考，无需回复】"
++            text += "".join(f"\n#{p['id']} {p['body']}" for p in notes)
+         with space.db:
+             space.db.execute("UPDATE messages SET state='sending' WHERE id=?", (m["id"],))
+@@ -85,4 +89,6 @@
+             "UPDATE messages SET state=?,turn=?,output=? WHERE id=?", (state, turn, error, m["id"])
+         )
++        if state == "running" and notes:
++            space.db.execute("INSERT OR REPLACE INTO lab_notes VALUES (?,?)", (notes[-1]["room"], notes[-1]["id"]))
+         if state == "failed":
+             worker_alert(space, m)
+@@ -113,4 +119,5 @@
          server_request(space, event)
          return
-+    from kokoro.core import pilot
-+    pilot.observe(space,event)
++    pilot.observe(space, event)
      method, p = event["method"], event["params"]
      if method == "thread/name/updated":
 --- a/src/kokoro/core/sessions.py

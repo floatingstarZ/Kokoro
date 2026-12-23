@@ -12,6 +12,7 @@ DESK = ROOT / "desk"
 
 def init(db):
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS lab_notes(room TEXT PRIMARY KEY, through_id INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS lab_steps(turn TEXT,item TEXT,kind TEXT,signature TEXT,
       accepted INTEGER,finished REAL, PRIMARY KEY(turn,item));
     CREATE VIEW IF NOT EXISTS lab_round AS
@@ -21,6 +22,29 @@ def init(db):
     WHERE m.sender='Master' AND m.name='Servant' AND m.return_result=1 AND m.state='completed'
     AND length(trim(r.body))>0 AND EXISTS(SELECT 1 FROM lab_steps s WHERE s.turn=m.turn AND accepted=1);
     """)
+
+
+def steward_notes(space, message):
+    """Carry ordinary project notes on Worker receipts without creating a chat job."""
+    if not message["reply_to"] or message["name"] != "Master":
+        return []
+    try:
+        group = json.loads((DESK / "group.json").read_text())
+        room, master, steward = group["room"], group["agents"]["Master"], group["agents"]["Steward"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []  # A missing lab manifest must not block a Worker receipt.
+    if message["target_sid"] != master:
+        return []
+    return space.rows("""
+        SELECT p.room,p.id,p.body FROM posts p
+        JOIN members m ON m.room=p.room AND m.sid=?
+        JOIN agents w ON w.sid=? AND w.owner_sid=m.sid
+        LEFT JOIN lab_notes n ON n.room=p.room
+        WHERE p.room=? AND p.sid=? AND p.kind='normal'
+          AND p.id>max(m.joined_after,m.caught,coalesce(n.through_id,0))
+          AND NOT EXISTS (SELECT 1 FROM inbox i WHERE i.post=p.id AND i.sid=m.sid)
+        ORDER BY p.id LIMIT 5
+        """, master, message["sender_sid"], room, steward)
 
 
 def observe(space, event):
