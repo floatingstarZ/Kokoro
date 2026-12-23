@@ -104,7 +104,7 @@ class Chats(watch_checks.Watch):
         with self.s.db:
             chat.completed(self.s, job, "明白了。")
         self.assertEqual(self.do("inbox", room=self.room)["posts"][1]["targets"][0]["state"], "answered")
-        self.assertEqual(self.s.one("SELECT count(*) FROM messages WHERE id GLOB 'chat-receipt-*'")[0], 1)
+        self.assertFalse(self.s.one("SELECT 1 FROM messages WHERE id GLOB 'chat-receipt-*'"))
 
     def test_mention_original_author_once(self):
         first = self.post("@安装检查 你好", sender="向导")
@@ -226,7 +226,7 @@ class Chats(watch_checks.Watch):
         msg = s.one("SELECT * FROM messages WHERE id LIKE 'chat-job-%'")
         with s.db:
             chat.completed(s, msg, "你好呀")
-        self.assertEqual(s.one("SELECT count(*) FROM messages WHERE id LIKE 'chat-receipt-%'")[0], 1)
+        self.assertFalse(s.one("SELECT 1 FROM messages WHERE id LIKE 'chat-receipt-%'"))
         self.assertEqual(len(self.do("inbox", room=self.room)["posts"]), 2)
 
     def test_upgrade(self):

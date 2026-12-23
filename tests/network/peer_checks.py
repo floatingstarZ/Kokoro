@@ -74,7 +74,8 @@ class PeerLab(web_checks.WebLab):
         self.assertEqual(queued["targets"], [dict(sid=ids[1], state="queued")])
         self.assertEqual(len(self.server.inputs), 2)
         self.server.release.set()
-        self.until(lambda: self.done("qa", 2) and self.done("dev", 2))
+        self.until(lambda: self.done("qa", 2) and self.done("dev", 1))
+        self.assertFalse(self.s.one("SELECT 1 FROM messages WHERE id GLOB 'chat-receipt-*'"))
         posts = self.s.action(inbox)["posts"]
         self.assertEqual([p["reply"] for p in posts], [None, post, reply["id"]])
         self.assertEqual(posts[1]["targets"], [dict(sid=ids[1], state="answered")])
@@ -327,6 +328,33 @@ class PeerLab(web_checks.WebLab):
         self.until(lambda: self.done("dev", 2) and self.done("Servant", 1) and self.done("qa", 1))
         self.assertEqual(self.s.history("dev")[-1]["reply_to"], job)
         self.assertFalse(self.s.schedules())
+
+    def test_native_focus(self):
+        """Five real Codex threads call the Skill against an isolated loopback model."""
+        for name in ("writer", "reader", "review"):
+            self.s.sessions.create(name)
+        names = ("dev", "qa", "writer", "reader", "review")
+        ids = [self.s.agent(name)["sid"] for name in names]
+        room = self.s.action(dict(action="chat-create", title="工作组", members=ids))["room"]
+        send = dict(action="chat-send", room=room)
+        for n in range(498):
+            self.s.action(dict(send, text=f"quiet-background-{n}"), sender=names[n % 5])
+        self.s.action(dict(send, text="目标是验证五路通知", kind="notice"))
+        self.server.plan = {"focus-probe": ["catchup"]}
+        self.server.release.set()
+        request = self.s.action(dict(send, text="@所有人 focus-probe"))
+        self.until(lambda: all(self.done(name, 1) for name in names), timeout=30)
+        self.assertEqual(len({self.s.agent(name)["thread"] for name in names}), 5)
+        calls = [json.loads(req) for req in self.server.inputs]
+        outputs = [item["output"] for req in calls for item in req["input"]
+                   if isinstance(item, dict) and item.get("type") == "function_call_output"]
+        self.assertEqual(len(outputs), 5)
+        for text in outputs:
+            self.assertIn("待我处理 1", str(text))
+            self.assertIn("目标是验证五路通知", str(text))
+            self.assertNotIn("quiet-background-", str(text))
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts WHERE reply=?", request["id"])[0], 5)
+        self.assertEqual(self.s.one("SELECT count(*) FROM messages")[0], 5)
 
     def test_chat_history(self):
         sid = self.s.agent("dev")["sid"]

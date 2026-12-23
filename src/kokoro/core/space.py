@@ -135,6 +135,7 @@ class Space:
         """)
         self.scope = self.one("SELECT lead,observer FROM team_scope")
         chat.init(self.db)
+        self.chat_signals = {}
         self.client = None
         self.loaded = set()
         self.approvals = {}
@@ -802,7 +803,8 @@ class Space:
             if active["rework"] or twin["goal"]:
                 raise RequestError("返工或 Goal 请使用原有调度")
             return heartbeat.configure(self, active, data)
-        if op in ("chat-create", "chat-inbox", "chat-dm", "chat-send", "chat-reply"):
+        if op in ("chat-create", "chat-inbox", "chat-dm", "chat-send", "chat-reply",
+                  "chat-focus", "chat-topic", "chat-caught", "chat-done"):
             if active["rework"]:
                 raise RequestError("返工期间请使用原委托通道")
             if data.get("room") == "@here":

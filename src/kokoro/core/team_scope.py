@@ -63,7 +63,8 @@ def peer(s, agent, data):
         if op == "chat-inbox" and not data.get("room"):
             return {"rooms": [], "people": {}, "states": {}}
         raise RequestError("实验 Worker 只能被动接单，由系统回传最终结果")
-    if op in ("chat-inbox", "chat-send", "chat-reply", "retire"):
+    if op in ("chat-inbox", "chat-send", "chat-reply",
+              "chat-focus", "chat-topic", "chat-caught", "chat-done", "retire"):
         return None
     if op == "heartbeat" and sid in (lead, observer):
         return None

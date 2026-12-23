@@ -36,9 +36,155 @@ def interval(value):
     return int(match[1]) * {"": 1, "s": 1, "m": 60, "h": 3600}[match[2]]
 
 
+SECTIONS = {"todo": "待我处理", "waiting": "我在等", "updates": "进展", "other": "其他"}
+
+
+def _focus(mode, room, **filters):
+    fields = {k: v for k, v in filters.items() if v is not None}
+    if room is not None:
+        fields["room"] = room
+    return call("chat-focus", mode=mode, **fields)
+
+
+def inbox(room=None, *, category=None, before=None, limit=20):
+    return _focus("inbox", room, category=category, before=before, limit=limit)
+
+
+def catchup(room="@here", *, since=None, category=None, before=None, limit=20):
+    return _focus("catchup", room, since=since, category=category, before=before, limit=limit)
+
+
+def search(query="", *, room=None, sender=None, mine=False, since=None, before=None, limit=20):
+    return _focus("search", room, q=query or None, author="user" if sender == "主人" else sender,
+                  mine=mine, since=since, before=before, limit=limit)
+
+
+def history(room="@here", *, sender=None, mine=False, since=None, before=None, limit=10):
+    return search(room=room, sender=sender, mine=mine, since=since, before=before, limit=limit)
+
+
+def topics(room="@here", *, resolved=None, before=None, limit=20):
+    return _focus("topics", room, resolved=resolved, before=before, limit=limit)
+
+
+def thread(post, *, room="@here", before=None, limit=20):
+    return _focus("thread", room, post=post, before=before, limit=limit)
+
+
+def reply(post, text):
+    return call("chat-reply", post=post, text=text)
+
+
+def caught(through, *, room="@here"):
+    return call("chat-caught", room=room, through=through)
+
+
+def done(post, *, room="@here"):
+    return call("chat-done", room=room, post=post)
+
+
+def topic(post, resolved, *, room="@here", through=None):
+    guard = {} if through is None else {"through": through}
+    return call("chat-topic", room=room, post=post, resolved=resolved, **guard)
+
+
+def print_focus(mode, page):
+    summary = mode in ("inbox", "catchup")
+    if summary:
+        counts = page["counts"]
+        print(" · ".join(f"{label} {counts[key]}" for key, label in SECTIONS.items()),
+              f'· 未读 {page["unread"]}')
+    for task in page.get("work", []):
+        print(f'Worker · {task["name"]} · {task["state"]} · status {task["id"]}')
+    if mode == "catchup" and (goal := page.get("goal")):
+        change = f' · 后续变化 #{goal["change"]}' if goal.get("change") else ""
+        print(f'目标 / 公告 #{goal["id"]}{change} · {goal["body"]}')
+    items = page["items"]
+    rooms = {p["room"]: p["title"] or "私聊" for p in items}
+    labels = {room: f"[{i}]" for i, room in enumerate(rooms, 1)}
+    for room, title in rooms.items():
+        print(f"{labels[room]} {title} · {room}" if len(rooms) > 1 else f"{title} · {room}")
+    for post in items:
+        author = "主人" if post["sid"] == "user" else post["author"]
+        parts = [f'#{post["id"]}']
+        if len(rooms) > 1:
+            parts.append(labels[post["room"]])
+        if summary:
+            parts.append(SECTIONS[post["category"]])
+        if post["kind"] == "urgent":
+            parts.append("加急")
+        if post.get("state"):
+            parts.append(post["state"])
+        if post.get("change"):
+            parts.append(f'后续变化#{post["change"]}')
+        if post.get("resolved"):
+            parts.append("已解决")
+        if post.get("root") and post["root"] != post["id"]:
+            parts.append(f'话题#{post["root"]}')
+        if (post.get("count") or 1) > 1:
+            parts.append(f'共{post["count"]}条')
+        if post.get("reply"):
+            parts.append(f'↩#{post["reply"]}')
+        if mode == "topics" and post["root"] != post["id"] and post.get("subject"):
+            parts.append(post["subject"])
+        print(*parts, author, "·", post["body"])
+    if not items and not summary:
+        print("没有匹配的消息")
+    if page["more"] and items:
+        print(f'下一页  --before {items[-1]["id"]}')
+    if mode == "catchup" and page.get("through"):
+        print(f'本次补看范围至 #{page["through"]}')
+
+
+def chat_tools(commands):
+    for tool, help_text in (
+        (inbox, "个人收件箱，默认跨聊天"),
+        (catchup, "从上次确认处补看聊天"),
+        (history, "按发言人和编号筛选聊天"),
+        (search, "跨聊天搜索消息"),
+        (topics, "列出话题"),
+        (thread, "按消息编号展开话题原文"),
+        (caught, "确认补看到指定编号"),
+        (done, "略过一条自己的聊天待办"),
+        (topic, "解决或重开话题"),
+    ):
+        command = commands.add_parser(tool.__name__, help=help_text)
+        command.set_defaults(tool=tool)
+        default = None if tool in (inbox, search) else "@here"
+        if tool in (inbox, catchup, history, topics):
+            command.add_argument("room", nargs="?", default=default)
+        else:
+            command.add_argument("--room", default=default)
+        if tool in (thread, topic, done):
+            command.add_argument("post", type=int)
+        if tool == caught:
+            command.add_argument("through", type=int)
+        if tool == topic:
+            command.add_argument("--through", type=int, help="仅在话题的最新编号仍为此值时修改")
+        if tool in (topic, topics):
+            state = command.add_mutually_exclusive_group(required=tool == topic)
+            state.add_argument("--resolved", dest="resolved", action="store_const", const=True)
+            state.add_argument("--open", dest="resolved", action="store_const", const=False)
+        if tool in (caught, done, topic):
+            continue
+        command.add_argument("--json", action="store_true", help="输出完整结构")
+        command.add_argument("--limit", type=int, default=argparse.SUPPRESS, metavar="1-50")
+        command.add_argument("--before", type=int, help="查看比此编号更早的消息")
+        if tool in (inbox, catchup):
+            command.add_argument("--category", choices=SECTIONS)
+        if tool in (catchup, search, history):
+            command.add_argument("--since", type=int, help="只看此编号之后的消息")
+        if tool == search:
+            command.add_argument("query")
+        if tool in (search, history):
+            command.add_argument("--sender", help="发言时的名字，主人可用 user")
+            command.add_argument("--mine", action="store_true", help="仅看投递给我的消息")
+
+
 def main():
     parser = argparse.ArgumentParser(description="操作当前目录的 KoKoRo Agent")
     commands = parser.add_subparsers(dest="action", required=True)
+    chat_tools(commands)
     commands.add_parser("list", help="查看自己、所有会话和定时器")
     commands.add_parser("create", help="创建或查找会话").add_argument("name")
     twin = commands.add_parser("kokoro", help="为自己创建并命名 KoKoRo 决策分身")
@@ -79,6 +225,7 @@ def main():
     post = commands.add_parser("chat-send", help="在房间发言，@名字 唤醒成员")
     post.add_argument("room")
     post.add_argument("text")
+    post.add_argument("--quote", type=int, default=argparse.SUPPRESS, help="引用消息编号，不额外点名")
     post.add_argument("--urgent", dest="kind", action="store_const", const="urgent", default="normal")
     post.add_argument("--key", dest="request_id")
     answer = commands.add_parser("chat-reply", help="按收件箱编号单独回复")
@@ -120,6 +267,15 @@ def main():
     for command in (send, reply, timer):
         command.add_argument("--key", dest="request_id", help="同一请求重试时复用此标识")
     args = vars(parser.parse_args())
+    if "tool" in args:
+        tool, mode = args.pop("tool"), args.pop("action")
+        raw = args.pop("json", True)
+        result = tool(**args)
+        if raw:
+            print(json.dumps(result, ensure_ascii=False))
+        else:
+            print_focus(mode, result)
+        return
     if args["action"] == "chat-history":
         limit = args.pop("limit")
         if not 1 <= limit <= 50:

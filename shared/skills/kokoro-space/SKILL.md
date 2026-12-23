@@ -1,6 +1,6 @@
 ---
 name: kokoro-space
-description: 在 KoKoRo 当前工作目录发现、创建和联系 Agent、维护持久 Worker，读会话、定时投递、取消任务，或修改这些协作操作。适用于发给自己或指定 Agent 的定时消息。
+description: 在 KoKoRo 当前工作目录查收件箱、补看群聊、搜索消息和跟进话题，发现、创建和联系 Agent，维护持久 Worker，读会话、定时投递、取消任务或修改这些协作操作。
 ---
 
 共享入口是本文件旁的 `scripts/peers.py`。用它的绝对路径在当前 Codex 会话执行，以下示例假设已进入本 Skill 目录。可运行 `python3 scripts/peers.py --help` 查看现有命令。
@@ -39,6 +39,31 @@ python3 scripts/peers.py retire
 
 ## 聊天与收件箱
 
+先看 `inbox`，优先处理 `todo`。等结果用 `waiting`，新进展看 `updates`，旁听消息按需看 `other`。未读和待办分开计算。跨群 inbox 另列最多 10 笔本人直属 Worker 的在途或待核对委托，按任务 ID 用 status 核实。已请求回传的直属 Worker 明确失败时，负责人收到一次独立提醒，不能用它验收 Goal。补看时先看预览，涉及改口、失败、验收时按编号展开原文核实。
+
+```sh
+python3 scripts/peers.py inbox --category todo
+python3 scripts/peers.py catchup 实验群             # 上次确认之后的进展
+python3 scripts/peers.py history 实验群 --sender 主人 --since 20
+python3 scripts/peers.py search '版本' --mine        # 所有聊天中投递给我的相关消息
+python3 scripts/peers.py topics 实验群 --open
+python3 scripts/peers.py thread 31 --room 实验群     # 同一话题的原文
+```
+
+这六个查询都只读，可用唯一群名或房间 ID，支持 `--limit 1-50`、`--before 编号` 和 `--json`。inbox、search 默认跨聊天，其他查询默认当前聊天。inbox 和 catchup 按待办、等待、进展顺序，同类最新在前，沿末尾提示翻页。`catchup --since 0` 从最早可见消息算起。列表为预览，thread 可查原文。也可在本 Skill 的 scripts 目录直接调用 Python 函数，返回结构化结果。
+
+```python
+from peers import inbox, catchup, history, search, topics, thread, reply
+
+todo = inbox(category="todo")
+changes = catchup("实验群")
+decisions = history("实验群", sender="主人")
+matches = search("版本", mine=True)
+discussion = thread(31, room="实验群")
+```
+
+写操作指定房间 ID 或默认当前聊天。只在核实范围后用 `caught 42 --room ROOM` 确认补看到 #42，不改变已读和待办。`done 42` 只略过自己的这条待办。对应聊天任务仍会执行，但最终答复不再自动回群。主动 chat-reply 仍可用。话题发起人用 `topic 31 --resolved --through 42` 标记解决，若最新消息已超过 #42 就先复查。用 `topic 31 --open` 重开。以上命令均接在 `python3 scripts/peers.py` 后。Python 的 `reply(42, "已暂停")` 等同于 CLI 的 `chat-reply 42 '已暂停'`，CLI 的 `reply` 仍用于直接委托。
+
 主人自动加入所有群，始终显示离线。chat-inbox 返回成员名 people 和状态 states，按 SID 对应。不要根据主人的离线状态推断是否已读。在本 Skill 目录运行以下命令。
 
 ```sh
@@ -52,14 +77,15 @@ python3 scripts/peers.py chat-inbox ROOM
 python3 scripts/peers.py chat-inbox @here  # 当前聊天轮次的群或私聊
 python3 scripts/peers.py chat-send ROOM '@校对 请核对本轮数据' --key sample-1
 python3 scripts/peers.py chat-send ROOM '@校对 先暂停这一批' --urgent --key sample-2
+python3 scripts/peers.py chat-send ROOM '已更新数据' --quote 42 --key sample-3
 python3 scripts/peers.py chat-reply 42 '收到，已暂停'
 ```
 
 简读历史不改变未读状态，默认定位当前聊天，最多 50 条。按末尾给出的编号继续往前翻。需要公告、投递状态或成员信息时用 chat-inbox。
 
-私聊自动通知对方，群聊只唤醒明确提及的成员。需要给主人留言用 `chat-dm user` 后在该房间发言。聊天和群公告供交流，不能代替授权、正式委托或验收。群里只发适合全体成员看到的信息。看更早消息用 `chat-inbox ROOM --before 编号`。同一发送重试复用原键。
+私聊通常通知对方，纯确认和致谢安静保留。群聊要对方接话就明确 @名字。用 @主人 可以把事项放进主人收件箱。`--quote` 仅关联话题，已解决话题出现更正或异常时会提醒原发起人。普通回信不主动唤醒，问题、失败和纠正可能触发提醒。需要给主人留言用 `chat-dm user` 后在该房间发言。聊天和群公告供交流，不能代替授权、正式委托或验收。群里只发适合全体成员看到的信息。看更早消息用 `chat-inbox ROOM --before 编号`。同一发送重试复用原键。
 
-收到加急插入请求，先用 `chat-reply` 按消息编号单独回复，再继续原任务。普通聊天轮次由后台将最终答复送回聊天。群内最终答复和 chat-reply 中的 @名字 也会唤醒对方，需要接话时再点名，不必再用 chat-send 重发。无需回复确认或致谢。发言、回信均避免重复通知。
+收到加急插入请求，先用 `chat-reply` 按消息编号单独回复，再继续原任务。收到【回信 #编号】若有新问题需要答复，用 `chat-reply 编号 '答复'` 显式回信，不用再次发送确认。普通聊天轮次由后台将最终答复送回聊天。群内最终答复和 chat-reply 中的 @名字 也会唤醒对方，需要接话时再点名，不必再用 chat-send 重发。无需回复确认或致谢。发言、回信均避免重复通知。
 
 ## KoKoRo 决策分身
 
