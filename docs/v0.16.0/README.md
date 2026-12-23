@@ -145,3 +145,9 @@ macOS 按 `scripts/verify.py --full` 清单去重汇总，58 套 537 项经复�
 | `c470a7e` | [`309babf`](https://github.com/floatingstarZ/Kokoro/commit/309babf2015c0f358b2608521b4509c8e2ef3355) |
 | `793ec9a` | [`76a83b4`](https://github.com/floatingstarZ/Kokoro/commit/76a83b498c2ef65cf3d2fca98185430b4e034c18) |
 | `bb62ed3` | [`7469dc8`](https://github.com/floatingstarZ/Kokoro/commit/7469dc80305a27fdc26b74a28aac855471247807) |
+
+## 2026-12-23 · 合入前复验
+
+macOS 执行 `python -Bu -m scripts.verify --full`。首轮独立工作树缺少虚拟环境，另有一次聊天浏览器等待超时。补齐环境后重新运行，单轮 58 套 539 项全部通过。Linux ARM64 快速回归 19 套 164 项通过，另跑聊天专项 36 项通过。数字分开记录，避免重复相加。
+
+从公开分支重新克隆，按手册在仓库的忽略目录准备实验，验证 Fork、启动 Web、读取设计页、停机，工作树保持干净。公开版不含真实对话，未重新发起计费的长期实验。OpenSTA 的已知异常见[实验记录](../../experiments/001_autonomous_research/docs/VERIFICATION.md)。
