@@ -24,7 +24,7 @@ def init(db):
 
 
 def note_status(space, master, steward, room=None):
-    """Count ordinary unread project notes without loading their bodies."""
+    """Show only a short excerpt of the most recent unread project note."""
     try:
         group = json.loads((DESK / "group.json").read_text())
         if (master, steward) != (group["agents"]["Master"], group["agents"]["Steward"]):
@@ -34,18 +34,25 @@ def note_status(space, master, steward, room=None):
         return ""
     if room is not None and room != project:
         return ""
-    n = space.one(
+    row = space.one(
         """
-        SELECT count(*) FROM posts p JOIN members m ON m.room=p.room
+        SELECT count(*) OVER () AS unread,r.title,p.id,substr(p.body,1,81) AS excerpt
+        FROM posts p JOIN members m ON m.room=p.room JOIN rooms r ON r.id=p.room
         WHERE m.sid=? AND p.room=? AND p.sid=? AND p.kind='normal'
           AND p.id>max(m.joined_after,m.seen,m.caught)
           AND NOT EXISTS (SELECT 1 FROM inbox i WHERE i.post=p.id AND i.sid=m.sid)
+        ORDER BY p.id DESC LIMIT 1
         """,
         master,
         project,
         steward,
-    )[0]
-    return f"【项目群】Steward 有 {n} 条未读留言。" if n else ""
+    )
+    if not row:
+        return ""
+    title = " ".join(row["title"].split())
+    excerpt = " ".join(row["excerpt"].split())
+    preview = excerpt[:40] + ("…" if len(excerpt) > 40 or len(row["excerpt"]) == 81 else "")
+    return f"【{title}】Steward 有 {row['unread']} 条未读留言 · 最新 #{row['id']}「{preview}」"
 
 
 def remind_master(space, room, steward, post, master):

@@ -85,7 +85,9 @@ class ForkTest(unittest.TestCase):
 
         s = self.s
         agents = {name: s.agent(name)["sid"] for name in ("Master", "Steward")}
-        room = s.action(dict(action="chat-create", members=list(agents.values())))["room"]
+        room = s.action(dict(action="chat-create", title="OpenSTA 研发群", members=list(agents.values())))[
+            "room"
+        ]
         desk = Path(os.environ["HOME"])
         (desk / "group.json").write_text(json.dumps(dict(room=room, agents=agents)))
         self.enterContext(patch.object(pilot, "DESK", desk))
@@ -107,10 +109,14 @@ class ForkTest(unittest.TestCase):
         self.post(room, "不要自动展开第一条", "one")
         self.post(room, "不要自动展开第一条", "one")
         self.assertIn("1 条未读留言", self.pending()[0]["body"])
-        self.post(room, "不要自动展开第二条")
+        self.post(room, "复核通过，\n请留意 " + "新问题" * 20 + "末尾")
         (note,) = self.pending()
         self.assertIn("2 条未读留言", note["body"])
-        self.assertNotIn("不要自动展开", note["body"])
+        self.assertTrue(note["body"].startswith("【OpenSTA 研发群】"))
+        self.assertIn("最新 #2「复核通过， 请留意", note["body"])
+        self.assertTrue(note["body"].endswith("…」"))
+        self.assertNotIn("第一条", note["body"])
+        self.assertNotIn("末尾", note["body"])
         self.assertFalse(s.one("SELECT 1 FROM inbox"))
         s.client.request.return_value = {"turn": {"id": "notice"}}
         delivery.dispatch(s, note)
@@ -132,11 +138,12 @@ class ForkTest(unittest.TestCase):
             s.db.execute("UPDATE messages SET turn='active' WHERE name='Master'")
         s.loaded.add("Master")
         s.client.request.return_value = {"turnId": "active"}
-        self.post(room, "正文留在群里")
+        self.post(room, "模型缺失" * 15 + "正文留在群里")
         method, data = s.client.request.call_args.args
         self.assertEqual((method, data["expectedTurnId"]), ("turn/steer", "active"))
         text = data["input"][0]["text"]
         self.assertIn("1 条未读留言", text)
+        self.assertIn("最新 #1「模型缺失", text)
         self.assertNotIn("正文留在群里", text)
         self.assertFalse(self.pending())
         s.client.request.side_effect = RuntimeError("turn ended")
