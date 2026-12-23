@@ -8,13 +8,23 @@ from pathlib import Path
 
 
 def preserve(root, target):
+    root = root.resolve(strict=True)
     # Keep the original notebooks and templates local. They can contain private examples.
     files = [root / name for name in ("lab", "linux", "review-stop.sh", "workspace/AGENTS.md")]
     for folder in ("roles", "docs", "engine", "workspace/replay", "workspace/docs"):
         files.extend((root / folder).rglob("*"))
-    files.extend((root / "desk").glob("*"))
-    for folder in ("workspace/runs", "workspace/steward", "workspace/research"):
-        files.extend(p for p in (root / folder).rglob("*") if p.suffix in {".py", ".sh", ".tcl", ".cjs"})
+    for path in (root / "desk").glob("*"):
+        if path.is_symlink() or path.name.startswith("replay-"):
+            continue  # Old replay directories contain full source checkouts.
+        if path.is_dir():
+            files.extend(path.rglob("*"))
+        else:
+            files.append(path)
+    for folder in ("workspace/runs", "workspace/steward", "workspace/research", "workspace/shared"):
+        files.extend(
+            p for p in (root / folder).rglob("*") if p.suffix in {".py", ".sh", ".tcl", ".cjs", ".md"}
+        )
+    target.mkdir(mode=0o700)
     manifest = {}
     for p in sorted(set(files)):
         if p.is_symlink() or not p.is_file() or not p.resolve().is_relative_to(root):

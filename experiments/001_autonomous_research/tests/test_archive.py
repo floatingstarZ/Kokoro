@@ -6,12 +6,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
 LAB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(LAB / "scripts"))
 from prepare import reference
+from preserve import preserve
 
 
 class ArchiveTest(unittest.TestCase):
@@ -21,6 +23,23 @@ class ArchiveTest(unittest.TestCase):
         self.tmp = Path(folder.name)
         self.src = self.tmp / "input.json"
         self.out = self.tmp / "reference.json"
+
+    def test_preserve(self):
+        root = self.tmp / "lab"
+        keep = ["desk/archive/nested/design.html", "workspace/shared/replay.tcl", "lab"]
+        omit = ["private/note.md", "desk/replay-001/code/run.py", "desk/key.json", "desk/session.jsonl"]
+        for name in keep + omit:
+            file = root / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(name)
+        (root / "desk/link.md").symlink_to(root / "private/note.md")
+        target = self.tmp / "archive"
+        preserve(root, target)
+        self.assertEqual(set(json.loads((target / "SHA256.json").read_text())), set(keep))
+        for name in keep:
+            self.assertEqual((target / name).read_text(), name)
+        with self.assertRaises(FileExistsError):
+            preserve(root, target)
 
     def test_reference(self):
         rows = [
@@ -68,7 +87,7 @@ class ArchiveTest(unittest.TestCase):
             self.assertIn("unit tests", page)
             self.assertIn("'paused': True", lab("pause"))
             self.assertIn("'paused': False", lab("resume"))
-            with sqlite3.connect(root / "room/.kokoro/state/space.sqlite") as db:
+            with closing(sqlite3.connect(root / "room/.kokoro/state/space.sqlite")) as db:
                 self.assertEqual(db.execute("select count(*) from agents").fetchone()[0], 0)
                 self.assertEqual(db.execute("select count(*) from messages").fetchone()[0], 0)
         finally:
