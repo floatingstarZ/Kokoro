@@ -58,6 +58,13 @@
          self.stats["statistics"] = dict(
 --- a/src/kokoro/core/chat.py
 +++ b/src/kokoro/core/chat.py
+@@ -4,5 +4,5 @@
+ import time
+
+-from kokoro.core import chat_focus
++from kokoro.core import chat_focus, pilot
+ from kokoro.errors import Conflict, RequestError
+ from kokoro.infra.app_server import AppServerRpcError
 @@ -100,6 +100,4 @@
  def eligible(s, sid):
      agent = s.by_sid(sid)
@@ -72,6 +79,13 @@
 +            continue
          active = None
          if (
+@@ -451,4 +451,6 @@
+     if steering:
+         steer(s, *steering)
++    if group and kind == "normal" and sender == "Steward":
++        pilot.remind_master(s, rid, sid, post, people.get("Master"))
+     return dict(id=post)
+
 --- a/src/kokoro/core/delivery.py
 +++ b/src/kokoro/core/delivery.py
 @@ -5,5 +5,5 @@
@@ -81,23 +95,22 @@
 +from kokoro.core import chat, decision, heartbeat, patrol, pilot
  from kokoro.errors import RequestError
  from kokoro.infra.app_server import AppServerRpcError
-@@ -64,4 +64,8 @@
-         if m["rework"] and not m["return_result"]:
-             text = f"[KoKoRo 返工 id={m['rework']} decision={m['id']}，用 rework-status 查看额度]\n" + text
-+        notes = pilot.steward_notes(space, m)
-+        if notes:
-+            text += "\n\n【项目群 · Steward 留言，仅供参考，无需回复】"
-+            text += "".join(f"\n#{p['id']} {p['body']}" for p in notes)
-         with space.db:
-             space.db.execute("UPDATE messages SET state='sending' WHERE id=?", (m["id"],))
-@@ -85,4 +89,6 @@
-             "UPDATE messages SET state=?,turn=?,output=? WHERE id=?", (state, turn, error, m["id"])
-         )
-+        if state == "running" and notes:
-+            space.db.execute("INSERT OR REPLACE INTO lab_notes VALUES (?,?)", (notes[-1]["room"], notes[-1]["id"]))
-         if state == "failed":
-             worker_alert(space, m)
-@@ -113,4 +119,5 @@
+@@ -53,6 +53,13 @@
+     state, turn, error = "failed", None, ""
+     try:
++        text = chat.delivery_text(space, m)
++        if m["id"].startswith("chat-note-"):
++            text = pilot.note_status(space, m["target_sid"], m["sender_sid"])
++            with space.db:
++                if not text:
++                    space.db.execute("UPDATE messages SET state='cancelled' WHERE id=?", (m["id"],))
++                    return
++                space.db.execute("UPDATE messages SET body=? WHERE id=?", (text, m["id"]))
+         tid = space.load(m["name"])
+-        text = chat.delivery_text(space, m)
+         if m["sender"] != "user" and not m["id"].startswith("chat-") and not (m["timer_id"] or "").startswith("heartbeat-"):
+             text = f"[KoKoRo peer: {m['sender']}]\n{text}"
+@@ -113,4 +120,5 @@
          server_request(space, event)
          return
 +    pilot.observe(space, event)

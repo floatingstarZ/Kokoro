@@ -80,55 +80,103 @@ class ForkTest(unittest.TestCase):
             s.peer("Master", self.req)
         s.client.request.assert_not_called()
 
-    def test_steward_notes(self):
-        from kokoro.core import delivery, pilot
-        from kokoro.infra.app_server import AppServerRpcError
+    def project(self):
+        from kokoro.core import pilot
 
         s = self.s
         agents = {name: s.agent(name)["sid"] for name in ("Master", "Steward")}
-        members = list(agents.values())
-        room = s.action(dict(action="chat-create", members=members))["room"]
-        other = s.action(dict(action="chat-create", members=members))["room"]
+        room = s.action(dict(action="chat-create", title="OpenSTA 研发群", members=list(agents.values())))[
+            "room"
+        ]
         desk = Path(os.environ["HOME"])
         (desk / "group.json").write_text(json.dumps(dict(room=room, agents=agents)))
         self.enterContext(patch.object(pilot, "DESK", desk))
         s.load = Mock(return_value="Master")
+        return room
 
-        def post(text, group=room):
-            s.action(dict(action="chat-send", room=group, text=text), sender="Steward")
+    def post(self, room, text, key=None):
+        return self.s.action(dict(action="chat-send", room=room, text=text, request_id=key), sender="Steward")
 
-        def dispatch(key, sender="Servant", reply="job"):
-            with s.db:
-                s.enqueue(key, "Master", sender, "结果", None, 1, reply_to=reply)
-            delivery.dispatch(s, s.one("SELECT * FROM messages WHERE id=?", key))
-            return s.client.request.call_args.args[1]["input"][0]["text"]
+    def pending(self):
+        return self.s.rows("SELECT * FROM messages WHERE id GLOB 'chat-note-*' AND state='queued'")
 
-        post("只查有效实例也会报错")
-        post("另一个群", other)
-        self.assertFalse(s.one("SELECT 1 FROM messages WHERE state='queued'"))
-        post("@Master 单独通知")
-        post("检查退出码")
-        s.client.request.side_effect = AppServerRpcError("turn/start", -1, "rejected")
-        dispatch("failed")
-        self.assertFalse(s.one("SELECT 1 FROM lab_notes"))
+    def test_idle_count(self):
+        from kokoro.core import chat, delivery
+
+        s, room = self.s, self.project()
+        with s.db:
+            s.db.execute("UPDATE messages SET state='completed' WHERE name='Master'")
+        self.post(room, "不要自动展开第一条", "one")
+        self.post(room, "不要自动展开第一条", "one")
+        self.assertIn("1 条未读留言", self.pending()[0]["body"])
+        self.post(room, "复核通过，\n请留意 " + "新问题" * 20 + "末尾")
+        (note,) = self.pending()
+        self.assertIn("2 条未读留言", note["body"])
+        self.assertTrue(note["body"].startswith("【OpenSTA 研发群】"))
+        self.assertIn("最新 #2「复核通过， 请留意", note["body"])
+        self.assertTrue(note["body"].endswith("…」"))
+        self.assertNotIn("第一条", note["body"])
+        self.assertNotIn("末尾", note["body"])
+        self.assertFalse(s.one("SELECT 1 FROM inbox"))
+        s.client.request.return_value = {"turn": {"id": "notice"}}
+        delivery.dispatch(s, note)
+        self.assertEqual(s.client.request.call_args.args[1]["input"][0]["text"], note["body"])
+        chat.completed(s, note, "不会自动发到群里")
+        self.assertEqual(s.one("SELECT count(*) FROM posts")[0], 2)
+        self.assertFalse(s.one("SELECT 1 FROM members WHERE seen OR caught"))
+        s.action(dict(action="chat-inbox", room=room, mark=True), sender="Master")
+        self.post(room, "第三条")
+        self.assertIn("1 条未读留言", self.pending()[0]["body"])
+        s.action(dict(action="chat-inbox", room=room, mark=True), sender="Master")
+        delivery.dispatch(s, self.pending()[0])
+        self.assertFalse(self.pending())
+        self.assertEqual(s.client.request.call_count, 1)
+
+    def test_busy_count(self):
+        s, room = self.s, self.project()
+        with s.db:
+            s.db.execute("UPDATE messages SET turn='active' WHERE name='Master'")
+        s.loaded.add("Master")
+        s.client.request.return_value = {"turnId": "active"}
+        self.post(room, "模型缺失" * 15 + "正文留在群里")
+        method, data = s.client.request.call_args.args
+        self.assertEqual((method, data["expectedTurnId"]), ("turn/steer", "active"))
+        text = data["input"][0]["text"]
+        self.assertIn("1 条未读留言", text)
+        self.assertIn("最新 #1「模型缺失", text)
+        self.assertNotIn("正文留在群里", text)
+        self.assertFalse(self.pending())
+        s.client.request.side_effect = RuntimeError("turn ended")
+        self.post(room, "第二条")
+        self.assertIn("2 条未读留言", self.pending()[0]["body"])
         s.client.request.side_effect = None
-        s.client.request.return_value = {"turn": {"id": "heartbeat"}}
-        self.assertNotIn("Steward", dispatch("beat", sender="Master", reply=None))
-        s.client.request.return_value = {"turn": {"id": "accepted"}}
-        text = dispatch("first")
-        self.assertIn("无需回复", text)
-        self.assertLess(text.index("只查有效实例也会报错"), text.index("检查退出码"))
-        self.assertNotIn("另一个群", text)
-        self.assertNotIn("单独通知", text)
-        self.assertEqual(s.one("SELECT body FROM messages WHERE id='first'")["body"], "结果")
-        pilot.init(s.db)
-        s.client.request.return_value = {"turn": {"id": "next"}}
-        self.assertEqual(dispatch("second"), "[KoKoRo peer: Servant]\n结果")
-        post("新的建议")
-        s.client.request.return_value = {"turn": {"id": "third"}}
-        text = dispatch("third")
-        self.assertIn("新的建议", text)
-        self.assertNotIn("检查退出码", text)
+        self.post(room, "第三条")
+        self.assertIn("3 条未读留言", s.client.request.call_args.args[1]["input"][0]["text"])
+        self.assertFalse(self.pending())
+
+    def test_note_scope(self):
+        from kokoro.core import delivery
+
+        s, room = self.s, self.project()
+        other = s.action(
+            dict(action="chat-create", members=[s.agent("Steward")["sid"], s.agent("Master")["sid"]])
+        )["room"]
+        self.post(other, "另一个群")
+        self.post(room, "@Master 已经直接投递")
+        self.assertFalse(self.pending())
+        self.post(room, "普通留言")
+        self.assertIn("1 条未读留言", self.pending()[0]["body"])
+        with s.db:
+            s.enqueue("receipt", "Master", "Servant", "结果", None, 1, reply_to="job")
+        s.client.request.return_value = {"turn": {"id": "receipt"}}
+        delivery.dispatch(s, s.one("SELECT * FROM messages WHERE id='receipt'"))
+        self.assertEqual(
+            s.client.request.call_args.args[1]["input"][0]["text"], "[KoKoRo peer: Servant]\n结果"
+        )
+        s.action(dict(action="chat-remove", room=room, members=[s.agent("Master")["sid"]]))
+        delivery.dispatch(s, self.pending()[0])
+        self.assertFalse(self.pending())
+        self.assertEqual(s.client.request.call_count, 1)
 
     def test_normal(self):
         self.finish()
