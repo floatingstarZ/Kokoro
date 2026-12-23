@@ -1,0 +1,23 @@
+vmType: vz
+arch: aarch64
+images:
+- location: @IMAGE@
+  arch: aarch64
+  digest: sha256:1ea801e659d2f5035ac294e0faab0aac9b6ba66753df933ba5c7beab0c689bd0
+cpus: 5
+memory: 8GiB
+disk: 20GiB
+mountType: virtiofs
+mounts:
+- location: @WORKSPACE@
+  mountPoint: /mnt/sta
+  writable: true
+- location: @INPUTS@
+  mountPoint: /mnt/sta-deps
+  writable: false
+containerd:
+  system: false
+  user: false
+portForwards:
+- guestPortRange: [1, 65535]
+  ignore: true

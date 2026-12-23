@@ -1,0 +1,75 @@
+"""Local experiment only. Observe native task receipts and hold dispatch for a human review."""
+
+import hashlib
+import json
+import re
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[4]
+DESK = ROOT / "desk"
+
+
+def init(db):
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS lab_steps(turn TEXT,item TEXT,kind TEXT,signature TEXT,
+      accepted INTEGER,finished REAL, PRIMARY KEY(turn,item));
+    CREATE VIEW IF NOT EXISTS lab_round AS
+    SELECT m.id AS job,m.turn AS work,m.name AS worker,r.id AS receipt,r.turn AS review,
+           r.state AS state,r.rowid AS arrival FROM messages m
+    JOIN messages r ON r.reply_to=m.id AND r.name='Master' AND r.sender=m.name
+    WHERE m.sender='Master' AND m.name='Servant' AND m.return_result=1 AND m.state='completed'
+    AND length(trim(r.body))>0 AND EXISTS(SELECT 1 FROM lab_steps s WHERE s.turn=m.turn AND accepted=1);
+    """)
+
+
+def observe(space, event):
+    if event.get("method") == "item/completed":
+        p = event["params"]
+        item = p["item"]
+        kind = item["type"]
+        if kind in {"commandExecution", "fileChange", "mcpToolCall", "webSearch", "dynamicToolCall"}:
+            ok = item.get("status", "completed") == "completed" and item.get("exitCode") in (None, 0)
+            command = item.get("command", "")
+            trivial = re.fullmatch(
+                r"(?:\S*(?:bash|zsh|sh) -[a-z]+ )?['\"]?\s*(?:sleep [0-9.]+|true|:|pwd|date)\s*['\"]?",
+                command,
+            )
+            action = [item.get(k) for k in ("command", "tool", "arguments", "changes", "query")]
+            sig = hashlib.sha256(json.dumps(action, sort_keys=True).encode()).hexdigest()
+            with space.db:
+                space.db.execute(
+                    "INSERT OR IGNORE INTO lab_steps VALUES (?,?,?,?,?,?)",
+                    (p["turnId"], item["id"], kind, sig, int(ok and not trivial), time.time()),
+                )
+
+
+def status(db):
+    rounds = db.execute("select job,receipt,state from lab_round order by arrival").fetchall()
+    steps = db.execute(
+        "select count(distinct signature) from lab_steps join lab_round on turn=work where accepted=1"
+    ).fetchone()[0]
+    return dict(
+        rounds=len(rounds),
+        reviews=sum(x[2] == "completed" for x in rounds),
+        steps=steps,
+        paused=(DESK / "PAUSED").exists(),
+    )
+
+
+def gate(s):
+    return "paused" if (DESK / "PAUSED").exists() else ""
+
+
+def options(s, name, opts):
+    role = name if name in ("Master", "Steward", "织心") else "Worker"
+    text = (ROOT / "roles" / (role + ".md")).read_bytes()
+    if hashlib.sha256(text).hexdigest() != json.loads((DESK / "roles.json").read_text())[role]:
+        raise ValueError("Role changed during experiment")
+    model = "gpt-6.3-astra" if role in ("Master", "Steward") else "gpt-6-luna"
+    opts.update(
+        model=model,
+        config={"model_reasoning_effort": "high"},
+        developerInstructions=opts["developerInstructions"] + "\n" + text.decode(),
+    )
+    return opts

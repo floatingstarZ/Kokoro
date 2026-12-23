@@ -127,3 +127,21 @@ macOS 按 `scripts/verify.py --full` 清单去重汇总，58 套 537 项经复�
 新后台增量读取原生请求用量，按会话自己的模型及长短上下文分别累加。旧后台只有会话累计值时按最后模型和短上下文估算，历史切换模型、分叉继承或超长请求会产生偏差。沿用现有状态刷新，不增加轮询或向外发送会话数据。
 
 本次隔离回归覆盖聊天、收件箱与状态刷新，共 50 项通过。补充边界处理后，复跑用量和状态刷新 8 项通过。另在本机 Chrome 的桌面、390 与 320 像素视口核对了用量合计、单价、群聊与双人会话展示。没有用真实账单做对账。
+
+## 2026-12-23 · 自主研发实验归档
+
+[实验 001](../../experiments/001_autonomous_research/) 使用 v0.16.0 的固定提交和实验专用补丁，在独立目录验证 Master、Servant、Steward 的长期协作。实验命令和角色配置只在该目录生效。各实验独立维护设计页、版本记录、运行手册和验证记录。原始会话、凭据和历史快照仅保存在本机。
+
+### 公开提交对照
+
+公开分支沿用 GitHub 隐私邮箱，提交号随之变化。以下为历史文档中的本地编号和实验基线，逐提交核对过文件树。
+
+| 本地 | 公开 |
+| --- | --- |
+| `9412fb7` | [`6426cf1`](https://github.com/floatingstarZ/Kokoro/commit/6426cf1113c35ea64e59ac060225bd56b497a227) |
+| `7398762` | [`763302e`](https://github.com/floatingstarZ/Kokoro/commit/763302ed48a1b6c8eca1530741e2bb289c022f75) |
+| `74f6b35` | [`5964c60`](https://github.com/floatingstarZ/Kokoro/commit/5964c60dbadbc118e60fcbde10cad1447484e65e) |
+| `efb273d` | [`5d47a97`](https://github.com/floatingstarZ/Kokoro/commit/5d47a9792d8dffe5341ebc64effc451c87e474a9) |
+| `c470a7e` | [`309babf`](https://github.com/floatingstarZ/Kokoro/commit/309babf2015c0f358b2608521b4509c8e2ef3355) |
+| `793ec9a` | [`76a83b4`](https://github.com/floatingstarZ/Kokoro/commit/76a83b498c2ef65cf3d2fca98185430b4e034c18) |
+| `bb62ed3` | [`7469dc8`](https://github.com/floatingstarZ/Kokoro/commit/7469dc80305a27fdc26b74a28aac855471247807) |

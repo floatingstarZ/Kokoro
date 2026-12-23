@@ -164,3 +164,5 @@ v0.11.0 从 `22535d5` 起支持在侧栏[跨 Agent 查看最新回复](v0.11.0/g
 2026-12-22 · [v0.15.0 聊天、群公告与成员状态](v0.15.0/README.md)
 
 2026-12-23 · [v0.16.0 个人收件箱、补看、话题和安静旁听](v0.16.0/README.md)
+
+2026-12-23 · [实验 001 · 长期自主研发](../experiments/001_autonomous_research/) · [设计](../experiments/001_autonomous_research/docs/DESIGN.html) · [验证记录](../experiments/001_autonomous_research/docs/VERIFICATION.md)
