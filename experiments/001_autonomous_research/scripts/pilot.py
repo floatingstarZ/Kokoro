@@ -12,7 +12,6 @@ DESK = ROOT / "desk"
 
 def init(db):
     db.executescript("""
-    CREATE TABLE IF NOT EXISTS lab_notes(room TEXT PRIMARY KEY, through_id INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS lab_steps(turn TEXT,item TEXT,kind TEXT,signature TEXT,
       accepted INTEGER,finished REAL, PRIMARY KEY(turn,item));
     CREATE VIEW IF NOT EXISTS lab_round AS
@@ -24,27 +23,73 @@ def init(db):
     """)
 
 
-def steward_notes(space, message):
-    """Carry ordinary project notes on Worker receipts without creating a chat job."""
-    if not message["reply_to"] or message["name"] != "Master":
-        return []
+def note_status(space, master, steward, room=None):
+    """Count ordinary unread project notes without loading their bodies."""
     try:
         group = json.loads((DESK / "group.json").read_text())
-        room, master, steward = group["room"], group["agents"]["Master"], group["agents"]["Steward"]
+        if (master, steward) != (group["agents"]["Master"], group["agents"]["Steward"]):
+            return ""
+        project = group["room"]
     except (OSError, ValueError, KeyError, TypeError):
-        return []  # A missing lab manifest must not block a Worker receipt.
-    if message["target_sid"] != master:
-        return []
-    return space.rows("""
-        SELECT p.room,p.id,p.body FROM posts p
-        JOIN members m ON m.room=p.room AND m.sid=?
-        JOIN agents w ON w.sid=? AND w.owner_sid=m.sid
-        LEFT JOIN lab_notes n ON n.room=p.room
-        WHERE p.room=? AND p.sid=? AND p.kind='normal'
-          AND p.id>max(m.joined_after,m.caught,coalesce(n.through_id,0))
+        return ""
+    if room is not None and room != project:
+        return ""
+    n = space.one(
+        """
+        SELECT count(*) FROM posts p JOIN members m ON m.room=p.room
+        WHERE m.sid=? AND p.room=? AND p.sid=? AND p.kind='normal'
+          AND p.id>max(m.joined_after,m.seen,m.caught)
           AND NOT EXISTS (SELECT 1 FROM inbox i WHERE i.post=p.id AND i.sid=m.sid)
-        ORDER BY p.id LIMIT 5
-        """, master, message["sender_sid"], room, steward)
+        """,
+        master,
+        project,
+        steward,
+    )[0]
+    return f"【项目群】Steward 有 {n} 条未读留言。" if n else ""
+
+
+def remind_master(space, room, steward, post, master):
+    if (
+        not master
+        or master["closed_at"]
+        or space.one("SELECT 1 FROM inbox WHERE post=? AND sid=?", post, master["sid"])
+    ):
+        return
+    text = note_status(space, master["sid"], steward, room)
+    if not text:
+        return
+    active = space.one("SELECT turn FROM messages WHERE target_sid=? AND state='running'", master["sid"])
+    thread = master["thread"]
+    if (
+        active
+        and active["turn"]
+        and thread in space.loaded
+        and space.client
+        and space.client.connected
+        and not gate(space)
+    ):
+        try:
+            reply = space.client.request(
+                "turn/steer",
+                dict(threadId=thread, expectedTurnId=active["turn"], input=[dict(type="text", text=text)]),
+            )
+            if reply.get("turnId") == active["turn"]:
+                # A successful count supersedes an earlier queued fallback.
+                with space.db:
+                    space.db.execute(
+                        "UPDATE messages SET state='cancelled' WHERE target_sid=? AND id GLOB 'chat-note-*' AND state='queued'",
+                        (master["sid"],),
+                    )
+                return
+        except (RuntimeError, ValueError, OSError):
+            pass  # The turn may have just ended. Keep the latest count queued.
+    with space.db:
+        pending = space.db.execute(
+            "UPDATE messages SET body=? WHERE target_sid=? AND id GLOB 'chat-note-*' AND state='queued'",
+            (text, master["sid"]),
+        )
+        if not pending.rowcount:
+            space.enqueue(f"chat-note-{post}", "Master", "Steward", text, None, 1)
 
 
 def observe(space, event):
