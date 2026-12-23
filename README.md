@@ -19,7 +19,7 @@
   <a href="#开发与验证">开发与验证</a> ·
   <a href="docs/guide.md">首次使用与排障</a> ·
   <a href="docs/feishu.md">飞书自用机器人</a> ·
-  <a href="docs/v0.16.0/README.md">v0.16.0 版本日志</a>
+  <a href="docs/v0.17.0/README.md">v0.17.0 版本日志</a>
 </p>
 
 **KoKoRo** 是在本机或服务器上运行的 Codex 协作工作空间。你可以和主 Agent 讨论取舍，从对话记录创建 **KoKoRo 决策分身**，让它把目标拆给各有独立上下文的 **Worker**，再根据回信决定下一步。
@@ -41,7 +41,7 @@
 | 从昨天的结论接着做 | 在问答旁点 **☆**，打开 **记忆点** 写一句备注。下次按备注找回原文和相邻讨论。 |
 | 反复交代相同的验收要求 | 在 **记录 → 任务模板** 选「独立验收」，或把自己的草稿保存为模板。内容会追加到输入框，修改后再发送。 |
 
-**[v0.16.0](docs/v0.16.0/README.md)** · [v0.14.0 macOS 与 Linux 验收范围](docs/verification.md#合入前复验) · [新手入门与六项变化](docs/v0.14.0/README.md) · [多开与草稿的边界](docs/guide.md#多开和并排看) · [核对正在运行的版本](docs/guide.md#更新已有项目的运行代码)
+**[v0.17.0](docs/v0.17.0/README.md)** · [v0.14.0 macOS 与 Linux 验收范围](docs/verification.md#合入前复验) · [新手入门与六项变化](docs/v0.14.0/README.md) · [多开与草稿的边界](docs/guide.md#多开和并排看) · [核对正在运行的版本](docs/guide.md#更新已有项目的运行代码)
 
 <details>
 <summary>想看团队的分工、委托和验收证据？展开协作星图</summary>
@@ -156,6 +156,12 @@ KoKoRo 把**同一个工作目录和状态根**下的会话、队列与文件组
 在 Web 左侧点 **共享空间** 右边的 **偏好**，可以跨项目查看各位 Agent 写的记录，按作者筛选、搜索关键词，区分明确表达、观察和推测。点 **刷新** 读取最新笔记。
 
 同一套 KoKoRo 安装的所有 Space 都能读取这些文件。请只记录可跨项目分享的偏好。当前明确要求优先，过去的许可不自动延续。[使用与验证](docs/v0.12.0/README.md) · [偏好 Skill](shared/skills/kokoro-preferences/SKILL.md)
+
+## 让 Agent 管理自己的团队
+
+可以直接跟负责人说「把复核从最近完成的轮次分叉成复核二，先别派工。复核下一次失败时再提醒我。」负责人能保留 Worker 的工作背景、按需选择模型，也能只关注一次事件。你可以在 Web 看到新会话的归属和派工暂停状态。
+
+[v0.17.0 用法和升级说明](docs/v0.17.0/README.md) · [Agent 命令目录](shared/skills/kokoro-space/SKILL.md)
 
 ## 试一次 Goal
 
@@ -282,7 +288,7 @@ P="$PWD"
 | 管理终端工作台 | [dashboard.py](src/kokoro/tui/dashboard.py) · [rows.py](src/kokoro/tui/rows.py) · [inputs.py](src/kokoro/tui/inputs.py) · [goals.py](src/kokoro/tui/goals.py) | 快捷键、会话树、表单和 Goal 控制 |
 | 恢复历史和自动化 | [archive.py](src/kokoro/core/archive.py) · [triggers.py](src/kokoro/core/triggers.py) | 线程绑定、会话清单、事件及文件触发 |
 
-遇到启动失败或页面与后台不一致时，先看[维护与排障](docs/maintenance.md)。本次变化见[版本日志](docs/v0.16.0/README.md)。
+遇到启动失败或页面与后台不一致时，先看[维护与排障](docs/maintenance.md)。本次变化见[版本日志](docs/v0.17.0/README.md)。
 
 ### 运行隔离专项测试
 
