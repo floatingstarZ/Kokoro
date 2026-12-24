@@ -272,7 +272,7 @@ function create(owner){
         <p class="hint" id="inheritNote" hidden>复制来源已完成的用户对话与答复，可能含私人资料。仅作独立快照，不同步之后的修改和删除。</p>
         <label>身份与职责<textarea name="identity" rows="2" maxlength="1500" placeholder="可选，例如负责 KoKoRo 项目的开发与维护"></textarea></label>
         <label>本体<select name="effort"><option value="high">Astra · High</option><option value="medium">Astra · Medium</option><option value="low">Astra · Low</option></select></label>
-        <label><input type="checkbox" name="withWorker" checked>持久执行 Worker · Luna High</label>
+        <label><input type="checkbox" name="withWorker" checked>持久执行 Worker · Luna xhigh</label>
         <label><input type="checkbox" name="withHeartbeat">空闲时定期唤醒</label>
         <label hidden id="heartField">间隔（分钟）<input name="interval" type="number" min="1" max="525600" value="30" disabled required></label>
       </fieldset>

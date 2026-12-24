@@ -1,10 +1,12 @@
 """Operations available to the authenticated, running peer only."""
 
-from kokoro.core import chat, subscriptions
+import json
+
+from kokoro.core import chat, long_memory, subscriptions
 from kokoro.errors import RequestError
 from kokoro.runtime import uid
 
-TEAM = {"fork-worker", "pause", "resume", "models", "set-model", "context", "compact"}
+TEAM = {"fork-worker", "pause", "resume", "models", "set-model", "set-effort", "context", "compact"}
 ACTIONS = TEAM | {"fork-self", "rename", "group-manage", "subscribe", "subscriptions", "unsubscribe"}
 
 
@@ -61,8 +63,9 @@ def handle(s, actor, data):
     sid, name = target["sid"], target["name"]
     if target["closed_at"]:
         raise RequestError("请先重新打开目标会话")
+    own = sid == actor["sid"]
     if target["owner_sid"] != actor["sid"] and not (
-        sid == actor["sid"] and op in ("rename", "context", "compact")
+        own and (op in ("rename", "context", "compact") or (op == "set-effort" and actor["memory"]))
     ):
         raise RequestError("只能管理自己的直属 Worker")
     if op == "fork-worker":
@@ -77,20 +80,32 @@ def handle(s, actor, data):
             effort=state.get("reasoning_effort"),
             context=state.get("context"),
             usage=state.get("usage"),
-            next_model=target["worker_model"],
-            next_effort=target["worker_effort"],
+            next_model=long_memory.MODEL if target["memory"] else target["worker_model"],
+            next_effort=json.loads(target["memory"])["effort"] if target["memory"] else target["worker_effort"],
             paused=bool(target["worker_paused"]),
         )
-    if op == "set-model":
-        model = chat.text(data.get("model"), 200)
+    if op in ("set-model", "set-effort"):
+        if op == "set-effort":
+            model = long_memory.MODEL if own else target["worker_model"]
+            if not model:
+                raise RequestError("该 Worker 尚未指定派工模型，请先用 set-model 指定模型")
+            effort = chat.text(data.get("effort"), 40)
+        else:
+            model = chat.text(data.get("model"), 200)
+            effort = data.get("effort")
         spec = models(s).get(model)
         if not spec:
             raise RequestError("未找到模型，请用 models 查看可选项")
-        effort = data.get("effort") or spec["default"]
+        effort = effort or spec["default"]
         if effort not in spec["efforts"] and effort != spec["default"]:
             raise RequestError("模型不支持该推理强度，请用 models 核对")
         with s.db:
-            s.db.execute("UPDATE agents SET worker_model=?,worker_effort=? WHERE sid=?", (model, effort, sid))
+            if own:
+                profile = json.loads(target["memory"])
+                profile["effort"] = effort
+                s.db.execute("UPDATE agents SET memory=? WHERE sid=?", (json.dumps(profile), sid))
+            else:
+                s.db.execute("UPDATE agents SET worker_model=?,worker_effort=? WHERE sid=?", (model, effort, sid))
         return dict(name=name, model=model, effort=effort)
     if op == "compact":
         pending = s.one(

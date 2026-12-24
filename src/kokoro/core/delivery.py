@@ -74,7 +74,9 @@ def dispatch(space, m):
             space.client.request("thread/compact/start", {"threadId": tid})
             return
         params = dict(threadId=tid, input=[dict(type="text", text=text)])
-        if agent["worker_model"]:
+        if agent["memory"]:
+            params["effort"] = json.loads(agent["memory"])["effort"]
+        elif agent["worker_model"]:
             params.update(model=agent["worker_model"], effort=agent["worker_effort"])
         reply = space.client.request("turn/start", params)
         turn = reply["turn"]["id"]

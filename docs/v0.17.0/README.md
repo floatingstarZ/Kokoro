@@ -115,3 +115,13 @@ Web 里点「新建 Agent」，勾选「KoKoRo · 长期记忆」。可从空白
 - 快速回归 21 套 181 项通过。最终调整后补跑记忆、会话、Agent 工具与状态刷新 39 项，以及分叉删除、可迁移会话和 Web 浏览器专项。浏览器覆盖 1180、360、320 像素和真实表单提交。
 - 本机模型试用验证了原话溯源、判断写入、真实派工与自动回信。重启试用服务后，记忆助手沿用原线程，执行 Worker 从自己的上下文找回上一题。另用合成代号验证 Astra 分叉继承已完成对话，未继承记忆 Hook。
 - 限本机 macOS 与现有 Codex 版本。未验证 Linux、跨机器迁移记忆助手原生上下文或长期负载。关键词检索可能漏掉转述，不能保证每次联想都命中。
+
+### 2026-12-24 · 执行 Worker 默认 xhigh，可原地换模型
+
+新建 KoKoRo 时，执行 Worker 的默认设置从 Luna high 改为 Luna xhigh。本体仍默认 Astra high，记忆助手仍为 Luna low。不批量调整已有 Worker。
+
+- `set-effort @me high` 调整 KoKoRo 本体，`set-effort 校对 xhigh` 调整已指定派工模型的直属 Worker。
+- `set-model 校对 gpt-6.3-astra --effort high` 让同一位 Worker 改用 Astra。需要时用 `set-model 校对 gpt-6-luna --effort xhigh` 切回。线程和归属不变。
+- 用 `models` 查询支持的档位，`context 校对` 核对最近一轮与下次设置。配置持久保存，从下一次队列投递生效，不打断当前轮。已打开的原生终端自行选择模型时，以终端实际设置为准。完整命令见[会话管理](../../shared/skills/kokoro-space/references/sessions.md#调度和模型)。
+
+本机隔离实测同一条执行线程连续使用 Luna xhigh、Astra high、Astra low、Luna xhigh，四轮准确复述首轮随机代号。本体另一线程从 medium 切回 high。核对原生轮次记录中的模型和强度。40 项单元回归、Agent 管理和浏览器专项通过。短样本仅检验切换与上下文延续，未比较任务质量或费用。

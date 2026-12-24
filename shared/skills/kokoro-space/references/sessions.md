@@ -19,11 +19,16 @@ python3 scripts/peers.py fork-worker 校对 第二组 --turn TURN_ID
 ```sh
 python3 scripts/peers.py pause 校对
 python3 scripts/peers.py models
-python3 scripts/peers.py set-model 校对 MODEL --effort high
+python3 scripts/peers.py set-model 校对 gpt-6-luna --effort xhigh
+python3 scripts/peers.py set-effort 校对 high
+python3 scripts/peers.py set-model 校对 gpt-6.3-astra --effort high
+python3 scripts/peers.py set-effort @me high
 python3 scripts/peers.py resume 校对
 ```
 
-只管理直属 Worker。pause 暂停后续队列投递，保留待办，让在途任务继续，手动终端仍可用。解除关系或删除负责人时，清除派工暂停和模型指定，取消原负责人排队的压缩，保留普通委托和 Worker 自己的压缩。resume 允许继续派发。两者都不会重新加载技能。模型名和强度以 models 返回为准，省略强度采用模型默认值。从该 Worker 下一次队列任务生效，不改全局配置。
+用 `set-effort 名称 档位` 单独调档。KoKoRo 本体也能用 `@me` 调自己。只影响下一次及以后的队列任务和重新加载的线程，不打断当前轮，不改记忆助手。先用 models 核对可用档位，context 的 next_effort 可核对下次设置。还没有指定模型的 Worker 先用 set-model。按任务难度和实际表现选择即可。
+
+set-model 只改直属 Worker 的派工模型，同一个 Worker 会沿用原生线程和对话。设置会保留，临时切换后需要时再切回。pause 暂停后续队列投递，保留待办，让在途任务继续，手动终端仍可用。解除关系或删除负责人时，清除派工暂停和模型指定，取消原负责人排队的压缩，保留普通委托和 Worker 自己的压缩。resume 允许继续派发。两者都不会重新加载技能。模型名和强度以 models 返回为准，省略强度采用模型默认值。从该 Worker 下一次队列任务生效，不改全局配置。
 
 ## 阅读和压缩
 

@@ -52,7 +52,7 @@ class Sessions:
                         worker = decision.available_name(space, name, "执行")
                         space.db.execute(
                             "INSERT INTO agents(name,sid,owner_sid,worker_model,worker_effort) VALUES(?,?,?,?,?)",
-                            (worker, uid(), sid, "gpt-6-luna", "high"),
+                            (worker, uid(), sid, "gpt-6-luna", "xhigh"),
                         )
                 if goal and goal.get("patrol"):
                     watch = goal["patrol"]
@@ -184,7 +184,7 @@ class Sessions:
             )
             if owner_sid == source["sid"] and source["memory"]:
                 space.db.execute("UPDATE agents SET worker_model=?,worker_effort=? WHERE name=?",
-                                 ("gpt-6.3-astra", json.loads(source["memory"])["effort"], new))
+                                 (long_memory.MODEL, json.loads(source["memory"])["effort"], new))
             agent = dict(space.agent(new))
             space.archive.bind(agent)
         space.loaded.add(tid)

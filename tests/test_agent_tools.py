@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from test_chat_tools import peers
 
-from kokoro.core import delivery
+from kokoro.core import agent_tools, delivery
 from kokoro.core.space import Space
 from kokoro.errors import RequestError
 
@@ -79,6 +79,36 @@ class AgentTools(unittest.TestCase):
             self.s.db.execute("UPDATE messages SET rework='active' WHERE state='running'")
         with self.assertRaises(RequestError):
             self.cli("pause", "复核")
+
+    def test_adjust_effort_and_switch_model(self):
+        models = {
+            "gpt-6-luna": {"default": "medium", "efforts": ["low", "xhigh"]},
+            "gpt-6.3-astra": {"default": "high", "efforts": ["medium", "high"]},
+        }
+        self.enterContext(patch.object(agent_tools, "models", return_value=models))
+        with self.assertRaises(RequestError):
+            self.cli("set-effort", "复核", "low")
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET thread='pinned' WHERE sid=?", (self.worker,))
+        self.cli("set-model", "复核", "gpt-6-luna", "--effort", "xhigh")
+        self.cli("set-effort", "复核", "low")
+        self.assertEqual(self.cli("context", "复核")["next_effort"], "low")
+        self.cli("set-model", "复核", "gpt-6.3-astra", "--effort", "high")
+        for who in ("复核", "旁观", "@me"):
+            with self.assertRaises(RequestError):
+                self.cli("set-effort", who, "xhigh")
+        worker = self.s.by_sid(self.worker)
+        self.assertEqual((worker["thread"], worker["worker_model"], worker["worker_effort"]),
+                         ("pinned", "gpt-6.3-astra", "high"))
+        main = self.s.action(dict(action="create", name="本体", memory={"identity": "保留"}))
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET thread=NULL WHERE sid=?", (self.owner,))
+        self.active("本体")
+        self.cli("set-effort", "@me", "medium")
+        self.assertEqual(self.cli("context")["next_effort"], "medium")
+        self.assertEqual(json.loads(self.s.by_sid(main["sid"])["memory"])["identity"], "保留")
+        with self.assertRaises(RequestError):
+            self.cli("set-model", "@me", "gpt-6-luna")
 
     def test_pause_restart_resume(self):
         self.cli("pause", "复核")

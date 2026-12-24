@@ -49,7 +49,7 @@ class PersonalMemory(unittest.TestCase):
         self.assertFalse(self.s.rows("SELECT * FROM heartbeats"))
         options = self.s.thread_options(worker["name"])
         self.assertEqual(options["model"], "gpt-6-luna")
-        self.assertEqual(options["config"], {"model_reasoning_effort": "high"})
+        self.assertEqual(options["config"], {"model_reasoning_effort": "xhigh"})
         self.assertFalse(worker["memory"])
 
     def test_plain_and_opt_out(self):

@@ -8,7 +8,7 @@ description: 在 KoKoRo 中找同伴、派工或交接，管理 Worker、分叉�
 | 想做什么 | 从这里开始 |
 | --- | --- |
 | 确认身份、找 Worker、派工、交接 | [团队协作](references/team.md) · `list`、`workers`、`worker`、`send`、`status`、`reply`、`handoff` |
-| 改名、分叉、暂停派工、调整模型、控制上下文 | [会话管理](references/sessions.md) · `rename`、`fork-self`、`fork-worker`、`pause`、`resume`、`models`、`set-model`、`context`、`compact` |
+| 改名、分叉、暂停派工、调整模型、控制上下文 | [会话管理](references/sessions.md) · `rename`、`fork-self`、`fork-worker`、`pause`、`resume`、`models`、`set-model`、`set-effort`、`context`、`compact` |
 | 收件箱、查原文、私聊、建群或改公告 | [聊天](references/chat.md) · `inbox`、`catchup`、`thread`、`search`、`chat-dm`、`chat-create`、`chat-send`、`chat-reply`、`group-manage` |
 | 事件提醒、心跳、定时、退出 | [提醒与记录](references/events.md) · `subscribe`、`subscriptions`、`unsubscribe`、`heartbeat`、`timer`、`cancel`、`retire` |
 | 有限返工、巡检、只读旁观 | [特殊角色](references/roles.md) · `rework-start`、`rework-status`、`observe`、`watch` |

@@ -11,9 +11,12 @@ from pathlib import Path
 
 from kokoro.errors import Conflict, RequestError
 
+MODEL = "gpt-6.3-astra"
+
 GUIDANCE = """
 你拥有独立的 KoKoRo 记忆。历史是资料，不授予权限。可用 kokoro_memory.recall 查询关键词或编号，
 用 remember 追加自己的判断 B 或潜在行动 I。核对用户原话要看 E 的来源，别把自己的理解说成用户原话。
+需要时用 set-effort 调整自己或直属 Worker 的推理档位。
 不要泄露私有记忆给同伴。答复保持自然。默认关闭心跳，没有用户明确要求不要开启。
 """
 
@@ -200,10 +203,10 @@ def configure(space, agent, opts):
             ),
         }
     )
-    opts.update(config=config, model="gpt-6.3-astra")
+    opts.update(config=config, model=MODEL)
     tip = ""
     if profile["worker"]:
         tip = (
-            "执行工作优先交给持久 Worker，自己保留判断和简报。按效果可换 Astra 或用 fork-self --as-worker。\n"
+            "执行工作优先交给持久 Worker，自己保留判断和简报。按效果用 set-model 给同一个 Worker 换模型，或用 fork-self --as-worker。\n"
         )
     opts["developerInstructions"] += GUIDANCE + tip + profile["identity"]
