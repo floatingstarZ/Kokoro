@@ -142,6 +142,7 @@ function render(){
   replace("version",data.web_version?"v"+data.web_version+" · Web":"Web");
   document.title=(a?a.name+" · ":"")+"KoKoRo";
   if(a&&sessionStorage.getItem("agent:"+data.cwd)!==a.sid)sessionStorage.setItem("agent:"+data.cwd,a.sid);
+  if(a&&location.hash.startsWith("#agent=")&&new URLSearchParams(location.hash.slice(1)).has("memory")&&!$("dialog").open)openMemory(a);
   if(a&&(!location.hash||location.hash.startsWith("#agent="))){
     const hash=agentHash(a.sid,inCLI,replyFocus);
     if(location.hash!==hash)history.replaceState(null,"",hash);
@@ -376,6 +377,7 @@ document.addEventListener("click",async e=>{
     document.querySelector(`[data-fold="${fold}"]`)?.focus({preventScroll:true});
     return;
   }
+  if(el.dataset.memory)return openMemory(data.bySid.get(el.dataset.memory));
   if(el.dataset.logTab)return openTab(el.dataset.logTab,0,false);
   if(el.dataset.menu)return openMenu(el);
   if(el.dataset.goal)return showGoal(el.dataset.goal);
@@ -512,7 +514,7 @@ function routeView(){
     const params=new URLSearchParams(location.hash.slice(1));
     const sid=params.get("agent");
     if(sid&&sid!==selected)selectAgent(sid);
-    inCLI=params.get("view")!=="log";
+    inCLI=params.get("view")!=="log"&&!params.has("memory");
     replyFocus=!inCLI&&/^[1-9]\d{0,14}$/.test(params.get("reply"))?Number(params.get("reply")):0;
     replyScroll=replyFocus?"locate":"";
     if(!inCLI)cli.close();

@@ -13,6 +13,7 @@ from kokoro.codex import memory_io
 from kokoro.core import agent_tools, long_memory
 from kokoro.core.space import Space
 from kokoro.errors import RequestError
+from kokoro.web.memory import snapshot
 
 
 class PersonalMemory(unittest.TestCase):
@@ -133,6 +134,49 @@ class PersonalMemory(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     memory_io.call(self.db, "recall", dict(query="#1"))
         self.assertEqual(self.db.execute("SELECT count(*) FROM node").fetchone()[0], 4)
+
+    def test_read_only_history(self):
+        self.create()
+        sid = self.agent["sid"]
+        initial = len(self.s.agents())
+        self.assertEqual(snapshot(self.s, sid)["events"], [])
+        with patch.object(memory_io, "associate", side_effect=[[], [1, 2, 2, 99], TimeoutError()]):
+            self.hook("first", "回到起点")
+            memory_io.call(self.db, "remember", dict(kind="B", text="A" * 700))
+            self.hook("second", "第二次")
+            self.hook("third", "超时")
+        view = snapshot(self.s, sid)
+        self.assertEqual(view["counts"], {"B": 1, "E": 3})
+        timeout, hit, empty = view["events"]
+        self.assertEqual(timeout["status"], "TimeoutError")
+        self.assertEqual([x["id"] for x in hit["hits"]], [1, 2])
+        self.assertTrue(hit["hits"][1]["clipped"])
+        self.assertEqual((empty["status"], empty["hits"]), ("ok", []))
+        self.assertEqual(len(self.s.agents()), initial)
+        self.assertFalse(self.s.rows("SELECT * FROM messages"))
+        for key in (self.s.agent("本体-执行")["sid"], None, "../", 42):
+            with self.assertRaises(RequestError):
+                snapshot(self.s, key)
+        with self.assertRaises(RequestError):
+            self.s.action(dict(action="memory-view", sid=sid), sender="本体-执行")
+        self.s.sessions.rename(sid, "新名")
+        self.assertEqual(snapshot(self.s, sid)["counts"], view["counts"])
+        (self.path / "graph.db").rename(self.path / "absent")
+        with self.assertRaises(RequestError):
+            snapshot(self.s, sid)
+        self.assertFalse((self.path / "graph.db").exists())
+
+    def test_memory_legacy_and_limit(self):
+        self.create()
+        with self.db:
+            for i in range(25):
+                long_memory.add(self.db, str(i), "E", "旧输入", "当前输入")
+            last = dict(event=25, ids=[1], status="ok", ms=50)
+            self.db.execute("INSERT INTO meta VALUES('last',?)", (json.dumps(last),))
+        view = snapshot(self.s, self.agent["sid"])
+        self.assertEqual(len(view["events"]), 20)
+        self.assertEqual(view["events"][0]["hits"][0]["id"], 1)
+        self.assertEqual(view["events"][-1]["status"], "unknown")
 
     def test_optional_fork(self):
         self.create()

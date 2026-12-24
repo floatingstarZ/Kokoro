@@ -25,6 +25,7 @@ from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import BUNDLED, DATA, LOCAL_CODE, MODULES, PROJECT, WEB_VERSION, machine_dir
 from kokoro.web.build import WebBuild, digest
 from kokoro.web.system_stats import SystemStats
+from kokoro.web import memory
 
 HERE = Path(__file__).resolve().parent / "static"
 ASSETS = HERE / "vendor"
@@ -240,6 +241,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise Conflict("端口已切换到其他工作目录，请重新打开对应 Space")
             if self.path == "/api" and data.get("action") == "web-version":
                 return self.respond(dict(version=WEB_VERSION, **self.server.build.check(WEB_FILES)))
+            if self.path == "/api" and data.get("action") == "memory-view":
+                return self.respond(memory.snapshot(space, data.get("sid")))
             if self.path == "/api" and data.get("action") == "preferences":
                 return self.respond(preference_notes(space))
             if self.path == "/api" and data.get("action") == "history_search":

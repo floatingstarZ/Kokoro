@@ -132,7 +132,8 @@ def hook(db, data, home, folder):
         if status == "ok":
             db.execute("UPDATE meta SET value=? WHERE key='ack'", (e,))
         result = dict(event=e, status=status, ids=selected, ms=round((time.monotonic() - start) * 1000))
-        db.execute("INSERT OR REPLACE INTO meta VALUES('last',?)", (json.dumps(result),))
+        db.executemany("INSERT OR REPLACE INTO meta VALUES(?,?)",
+                       [(key, json.dumps(result)) for key in ("last", f"recall:{e}")])
     if selected:
         msg = (
             "历史候选编号："

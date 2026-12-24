@@ -31,7 +31,7 @@ function originLabel(a,role){
 function agentRow(a,role,count,expanded,nested,blocked,partial){
   const label=esc(a.name),origin=originLabel(a,role);
   const warning=goalBlockCount(blocked,partial);
-  const toggle=(expanded?"收起":"展开")+"「"+label+"」的 "+count+" 个子会话";
+  const toggle=(expanded?"收起":"展开")+"「"+label+"」的 "+count+(a.memory?" 个关联项":" 个子会话");
   return `<div class="agent-row ${selected===a.sid?"active":""}">
     <button class="agent" data-sid="${a.sid}" title="${label}${origin?" · "+esc(origin):""}">${avatar(a.name)}
       <span class="identity${a.sid!==selected&&drafts.get(a.sid)?" hasDraft":""}"><b>${label}</b>${status(a)}
@@ -43,6 +43,55 @@ function agentRow(a,role,count,expanded,nested,blocked,partial){
     ${a.goal?`<button class="goalJump" data-goal="${esc(a.sid)}" aria-label="查看${label}的团队进展">
       ${goalLabel(a,a.goal.paused?"已暂停 ":"进展 ")}${warning?`<span>阻塞 ${warning}</span>`:""}${icon("chevron")}</button>`:""}</div>`;
 }
+function memoryRow(a){
+  return `<div class="node memoryLink"><div class="agent-row">
+    <button class="agent" data-memory="${esc(a.sid)}" aria-label="查看 ${esc(a.name)} 的记忆助手">
+      <span class="avatar">${icon("memoryIcon")}</span>
+      <span class="identity"><b>${esc(a.name)}-记忆</b>
+      <small><span>记忆助手</span>Luna · low</small></span>${icon("chevron")}</button>
+  </div></div>`;
+}
+
+function memoryEntry(entry,first){
+  const done=entry.status==="ok";
+  const label=done?(entry.hits.length?"联想 "+entry.hits.length+" 条":"没有相关记忆"):
+    ({running:"联想中",unknown:"无结果记录",TimeoutError:"联想超时"}[entry.status]||"联想未完成");
+  const duration=Number.isFinite(entry.ms)?" · "+(entry.ms/1000).toFixed(2)+" 秒":"";
+  return `<details class="recallEvent" ${first?"open":""}>
+    <summary><span><time>#${esc(entry.id)} · ${stamp(entry.ts)}</time><b>${esc(label)}${duration}</b></span>
+      <span class="stimulus">${esc(entry.body)}${entry.clipped?"…（节选）":""}</span></summary>
+    <div class="recallHits">${entry.hits.map(n=>`<div><strong>#${esc(n.id)} · ${esc(n.kind)} · ${esc(n.source)}</strong>
+      <div>${esc(n.body)}${n.clipped?"…（节选）":""}</div></div>`).join("")||
+      `<p>${done?"本轮没有向本体提示旧记录。":"本轮没有可展示的联想结果。"}</p>`}</div>
+  </details>`;
+}
+
+function openMemory(a){
+  if(!a?.memory)return;
+  show(a.name+"-记忆",`<section id="memoryPanel">
+    <div class="memHead">${icon("memoryIcon")}<strong>记忆助手</strong> Luna · low <span>只读</span>
+      <button type="button">刷新</button></div>
+    <div class="memBody" aria-live="polite"></div></section>`,"");
+  const panel=$("memoryPanel"),body=panel.querySelector(".memBody"),button=panel.querySelector("button");
+  async function load(){
+    button.disabled=true;
+    body.textContent="正在读取记忆…";
+    try{
+      const {counts,events,usage}=await api({action:"memory-view",sid:a.sid});
+      const cost=chatUsage.line(chatUsage.estimate(usage));
+      panel.querySelector(".memHead span").textContent="只读 · "+(events[0]?.status==="running"?"联想中":"按需唤醒");
+      body.innerHTML=`<div class="memStats">${[["E","经历"],["B","认知"],["I","意向"]].map(([k,label])=>
+        `<div><span>${k} · ${label}</span><b>${esc(counts[k]||0)}</b></div>`).join("")}</div>
+        ${cost?`<div class="memCost">记忆线程累计 · ${esc(cost)}（API 估算）</div>`:""}
+        <h3>最近联想</h3><p>最多显示最近 20 次输入。提示给本体的记忆不一定被采用。</p>
+        ${events.map((e,i)=>memoryEntry(e,!i)).join("")||"<p>还没有联想记录。首次直接向本体提问时会唤醒记忆助手。</p>"}`;
+    }catch(e){body.textContent=e.message}
+    finally{button.disabled=false}
+  }
+  button.onclick=load;
+  load();
+}
+
 function agentList(){
   const q=$("search").value.trim().toLowerCase();
   const hidden=q?searchFolded:folded;
@@ -70,7 +119,9 @@ function agentList(){
         else n.blocked=(n.blocked||0)+1;
       }
     }
-    if(!q||node.a.name.toLowerCase().includes(q)){
+    const match=node.a.name.toLowerCase().includes(q);
+    node.memory=node.a.memory&&(match||(node.a.name+"-记忆 记忆助手 luna").toLowerCase().includes(q));
+    if(match||node.memory){
       for(let n=node;n&&!n.visible;n=n.parent)n.visible=true;
     }
     if(node.a.pinned){
@@ -88,13 +139,14 @@ function agentList(){
     if(!node.parent)(node.a.closed_at?closed:open).push(node);
   }
   function group(list,depth=0){
-    return list.sort((a,b)=>b.pinned-a.pinned).map(({a,children,containsSelection,blocked,partial})=>{
+    return list.sort((a,b)=>b.pinned-a.pinned).map(({a,children,containsSelection,blocked,partial,memory})=>{
       const visible=children.filter(n=>n.visible);
       const expanded=!hidden.has(a.sid);
       const role=roleOf(a);
-      const row=agentRow(a,role,visible.length,expanded,depth>0 && depth<=visibleDepth,blocked,partial);
-      const branch=visible.length && expanded
-        ? `<div class="branches${depth>=visibleDepth?" deep":""}" role="group" aria-label="${esc(a.name)} 的子会话">${group(visible,depth+1)}</div>`:"";
+      const count=visible.length+Number(!!memory);
+      const row=agentRow(a,role,count,expanded,depth>0 && depth<=visibleDepth,blocked,partial);
+      const branch=count && expanded
+        ? `<div class="branches${depth>=visibleDepth?" deep":""}" role="group" aria-label="${esc(a.name)} 的子会话">${group(visible,depth+1)}${memory?memoryRow(a):""}</div>`:"";
       return `<div class="node${role&&role!==roles.fork?" "+role.tone:""}${containsSelection?" ancestor":""}">${row}${branch}</div>`;
     }).join("");
   }
@@ -144,7 +196,7 @@ function details(a){
   if(data.shared)fields["会话目录"]=data.shared+"/agents/"+a.name;
   if(a.patrol_sid)fields["下次巡检"]=a.patrol_due?stamp(a.patrol_due):"已停止";
   if(a.closed_at)fields["关闭时间"]=stamp(a.closed_at);
-  const links=[];
+  const links=a.memory?[`<button type="button" data-memory="${esc(a.sid)}">${icon("memoryIcon")}记忆助手 · ${esc(a.name)}-记忆</button>`]:[];
   for(const x of data.agents){
     const role=treeRoles.find(r=>x.sid===a[r.key+"_sid"]||x[r.key+"_sid"]===a.sid);
     if(!role)continue;
