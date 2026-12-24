@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import signal
 import sqlite3
 import subprocess
@@ -39,17 +40,26 @@ class Devices:
         self.db.execute("CREATE TABLE IF NOT EXISTS seen (nonce BLOB PRIMARY KEY, ts INTEGER)")
         row = self.db.execute("SELECT data FROM device WHERE id=1").fetchone()
         self.device = json.loads(row[0]) if row else {"status": "unpaired"}
-        if self.device.get("config"):
-            config = self.device["config"]
-            if config["endpoint"] != relay["endpoint"] or config.get("hostKey") != relay.get("hostKey"):
-                raise ValueError("中继已变更，请先用原配置解除配对")
-            self.start(config)
+        if config := self.device.get("config"):
+            try:
+                if config["endpoint"] != relay["endpoint"] or config.get("hostKey") != relay.get("hostKey"):
+                    raise ValueError("中继已变更，请先用原配置解除配对")
+                if relay.get("fallback") and config.get("fallback", {}).get("endpoint") != relay["fallback"]["endpoint"]:
+                    raise ValueError("备用入口已变更，请先用原配置解除配对")
+                self.start(config)
+            except Exception:
+                self.db.close()
+                raise
 
     def start(self, config):
         link = DeviceLink(self.handle, [base64.b64decode(k) for k in config["keys"]])
         link.channel = config["channel"]
         self.link = link
         if config["endpoint"].endswith("/link"):
+            # An unreachable broker must never block the LAN listener, pairing, or admin page.
+            if self.relay.get("fallback"):
+                self.client = self.dial(link, topic=config["fallback"]["channel"],
+                                        wait=False, **self.relay["fallback"])
             return
         try:
             self.client = self.dial(link, **self.relay)
@@ -88,6 +98,9 @@ class Devices:
                               keys=[base64.b64encode(k).decode() for k in link.keys])
                 if "hostKey" in self.relay:
                     config["hostKey"] = self.relay["hostKey"]
+                if fallback := self.relay.get("fallback"):
+                    # A broker sees its MQTT topic. Never use the SSH credential as that topic.
+                    config["fallback"] = dict(endpoint=fallback["endpoint"], channel="kokoro/" + secrets.token_hex(24))
                 self.start(config)
                 self.pending = config
                 self.qr = segno.make(self.payload(), micro=False).png_data_uri(scale=5)
@@ -104,8 +117,13 @@ class Devices:
                 raise ValueError("设备状态已改变，请刷新")
 
     def payload(self):
-        credentials = {k: self.relay[k] for k in ("user", "password") if k in self.relay}
-        return encode({**self.pending, **credentials}).decode()
+        def credentials(profile):
+            return {k: profile[k] for k in ("user", "password") if k in profile}
+
+        payload = {**self.pending, **credentials(self.relay)}
+        if "fallback" in payload:
+            payload["fallback"] = {**payload["fallback"], **credentials(self.relay["fallback"])}
+        return encode(payload).decode()
 
     def detach(self):
         self.link = self.last_seen = self.pending = None
@@ -222,6 +240,25 @@ def start_direct(manager, port):
     return server
 
 
+def project_api(cwd, root):
+    """Refresh the destination before a request if Web published a new address. Never replay writes."""
+    record = machine_dir(root) / "service.json"
+    stamp = client = None
+
+    def api(action, **kwargs):
+        nonlocal stamp, client
+        current = record.stat().st_mtime_ns
+        if current != stamp:
+            address, state = control(root)
+            if not address or not state.get("runner"):
+                raise ValueError("项目 Web 暂未就绪")
+            client = api_client(address, cwd)
+            stamp = current
+        return client(action, **kwargs)
+
+    return api
+
+
 def main():
     from kokoro.web.phone_admin import start_admin
     p = argparse.ArgumentParser(description=__doc__)
@@ -229,6 +266,7 @@ def main():
     source.add_argument("--relay", type=Path, help="Private WSS MQTT profile")
     source.add_argument("--direct", metavar="WSS_URL", help="Public WSS URL ending in /link")
     source.add_argument("--ssh", metavar="HOST", help="Phone-reachable SSH hostname or IP")
+    p.add_argument("--fallback", metavar="PROFILE", help="SSH backup via private MQTT profile or 'trial' (public test broker)")
     p.add_argument("--bind", help="SSH listen IP (default 127.0.0.1)")
     p.add_argument("--port", type=int, help="Listen port (direct 18781, SSH 18782)")
     source.add_argument("--trial", action="store_true", help="Temporary public broker, non-sensitive testing only")
@@ -236,6 +274,8 @@ def main():
     p.add_argument("--temporary", action="store_true", help="Forget device on exit and stop after eight hours")
     p.add_argument("--usb", action="store_true", help="Provision the debug APK on one trusted Android device")
     args = p.parse_args()
+    if args.fallback is not None and not args.ssh:
+        p.error("--fallback 仅用于 --ssh")
     if args.bind is not None and not args.ssh:
         p.error("--bind 仅用于 --ssh")
     if args.port is not None and (not (args.direct or args.ssh) or not 1 <= args.port <= 65535):
@@ -262,10 +302,14 @@ def main():
                 except ImportError:
                     p.error("请先安装手机依赖 pip install '.[phone]'")
                 relay, key = ssh_config(args.ssh, args.port or 18782, None if temporary else directory / "ssh.key")
+                if args.fallback:
+                    if args.fallback == "trial":
+                        print("试用公共中继，订阅者可见密文和流量。请勿用于敏感项目。", flush=True)
+                    relay["fallback"] = relay_config(None if args.fallback == "trial" else Path(args.fallback))
             else:
                 relay = direct_config(args.direct) if args.direct is not None else relay_config(args.relay)
             manager = Devices(":memory:" if temporary else directory / "devices.sqlite",
-                              relay, api_client(address, cwd))
+                              relay, project_api(cwd, root))
             if args.ssh:
                 direct = Tunnel(manager, key, args.bind or "127.0.0.1", args.port or 18782)
             elif args.direct:

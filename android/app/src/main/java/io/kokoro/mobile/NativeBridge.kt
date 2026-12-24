@@ -1,6 +1,9 @@
 package io.kokoro.mobile
 
 import android.app.Activity
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -27,7 +30,13 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
     private val rx = key(1)
     private val random = SecureRandom()
     private val worker = Handler(HandlerThread("KoKoRoRelay").apply { start() }.looper)
-    internal val ssh = settings.getString("endpoint").startsWith("ssh://")
+    private val backup = settings.optJSONObject("fallback")
+    private val networks = activity.getSystemService(ConnectivityManager::class.java)
+    private var network: Network? = null
+    private var generation = 0
+    @Volatile internal var route = "连接中"
+        private set
+    private val ssh = settings.getString("endpoint").startsWith("ssh://")
     private var relay: PhoneLink? = null
     private var paired = false
     @Volatile private var closed = false
@@ -55,6 +64,10 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
                 val body = JSONObject(json)
                 require(body.getString("action") in setOf("list", "state", "send", "goal-pause", "goal-resume"))
                 if (calls.size >= 32) return@post reject(id, "请求过多，请稍后重试")
+                // Change networks between requests. Never cancel or repeat a pending write.
+                if (backup != null && paired && calls.isEmpty() && network != networks.activeNetwork) {
+                    dropLink()
+                }
                 val call = prepare(id, body)
                 if (paired) relay?.publish(call.packet)
                 else if (relay == null) connect()
@@ -67,13 +80,58 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
 
     private fun connect() {
         checkEndpoint(settings)
-        trace?.invoke(Stage.CONNECT, 0, attempts)
-        attempts++
-        val failed: (String) -> Unit = { reason ->
-            if (!retryRead(calls.values.singleOrNull())) disconnect(reason)
+        if (backup != null) network = networks.activeNetwork
+        val cellular = network?.let { networks.getNetworkCapabilities(it) }
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        dial(useBackup = cellular, alternate = backup != null)
+    }
+
+    private fun dial(useBackup: Boolean, alternate: Boolean) {
+        val current = ++generation
+        fun active() = !closed && current == generation
+        val direct = ssh && !useBackup
+        route = if (direct) "SSH 隧道" else if (useBackup) "跨网中继" else "加密连接"
+        trace?.invoke(Stage.CONNECT, 0, attempts++)
+        fun fail(reason: String) {
+            if (!active()) return
+            if (alternate && !paired) {
+                // Only the pair handshake has left the phone. Generate a fresh nonce on the next path.
+                dropLink()
+                calls.entries.removeAll { it.value.id == null }
+                dial(!useBackup, false)
+            } else if (!retryRead(calls.values.singleOrNull())) {
+                disconnect(if (!paired && backup != null) "直连和中继暂不可用，正在重试" else reason)
+            }
         }
-        relay = if (ssh) SshTunnel(worker, settings, ::handshake, ::receive, failed)
-                else Relay(worker, settings, ::handshake, ::receive, failed)
+        val ready = {
+            if (active()) {
+                handshake()
+                // MQTT QoS 0 can lose the first pair request while the desktop resubscribes.
+                if (useBackup) worker.postDelayed({
+                    if (active() && !paired && calls.entries.removeAll { it.value.id == null }) handshake()
+                }, 2500)
+            }
+            Unit
+        }
+        val message = { packet: ByteString -> if (active()) receive(packet) }
+        try {
+            relay = if (direct) SshTunnel(worker, settings, ready, message, ::fail)
+                    else Relay(worker, if (useBackup) requireNotNull(backup) else settings, ready, message, ::fail)
+        } catch (_: Exception) {
+            return fail("无法建立连接")
+        }
+        if (backup != null) {
+            val timeout = if (direct) 2800L else 9000L
+            worker.postDelayed({ if (active() && !paired) fail("连接暂不可用，正在重试") }, timeout)
+        }
+    }
+
+    private fun dropLink() {
+        generation++
+        relay?.close()
+        relay = null
+        paired = false
+        route = "等待重连"
     }
 
     private fun handshake() {
@@ -112,9 +170,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         val body = call.read ?: return false
         if (closed || !paired || calls.values.singleOrNull() !== call) return false
         calls.clear()
-        relay?.close()
-        relay = null
-        paired = false
+        dropLink()
         try {
             prepare(id, body, retry = true)
             connect()
@@ -157,9 +213,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
 
     private fun disconnect(reason: String, stage: Stage = Stage.LOST) {
         trace?.invoke(stage, 0, (attempts - 1).coerceAtLeast(0))
-        relay?.close()
-        relay = null
-        paired = false
+        dropLink()
         calls.values.forEach { it.id?.let { id -> reject(id, reason) } }
         calls.clear()
         // The next foreground poll opens a fresh connection and authenticates again.
@@ -178,7 +232,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         closed = true
         trace = null
         worker.post {
-            relay?.close()
+            dropLink()
             calls.clear()
             worker.looper.quit()
         }

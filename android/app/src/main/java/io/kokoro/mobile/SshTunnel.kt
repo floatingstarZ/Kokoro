@@ -21,6 +21,15 @@ private val sshEndpoint = Regex("""ssh://([a-zA-Z0-9.-]{1,253}|\[[0-9a-fA-F:]{2,
 
 internal fun checkEndpoint(config: JSONObject) {
     val endpoint = config.getString("endpoint")
+    if (config.has("fallback")) {
+        require(endpoint.startsWith("ssh://"))
+        val backup = config.getJSONObject("fallback")
+        require(backup.keys().asSequence().all { it in setOf("endpoint", "channel", "user", "password") })
+        require(backup.getString("endpoint").endsWith("/mqtt"))
+        require(backup.getString("channel").matches(Regex("kokoro/[0-9a-f]{48}")))
+        require(backup.getString("channel") != config.getString("channel"))
+        checkEndpoint(backup)
+    }
     if (endpoint.startsWith("ssh://")) {
         val match = requireNotNull(sshEndpoint.matchEntire(endpoint))
         require(match.groupValues[2].toInt() in 1..65535)

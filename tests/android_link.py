@@ -5,11 +5,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import uuid
 import zlib
 
-from kokoro.web.android import Devices, relay_config
+from kokoro.web.android import Devices, project_api, relay_config
 from kokoro.web.phone import encode
 
 
@@ -105,6 +105,21 @@ class Android(unittest.TestCase):
         self.start()
         self.assertIsNone(self.manager.link.exchange(self.last))
         self.api.assert_called_once()
+
+    def test_rediscover_web_without_resending(self):
+        root = self.db.parent
+        record = root / "service.json"
+        record.touch()
+        old, new = Mock(side_effect=ConnectionError), Mock(return_value={"ok": True})
+        with patch("kokoro.web.android.control", side_effect=[("old", {"runner": True}), ("new", {"runner": True})]), \
+                patch("kokoro.web.android.api_client", side_effect=[old, new]):
+            api = project_api(root, root)
+            with self.assertRaises(ConnectionError):
+                api("send", sid="a")
+            os.utime(record, (1000, 1000))
+            self.assertTrue(api("list")["ok"])
+            old.assert_called_once_with("send", sid="a")
+            new.assert_called_once_with("list")
 
     def test_private_profile(self):
         profile = self.db.with_suffix(".json")

@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() {
                 if (web == null) finish()
                 else AlertDialog.Builder(this@MainActivity)
-                    .setTitle(if (bridge?.ssh == true) "设备管理 · SSH 隧道" else "设备管理")
+                    .setTitle(bridge?.route?.let { "设备管理 · $it" } ?: "设备管理")
                     .setMessage("退出到后台会关闭当前连接。未发送的草稿不会保留。")
                     .apply { diagnostics?.let { setView(it.toggle()) } }
                     .setNegativeButton("返回对话", null)
@@ -180,7 +180,7 @@ class MainActivity : ComponentActivity() {
         try {
             require(raw.length in 1..4096)
             val data = JSONObject(raw)
-            require(data.keys().asSequence().all { it in setOf("endpoint", "channel", "keys", "user", "password", "hostKey") })
+            require(data.keys().asSequence().all { it in setOf("endpoint", "channel", "keys", "user", "password", "hostKey", "fallback") })
             checkEndpoint(data)
             require(data.getString("channel").matches(Regex("kokoro/[0-9a-f]{48}")))
             val keys = data.getJSONArray("keys")

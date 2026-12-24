@@ -42,7 +42,9 @@ class PhoneTunnel(unittest.IsolatedAsyncioTestCase):
         if self.tunnel:
             self.tunnel.shutdown()
             self.tunnel = None
+        if self.manager:
             self.manager.close()
+            self.manager = None
 
     def tearDown(self):
         self.stop()
@@ -138,6 +140,59 @@ class PhoneTunnel(unittest.IsolatedAsyncioTestCase):
                 writer.write(size.to_bytes(4, "big"))
                 self.assertEqual(await asyncio.wait_for(reader.read(1), 2), b"")
         self.api.assert_not_called()
+
+    def fallback(self):
+        self.stop()
+        cfg, _ = ssh_config("localhost", 18782, self.root/"host")
+        cfg["fallback"] = dict(endpoint="wss://example.invalid/mqtt", user="demo", password="example")
+        dial = Mock()
+        self.manager = Devices(self.root/"devices.sqlite", cfg, self.api, dial)
+        self.manager.action("pair")
+        return cfg, dial, json.loads(self.manager.payload())
+
+    def test_independent_topics_and_credentials(self):
+        config, dial, qr = self.fallback()
+        backup = qr["fallback"]
+        self.assertNotEqual(backup["channel"], qr["channel"])
+        self.assertNotIn("password", qr)
+        self.assertNotIn("password", self.manager.pending["fallback"])
+        self.assertEqual(backup["password"], "example")
+        dial.assert_called_once_with(self.manager.link, topic=backup["channel"], wait=False, **config["fallback"])
+        self.manager.action("pair")
+        self.assertNotEqual(backup["channel"], json.loads(self.manager.payload())["fallback"]["channel"])
+        dial.return_value.disconnect.assert_called_once()
+
+    async def test_shared_permissions_and_replay_guard(self):
+        config, dial, qr = self.fallback()
+        self.tx, self.rx = (AESGCM(base64.b64decode(key)) for key in qr["keys"])
+        self.token = qr["channel"]
+        backup = dial.call_args.args[0]
+        self.assertIsNotNone(backup.exchange(self.packet("pair")))
+        self.tunnel = await asyncio.to_thread(Tunnel, self.manager, self.key, "127.0.0.1", 0)
+        async with self.connect() as client:
+            stream = await client.open_connection("127.0.0.1", 18781)
+            self.assertIn("只读", (await self.call(stream, self.packet("send")))["error"])
+            self.manager.action("write")
+            packet = self.packet("send", text="single", request_id="b"*32)
+            self.assertTrue((await self.call(stream, packet))["ok"])
+            self.assertIsNone(backup.exchange(packet))
+            self.api.assert_called_once()
+            self.manager.action("revoke")
+            self.assertIsNone(self.manager.current_link())
+            dial.return_value.disconnect.assert_called_once()
+
+    def test_background_reconnect_does_not_rotate_keys(self):
+        config, dial, qr = self.fallback()
+        self.tx, self.rx = (AESGCM(base64.b64decode(key)) for key in qr["keys"])
+        self.manager.link.exchange(self.packet("pair"))
+        self.stop()
+        with self.assertRaisesRegex(ValueError, "备用入口"):
+            Devices(self.root/"devices.sqlite", dict(config, fallback={"endpoint": "wss://other.invalid/mqtt"}), self.api, dial)
+        second = Devices(self.root/"devices.sqlite", config, self.api, dial)
+        self.addCleanup(second.close)
+        self.assertEqual(dial.call_args.kwargs["topic"], qr["fallback"]["channel"])
+        self.assertEqual(second.link.channel, qr["channel"])
+        self.assertEqual(second.device["id"], self.device)
 
     def test_config(self):
         self.assertEqual(ssh_config("::1", 22, None)[0]["endpoint"], "ssh://[::1]:22/link")
