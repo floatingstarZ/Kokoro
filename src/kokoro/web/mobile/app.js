@@ -146,7 +146,7 @@ async function refresh(poll=false){
       input.value="";
       showFrame();
       $("latest").hidden=true;
-      main.textContent="等待电脑连接 · 如已解除，请重新配对";
+      main.textContent="等待电脑连接 · 如已解除，请重新登录";
     }
     notice(e.message+" · 点此重连");
   }finally{

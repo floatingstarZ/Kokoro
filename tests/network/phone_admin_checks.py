@@ -1,6 +1,5 @@
-"""Isolated loopback tests. No device, saved credentials, real QR, or existing Space."""
+"""Isolated loopback tests. No device, saved credentials, real passwords, or existing Space."""
 
-import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 from http.client import HTTPConnection
@@ -11,33 +10,26 @@ import os
 from pathlib import Path
 import re
 import socket
-import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
-import zlib
 
 from kokoro.web.phone_admin import start_admin
 
 
-def pixel(value=255):
-    """Make a one-pixel PNG entirely in memory."""
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0))
-           + chunk(b"IDAT", zlib.compress(bytes([0, value]))) + chunk(b"IEND", b""))
-    return "data:image/png;base64," + base64.b64encode(png).decode()
-
-
 class FakeManager:
     def __init__(self):
-        self.state = dict(name="测试手机", status="unpaired", last_seen=None, write=False, qr=pixel())
+        self.state = dict(name="测试手机", status="unpaired", last_seen=None, write=False, username=None, can_login=True)
         self.actions = []
         self.reads = 0
         self.error = None
+
+    def create_account(self):
+        self.actions.append("account")
+        self.state["username"] = "demo" + str(len(self.actions))
+        return {"username": self.state["username"], "password": "test-password-" + str(len(self.actions))}
 
     def snapshot(self):
         self.reads += 1
@@ -51,7 +43,7 @@ class FakeManager:
             self.state["write"] = name == "write"
         elif name in ("pause", "resume", "revoke"):
             self.state["status"] = {"pause": "paused", "resume": "active", "revoke": "revoked"}[name]
-        elif name != "pair":
+        else:
             raise AssertionError("unexpected command")
 
 
@@ -111,7 +103,7 @@ class PhoneAdmin(unittest.TestCase):
         policy = response.getheader("Content-Security-Policy")
         self.assertIn("frame-ancestors 'none'", policy)
         self.assertIn("default-src 'none'", policy)
-        if path != "/api/pair" or response.status != 200:
+        if path != "/api/account" or response.status != 200:
             self.assertFalse(b"data:image/png;base64," in data)
         return response.status, data, policy
 
@@ -119,8 +111,8 @@ class PhoneAdmin(unittest.TestCase):
         status, data, _ = self.request("POST", "/api/" + name)
         self.assertEqual(status, expected)
         result = json.loads(data)
-        if name != "pair" or status != 200:
-            self.assertFalse("qr" in result)
+        if name != "account" or status != 200:
+            self.assertFalse("password" in result)
         return result
 
     def untouched(self):
@@ -135,7 +127,7 @@ class PhoneAdmin(unittest.TestCase):
         nonce = re.search(r"script-src 'nonce-([\w-]+)'", policy)[1]
         self.assertEqual(page.count(f'nonce="{nonce}"'.encode()), 2)
         self.assertIn("connect-src 'self'", policy)
-        self.assertIn("img-src data:", policy)
+        self.assertNotIn("img-src data:", policy)
         self.assertNotEqual(policy, self.request("GET", "/")[2])
         self.untouched()
 
@@ -153,11 +145,11 @@ class PhoneAdmin(unittest.TestCase):
         self.untouched()
 
     def test_no_management_by_get_or_other_verbs(self):
-        for path in ("/api/snapshot", "/api/pair", "/api/write", "/api/revoke", "/?key=invalid",
+        for path in ("/api/snapshot", "/api/account", "/api/write", "/api/revoke", "/?key=invalid",
                      "/admin.html", "/mobile/admin.html", "/../phone_admin.py"):
             self.assertEqual(self.request("GET", path, self.auth)[0], 404)
         for method in ("HEAD", "PUT", "DELETE", "OPTIONS", "PATCH", "TRACE"):
-            self.assertGreaterEqual(self.request(method, "/api/pair")[0], 400)
+            self.assertGreaterEqual(self.request(method, "/api/account")[0], 400)
         self.untouched()
 
     def test_all_routes_require_a_single_key_and_explicit_same_origin(self):
@@ -173,7 +165,7 @@ class PhoneAdmin(unittest.TestCase):
         for value in ("null", self.origin + "/", self.origin + ".invalid", "https://" + self.host,
                       "http://localhost:" + str(self.server.server_port), "http://127.0.0.1:1"):
             invalid.append([host, ("Origin", value), key])
-        for name in ("snapshot", "pair", "write", "readonly", "pause", "resume", "revoke"):
+        for name in ("snapshot", "account", "write", "readonly", "pause", "resume", "revoke"):
             for index, headers in enumerate(invalid):
                 with self.subTest(name=name, case=index):
                     self.assertEqual(self.request("POST", "/api/" + name, headers)[0], 403)
@@ -188,15 +180,15 @@ class PhoneAdmin(unittest.TestCase):
         self.untouched()
 
     def test_bodyless_exact_routes_only(self):
-        for path in ("/", "/api/", "/api/send", "/api/pair/", "/api/pair?x=1", "/api/%70air",
-                     "/api/PAIR", "//api/pair", self.origin + "/api/pair"):
+        for path in ("/", "/api/", "/api/send", "/api/account/", "/api/account?x=1", "/api/%61ccount",
+                     "/api/ACCOUNT", "//api/account", self.origin + "/api/account"):
             self.assertGreaterEqual(self.request("POST", path)[0], 400)
         for extra in ([("Content-Length", "1")], [("Content-Length", "-1")], [("Content-Length", "00")],
                       [("Content-Length", "0")] * 2, [("Content-Length", "99999999999")],
                       [("Transfer-Encoding", "chunked")], [("Expect", "100-continue")]):
-            self.assertEqual(self.request("POST", "/api/pair", self.auth + extra)[0], 403)
+            self.assertEqual(self.request("POST", "/api/account", self.auth + extra)[0], 403)
         headers = self.auth + [("Content-Length", "2"), ("Content-Type", "application/json")]
-        self.assertEqual(self.request("POST", "/api/pair", headers, b"{}")[0], 403)
+        self.assertEqual(self.request("POST", "/api/account", headers, b"{}")[0], 403)
         self.untouched()
 
     def test_idle_browser_preconnection_does_not_block_requests(self):
@@ -237,74 +229,39 @@ class PhoneAdmin(unittest.TestCase):
         for status, seen in (("unpaired", None), ("active", 0), ("paused", 42.5), ("revoked", None)):
             self.manager.state.update(status=status, last_seen=seen)
             result = self.call()
-            self.assertEqual(set(result), {"name", "status", "write", "last_seen", "pairing"})
+            self.assertEqual(set(result), {"name", "status", "write", "last_seen", "username", "can_login"})
             self.assertEqual(result["status"], status)
             self.assertEqual(result["last_seen"], seen)
             self.assertEqual(result["name"], self.manager.state["name"])
-            self.assertFalse(result["pairing"])
+            self.assertIsNone(result["username"])
         self.assertEqual(self.manager.actions, [])
 
-    def test_actions_use_manager_result_and_never_repeat_pair(self):
-        paired = self.call("pair")
-        self.assertTrue(paired.get("qr") == self.manager.state["qr"])
-        self.assertEqual(self.call()["pairing"], paired["pairing"])
+    def test_password_only_returned_on_explicit_creation(self):
+        account = self.call("account")
+        self.assertEqual(account["password"], "test-password-1")
+        for _ in range(3):
+            self.assertEqual(self.call()["username"], account["username"])
+        self.assertEqual(self.manager.actions, ["account"])
+        replacement = self.call("account")
+        self.assertNotEqual(replacement["username"], account["username"])
+        self.assertNotEqual(replacement["password"], account["password"])
+
+    def test_old_pair_endpoint_removed(self):
+        self.assertEqual(self.request("POST", "/api/pair")[0], 404)
+        self.untouched()
+
+    def test_access_controls(self):
         self.manager.state.update(status="active", last_seen=123)
-        self.assertIsNone(self.call()["pairing"])
         self.assertTrue(self.call("write")["write"])
         self.assertFalse(self.call("readonly")["write"])
         self.assertEqual(self.call("pause")["status"], "paused")
         self.assertEqual(self.call("resume")["status"], "active")
         self.assertEqual(self.call("revoke")["status"], "revoked")
-        self.assertEqual(self.manager.actions, ["pair", "write", "readonly", "pause", "resume", "revoke"])
-        self.assertEqual(self.manager.reads, 8)
+        self.assertEqual(self.manager.actions, ["write", "readonly", "pause", "resume", "revoke"])
 
-    def test_superseded_expired_and_completed_pairing(self):
-        first = self.call("pair")["pairing"]
-        second = self.call("pair")["pairing"]
-        self.assertNotEqual(first, second)
-        self.assertEqual(self.call()["pairing"], second)
-        self.manager.state["qr"] = ""
-        self.assertIsNone(self.call()["pairing"])
-        for status in ("active", "paused"):
-            self.manager.state.update(status=status, qr=pixel())
-            self.assertFalse("qr" in self.call("pair"))
-
-    def check_rotation(self, status):
-        first, replacement = pixel(), pixel(0)
-        self.manager.state.update(status=status, qr=first)
-        offered = self.call("pair")
-        self.assertTrue(offered.get("qr") == first)
-        self.assertEqual(self.call()["pairing"], offered["pairing"])
-        # A changed snapshot invalidates the displayed code permanently, even
-        # if the manager later reports the first image again.
-        for image in (replacement, replacement, first, replacement):
-            self.manager.state["qr"] = image
-            state = self.call()
-            self.assertEqual(state["status"], status)
-            self.assertIsNone(state["pairing"])
-            self.assertEqual(self.manager.actions, ["pair"])
-        renewed = self.call("pair")
-        self.assertTrue(renewed.get("qr") == replacement)
-        self.assertNotEqual(offered["pairing"], renewed["pairing"])
-        self.assertEqual(self.call()["pairing"], renewed["pairing"])
-        self.assertEqual(self.manager.actions, ["pair", "pair"])
-
-    def test_unpaired_code_rotation(self):
-        self.check_rotation("unpaired")
-
-    def test_revoked_code_rotation(self):
-        self.check_rotation("revoked")
-
-    def test_reject_non_png_and_malformed_data_without_echo(self):
-        image = pixel()
-        for invalid in (None, "", "https://example.invalid/", "data:image/svg+xml;base64,PHN2Zy8+",
-                        image.replace("png", "jpeg"), image.replace(";base64", ";charset=UTF-8;base64"),
-                        image[:25], image + "\n", image + "==", image + "#", image[:22] + "AAAA",
-                        image[:22] + "A" * 1_000_000):
-            self.manager.state["qr"] = invalid
-            self.assertTrue(bool(self.call("pair", 400).get("error")))
-        self.manager.state["qr"] = image
-        self.assertTrue(self.call("pair").get("qr") == image)
+    def test_secret_not_shown_when_paused(self):
+        self.manager.state.update(status="paused")
+        self.assertNotIn("password", self.call("account"))
 
     def test_manager_error_visible_unexpected_error_private_and_recovery(self):
         self.manager.error = ValueError("设备忙 <b>稍后重试</b>")
@@ -331,8 +288,8 @@ class PhoneAdmin(unittest.TestCase):
             state = original_snapshot()
             if manager.reads == 1:
                 raise RuntimeError("private failure")
-            if manager.actions == ["pair", "pair"]:
-                # Simulate a scan between the second pairing response and the next poll.
+            if manager.actions == ["account", "account"]:
+                # Simulate a login between the second account response and the next poll.
                 manager.state.update(status="active", last_seen=0, name="<b>测试手机</b>" * 8)
             return state
 
@@ -343,21 +300,21 @@ class PhoneAdmin(unittest.TestCase):
 
         manager.snapshot, manager.action = snapshot, action
         self.run_browser()
-        self.assertEqual(manager.actions, ["pair", "pair", "write", "write", "pause", "resume", "readonly", "revoke"])
+        self.assertEqual(manager.actions, ["account", "account", "write", "write", "pause", "resume", "readonly", "revoke"])
 
     def check_browser_rotation(self, status):
         self.manager.state["status"] = status
         original = self.manager.snapshot
 
-        def rotate_after_pair():
+        def rotate_after_issue():
             state = original()
-            if self.manager.actions == ["pair"]:
-                self.manager.state["qr"] = pixel(0)
+            if self.manager.actions == ["account"]:
+                self.manager.state["username"] = "replacement"
             return state
 
-        self.manager.snapshot = rotate_after_pair
+        self.manager.snapshot = rotate_after_issue
         self.run_browser(status)
-        self.assertEqual(self.manager.actions, ["pair", "pair"])
+        self.assertEqual(self.manager.actions, ["account", "account"])
 
     def test_browser_unpaired_rotation_on_refresh(self):
         self.check_browser_rotation("unpaired")
@@ -412,31 +369,33 @@ let stage = 10, browser, unexpected = 0, reads = 0;
     assert(await page.evaluate(() => !location.hash && !sessionStorage.length && !localStorage.length));
   };
   const noCode = async () => assert(await page.evaluate(() =>
-    document.querySelector("#code").hidden && !document.querySelector("#qr").hasAttribute("src")));
-  const pair = async () => {
-    await page.click("#pair");
-    await page.waitForFunction(() => document.querySelector("#qr").naturalWidth === 1);
+    document.querySelector("#code").hidden && !document.querySelector("#password").textContent));
+  const issue = async () => {
+    page.once("dialog", d => d.accept());
+    await page.click("#account");
+    page.removeAllListeners("dialog");
+    await page.waitForFunction(() => document.querySelector("#password").textContent.startsWith("test-password"));
     assert(await page.isVisible("#code"));
   };
   if (rotation) {
     stage = 20;
     await enter();
     await noCode();
-    await pair();
-    const first = await page.getAttribute("#qr", "src");
+    await issue();
+    const first = await page.textContent("#password");
     stage = 21;
     const updated = page.waitForResponse(origin + "/api/snapshot");
     if (rotation === "unpaired") await page.click("#refresh");
     const response = await updated;
     assert(response.ok());
     const state = await response.json();
-    assert(state.status === rotation && !("qr" in state) && state.pairing === null);
-    await page.waitForSelector("#pair:visible", {timeout:1500});
+    assert(state.status === rotation && !("password" in state) && state.username === "replacement");
+    await page.waitForSelector("#account:visible", {timeout:1500});
     await noCode();
     assert.equal(await page.getAttribute("#status", "data-state"), rotation);
     stage = 22;
-    await pair();
-    assert((await page.getAttribute("#qr", "src")) !== first);
+    await issue();
+    assert((await page.textContent("#password")) !== first);
     await page.click("#refresh");
     await page.waitForSelector("#refresh:enabled");
     assert(await page.isVisible("#code"));
@@ -460,7 +419,7 @@ let stage = 10, browser, unexpected = 0, reads = 0;
   assert(await page.isDisabled("#write"));
   assert.equal(await page.textContent("#seen"), "暂无记录");
   stage = 13;
-  await pair();
+  await issue();
   await page.click("#hide");
   await noCode();
   await page.click("#refresh");
@@ -473,7 +432,7 @@ let stage = 10, browser, unexpected = 0, reads = 0;
   await enter();
   await noCode();
   stage = 15;
-  await pair();
+  await issue();
   await page.waitForSelector('#status[data-state="active"]');
   await noCode();
   assert((await page.textContent("#name")).startsWith("<b>测试手机</b>"));
@@ -506,7 +465,7 @@ let stage = 10, browser, unexpected = 0, reads = 0;
   await page.click("#revoke");
   await page.waitForSelector('#status[data-state="revoked"]');
   await noCode();
-  assert(await page.isVisible("#pair"));
+  assert(await page.isVisible("#account"));
   stage = 19;
   await page.goto(origin + "/#key=" + invalid);
   await page.waitForSelector("#error");

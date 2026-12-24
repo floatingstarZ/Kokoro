@@ -12,23 +12,13 @@ import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import okio.ByteString
-import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
-import java.security.SecureRandom
-import java.util.zip.InflaterInputStream
-import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 class NativeBridge(private val activity: Activity, private val webView: WebView, config: String) {
     private val settings = JSONObject(config)
     private val device = settings.getString("device")
-    private fun key(i: Int) = SecretKeySpec(
-        Base64.decode(settings.getJSONArray("keys").getString(i), Base64.DEFAULT), "AES"
-    )
-    private val tx = key(0)
-    private val rx = key(1)
-    private val random = SecureRandom()
+    private fun key(i: Int) = Base64.decode(settings.getJSONArray("keys").getString(i), Base64.DEFAULT)
+    private val frames = Frames(key(0), key(1))
     private val worker = Handler(HandlerThread("KoKoRoRelay").apply { start() }.looper)
     private val backup = settings.optJSONObject("fallback")
     private val networks = activity.getSystemService(ConnectivityManager::class.java)
@@ -72,7 +62,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
                 if (paired) relay?.publish(call.packet)
                 else if (relay == null) connect()
             } catch (_: Exception) {
-                if (calls.values.any { it.id == id }) disconnect("配对信息无效，请重新配对")
+                if (calls.values.any { it.id == id }) disconnect("登录信息无效，请重新登录")
                 else reject(id, "手机请求无效")
             }
         }
@@ -143,13 +133,9 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
     }
 
     private fun prepare(id: String?, body: JSONObject, retry: Boolean = false): Call {
-        body.put("sent", System.currentTimeMillis() / 1000).put("device", device)
-        val nonce = ByteArray(12).apply { random.nextBytes(this) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, tx, GCMParameterSpec(128, nonce))
-        val payload = nonce + cipher.doFinal(body.toString().toByteArray())
-        val call = Call(id, payload.toByteString(), body.getString("action") == "list")
-        val token = nonce.toByteString()
+        val packet = frames.seal(body.put("device", device))
+        val call = Call(id, packet, body.getString("action") == "list")
+        val token = packet.substring(0, 12)
         calls[token] = call
         if (paired && id != null && body.getString("action") == "state" &&
             settings.getString("endpoint").endsWith("/link")) {
@@ -158,7 +144,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         }
         worker.postDelayed({
             if (calls.containsKey(token)) {
-                disconnect(if (paired) "电脑未响应，请检查连接" else "配对超时，请检查电脑或重新扫码", Stage.TIMEOUT)
+                disconnect(if (paired) "电脑未响应，请检查连接" else "连接超时，请检查电脑或重新登录", Stage.TIMEOUT)
             }
         }, if (retry) 15_000 else if (paired) 20_000 else 45_000)
         return call
@@ -185,14 +171,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         if (packet.size < 28) return
         val token = packet.substring(0, 12)
         val call = calls[token] ?: return
-        val compressed = try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, rx, GCMParameterSpec(128, token.toByteArray()))
-            cipher.doFinal(packet.substring(12).toByteArray())
-        } catch (_: java.security.GeneralSecurityException) {
-            return // A public relay can forward unrelated data. Keep waiting for our reply.
-        }
-        val result = InflaterInputStream(compressed.inputStream()).bufferedReader().use { JSONObject(it.readText()) }
+        val result = frames.open(packet) ?: return
         calls.remove(token)
         trace?.invoke(when {
             result.has("error") -> Stage.ERROR
@@ -200,7 +179,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
             else -> Stage.REPLY
         }, SystemClock.elapsedRealtime() - call.started, attempts - 1)
         if (call.id != null) return respond(call.id, result)
-        if (!result.optBoolean("ok")) return disconnect(result.optString("error", "设备未授权，请重新配对"))
+        if (!result.optBoolean("ok")) return disconnect(result.optString("error", "设备未授权，请重新登录"))
         paired = true
         val home = result.optJSONObject("home")
         for ((token, waiting) in calls.toMap()) {

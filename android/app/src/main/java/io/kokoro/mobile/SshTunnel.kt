@@ -90,7 +90,7 @@ internal class SshTunnel(
                     e is JSchException && e.message.orEmpty().contains("hostkey", ignoreCase = true) ->
                         "SSH 主机密钥不符，已拒绝连接。请核对电脑"
                     e is JSchException && e.message.orEmpty().contains("Auth fail") ->
-                        "SSH 配对已失效，请在电脑上重新配对"
+                        "SSH 授权已失效，请重新登录"
                     else -> "SSH 隧道已断开，请检查电脑地址和网络"
                 }
                 worker.post { if (!closed) failed(reason) }

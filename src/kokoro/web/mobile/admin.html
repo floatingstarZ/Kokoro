@@ -59,12 +59,11 @@ fieldset { border:0; margin:0; padding:0; min-width:0 }
 #write::after { content:""; width:21px; height:21px; background:white; border-radius:50% }
 #write[aria-checked=true] { background:#5849df; justify-content:flex-end }
 footer { margin-top:20px }
-#pair,#toggle.resume { background:#5849df; color:white; border-color:transparent }
-#pair { width:100% }
-#pair:hover,#toggle.resume:hover { background:#483acb }
+#account,#toggle.resume { background:#5849df; color:white; border-color:transparent }
+#account { width:100% }
+#account:hover,#toggle.resume:hover { background:#483acb }
 #code { text-align:center; padding-top:16px }
-#qr { display:block; width:min(272px,100%); height:auto; padding:12px; margin:10px auto;
-      background:white; border-radius:14px; image-rendering:pixelated }
+#password { display:block; font:600 17px/1.6 monospace; overflow-wrap:anywhere; user-select:all; padding:12px; background:var(--soft); border-radius:12px; margin:10px auto }
 #hide { margin:14px auto 0 }
 </style>
 </head>
@@ -110,15 +109,15 @@ footer { margin-top:20px }
           <button id="write" role="switch" aria-checked="false" aria-labelledby="label" aria-describedby="access"></button>
         </div>
         <footer id="actions">
-          <button id="pair">配对手机</button>
+          <button id="account">生成登录账号</button>
           <button id="toggle"></button>
-          <button id="revoke">解除配对</button>
+          <button id="revoke">解除设备</button>
         </footer>
         <div id="code" hidden>
-          <strong>使用 KoKoRo 安卓应用扫码配对</strong>
-          <img id="qr" alt="手机配对二维码" draggable="false">
-          <p>请勿分享此二维码。</p>
-          <button id="hide">隐藏二维码</button>
+          <strong>用户名　<span id="username"></span></strong>
+          <code id="password"></code>
+          <p>仅显示一次。请保存好密码，勿转发。</p>
+          <button id="hide">隐藏密码</button>
         </div>
       </fieldset>
     </section>
@@ -128,7 +127,7 @@ footer { margin-top:20px }
 (() => {
   "use strict";
   const $ = id => document.getElementById(id);
-  const labels = {unpaired:"未配对", active:"已配对", paused:"已暂停", revoked:"已解除"};
+  const labels = {unpaired:"未登录", active:"已登录", paused:"已暂停", revoked:"已解除"};
   let key, timer, pending, displayed, actionError;
 
   function notice(text) {
@@ -138,7 +137,7 @@ footer { margin-top:20px }
 
   function hideCode() {
     displayed = null;
-    $("qr").removeAttribute("src");
+    $("username").textContent = $("password").textContent = "";
     $("code").hidden = true;
     $("actions").hidden = false;
   }
@@ -148,7 +147,8 @@ footer { margin-top:20px }
     const paired = paused || state.status === "active";
     const changed = $("status").dataset.state !== state.status;
     $("details").hidden = false;
-    $("name").textContent = state.name || "Android 手机";
+    $("name").textContent = paired ? (state.name || "Android 手机") + (state.username ? " · " + state.username : "") :
+      state.username ? "用户名　" + state.username : "手机登录";
     if (changed) {
       $("status").textContent = labels[state.status];
       $("status").dataset.state = state.status;
@@ -157,20 +157,18 @@ footer { margin-top:20px }
       new Date(state.last_seen * 1000).toLocaleString("zh-CN", {hour12:false});
     $("write").setAttribute("aria-checked", String(state.write));
     $("write").disabled = !paired;
-    $("access").textContent = !paired ? "配对后可调整权限。" : paused ? "访问已暂停，恢复后按此设置生效。" :
+    $("access").textContent = !paired ? (state.can_login ? "首次登录默认只读，可在登录后授权。" : "首次登录请用 --login-via-trial 启动手机服务。") : paused ? "访问已暂停，恢复后按此设置生效。" :
       state.write ? "已开启写权限。" : "当前为只读模式。";
-    $("pair").hidden = paired;
+    $("account").hidden = paused || (paired && !!state.username) || !state.can_login;
+    $("account").textContent = state.username ? "重置登录账号" : "生成登录账号";
     $("toggle").hidden = $("revoke").hidden = !paired;
     $("toggle").textContent = paused ? "恢复访问" : "暂停访问";
     $("toggle").classList.toggle("resume", paused);
-    if (displayed && (changed || displayed !== state.pairing)) hideCode();
-    if (action === "pair" && !paired) {
-      if (!state.pairing || !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(state.qr)) {
-        actionError = "二维码不可用，请重新点击配对。";
-        return;
-      }
-      displayed = state.pairing;
-      $("qr").src = state.qr;
+    if (displayed && (changed || displayed !== state.username)) hideCode();
+    if (action === "account" && state.password) {
+      displayed = state.username;
+      $("username").textContent = state.username;
+      $("password").textContent = state.password;
       $("code").hidden = false;
       $("actions").hidden = true;
     }
@@ -249,20 +247,18 @@ footer { margin-top:20px }
   }
 
   $("refresh").onclick = () => update();
-  $("pair").onclick = () => update("pair");
-  $("hide").onclick = hideCode;
-  $("qr").onerror = () => {
-    if (!displayed) return;
-    hideCode();
-    notice(actionError = "无法显示二维码，请重新点击配对。");
+  $("account").onclick = () => {
+    if ($("account").textContent.startsWith("重置") && !confirm("旧账号将立即失效，继续吗？")) return;
+    update("account");
   };
+  $("hide").onclick = hideCode;
   $("write").onclick = () => update($("write").getAttribute("aria-checked") === "true" ? "readonly" : "write");
   $("toggle").onclick = () => update($("status").dataset.state === "paused" ? "resume" : "pause");
   $("revoke").onclick = () => {
-    if (confirm("确定解除配对？这台手机需要重新扫码才能访问。")) update("revoke");
+    if (confirm("确定解除设备？当前账号和设备凭据将同时失效。")) update("revoke");
   };
   document.onvisibilitychange = () => {
-    if (document.hidden) clearTimeout(timer);
+    if (document.hidden) { clearTimeout(timer); hideCode(); }
     else update("snapshot", true);
   };
   window.onpagehide = lock;

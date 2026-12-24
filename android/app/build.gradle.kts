@@ -20,7 +20,7 @@ android {
         applicationId = "io.kokoro.mobile"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
+        versionCode = 3
         versionName = "0.17.0"
     }
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("mobile").get().asFile)
@@ -29,8 +29,6 @@ android {
 dependencies {
     implementation("androidx.activity:activity:1.12.4")
     implementation("androidx.webkit:webkit:1.12.1")
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-    implementation("com.google.zxing:core:3.5.4")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.github.mwiede:jsch:2.28.10")
 }
