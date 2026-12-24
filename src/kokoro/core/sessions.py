@@ -129,6 +129,13 @@ class Sessions:
         current = space.client.request("thread/read", dict(threadId=tid))["thread"].get("name")
         if current != new:
             return
+        # A native title notification can be generated from a prompt. Keep
+        # invalid titles out of agent routing without warning the entire Space.
+        try:
+            space.validate_name(new)
+        except RequestError:
+            space.client.request("thread/name/set", dict(threadId=tid, name=row["name"]))
+            return
         try:
             self.rename(row["sid"], new, native=True)
             space.warning = ""

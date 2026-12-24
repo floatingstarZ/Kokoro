@@ -64,7 +64,7 @@ def associate(db, home, folder, prompt):
         )
         existing = db.execute("SELECT value FROM meta WHERE key='luna'").fetchone()
         if existing and any((private / "sessions").glob(f"*/*/*/rollout-*-{existing[0]}.jsonl")):
-            opts["threadId"] = existing[0]
+            opts.update(threadId=existing[0], excludeTurns=True)
         start = client.request("thread/resume" if "threadId" in opts else "thread/start", opts)
         tid = start["thread"]["id"]
         client.request(

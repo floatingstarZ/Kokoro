@@ -253,9 +253,14 @@ class Space:
             return tid
         args = self.thread_options(name)
         if tid:
-            result = self.client.request("thread/resume", dict(threadId=tid, **args))
+            # Keep history off the shared control socket. Each CLI reads its own
+            # turns over a separate connection when attached.
+            result = self.client.request("thread/resume", dict(threadId=tid, excludeTurns=True, **args))
             if result["thread"]["id"] != tid:
                 raise RequestError("恢复的线程 ID 不匹配")
+            if not result["thread"].get("name"):
+                # Imported threads may lack a native name and get auto-titled on first input.
+                self.client.request("thread/name/set", dict(threadId=tid, name=name))
         else:
             result = self.client.request("thread/start", args)
             tid = result["thread"]["id"]
