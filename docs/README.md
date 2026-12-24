@@ -172,3 +172,5 @@ v0.11.0 从 `22535d5` 起支持在侧栏[跨 Agent 查看最新回复](v0.11.0/g
 2026-12-24 · [Android App 内 SSH 隧道与首次配对](../android/README.md#app-内-ssh-隧道) · [v0.17.0 手机验证](v0.17.0/README.md#2026-12-24--android-app-内-ssh)
 
 2026-12-24 · [v0.17.0 KoKoRo 长期记忆与持久执行 Worker](v0.17.0/README.md#2026-12-24--kokoro-长期记忆与持久执行-worker)
+
+2026-12-24 · [Luna 与记忆图 · 交互式 HTML](v0.17.0/memory-design.html) · [Android 账号登录与设备重连](../android/README.md#第一次登录)
