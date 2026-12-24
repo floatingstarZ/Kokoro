@@ -20,6 +20,7 @@ from kokoro.core.archive import Archive
 from kokoro.core.history import apply_live, inherited_prefix
 from kokoro.core.replies import Replies
 from kokoro.core.sessions import Sessions
+from kokoro.core import long_memory
 from kokoro.core.subagents import NativeStars
 from kokoro.core.triggers import Triggers
 from kokoro.errors import Conflict, RequestError, SessionMissing
@@ -120,7 +121,7 @@ class Space:
             "agents": dict(parent_sid="TEXT", observer_sid="TEXT", owner_sid="TEXT", decision_sid="TEXT", goal="TEXT",
                            patrol_sid="TEXT", patrol_due="REAL", naming_id="TEXT", closed_at="REAL",
                            pinned="INTEGER DEFAULT 0", worker_paused="INTEGER NOT NULL DEFAULT 0",
-                           worker_model="TEXT", worker_effort="TEXT"),
+                           worker_model="TEXT", worker_effort="TEXT", memory="TEXT"),
             "messages": dict(retire="INTEGER", rework="TEXT", decision="TEXT", started="REAL", sender_sid="TEXT",
                              target_sid="TEXT", reply_to="TEXT", return_result="INTEGER DEFAULT 0"),
             "definitions": dict(baseline="TEXT", last_run="TEXT"),
@@ -219,7 +220,7 @@ class Space:
             role = patrol.ROLE
             _, goal = patrol.binding(self, row)
             config["web_search"] = "live" if goal and goal["patrol"]["search"] else "disabled"
-        return dict(
+        opts = dict(
             cwd=str(self.cwd),
             sandbox="danger-full-access",
             approvalPolicy="never",
@@ -232,6 +233,13 @@ class Space:
             ),
             **({"config": config} if role else {}),
         )
+
+        if row and row["worker_model"]:
+            opts["model"] = row["worker_model"]
+            opts.setdefault("config", {})["model_reasoning_effort"] = row["worker_effort"]
+        if row and row["memory"]:
+            long_memory.configure(self, row, opts)
+        return opts
 
     def load(self, name):
         row = self.agent(name)
@@ -306,6 +314,7 @@ class Space:
 
     def _agent_rows(self):
         return self.rows("""SELECT a.*,
+            CASE WHEN a.memory IS NOT NULL THEN (SELECT seconds FROM heartbeats WHERE sid=a.sid) END heartbeat_seconds,
             EXISTS(SELECT 1 FROM messages WHERE id=a.naming_id AND state IN ('queued','sending','running')) naming,
             (SELECT count(*) FROM messages WHERE name=a.name AND state='queued') queued,
             (SELECT state FROM messages WHERE name=a.name ORDER BY rowid DESC LIMIT 1) last,
@@ -335,6 +344,11 @@ class Space:
             row["owner_name"] = names.get(row["owner_sid"])
             row["decision_name"] = names.get(row["decision_sid"])
             row["patrol_name"] = names.get(row["patrol_sid"])
+            seconds = row.pop("heartbeat_seconds", None)
+            if row.get("memory"):
+                profile = json.loads(row["memory"])
+                row["memory"] = {k: profile[k] for k in ("count", "source", "effort")}
+                row["memory"]["heartbeat"] = seconds or 0
             if row["goal"]:
                 row["goal"] = _goal_summary(json.loads(row["goal"]))
             name = row["name"]
@@ -436,6 +450,7 @@ class Space:
             supports_heartbeat=True,
             supports_team_scope=True,
             supports_decisions=True,
+            supports_memory=True,
             supports_patrol=True,
         )
 
@@ -645,6 +660,10 @@ class Space:
         if sender == "user" and op in ("rule", "toggle"):
             return self.triggers.change(data)
         if op == "create":
+            if data.get("memory") is not None:
+                if sender != "user" or self.scope:
+                    raise RequestError("仅主人可创建有记忆的独立 Agent")
+                return self.sessions.create(name, memory=long_memory.settings(self, data["memory"]))
             return self.sessions.create(name)
         if op == "cancel":
             tid = data.get("timer_id")

@@ -942,3 +942,10 @@ main:has(#historyPane:not([hidden])) #goalBar{display:none}
 #templateSave{display:flex;gap:6px}
 #templateSave input{flex:1;min-width:0}
 @media(max-width:560px),(min-width:741px) and (max-width:850px){#align span{display:none}.tools small{display:none}#send{margin-left:auto}}
+
+#memoryFields{display:grid;gap:11px;min-width:0;border:0;padding:6px 0 0;margin:0}
+#memoryFields[hidden],#memoryFields [hidden],#patrolFields[hidden]{display:none}
+#memoryFields label{width:100%;min-width:0}
+#memoryFields select,#memoryFields textarea{width:100%;max-width:100%;min-width:0}
+#memoryFields .hint{margin:0;line-height:1.5}
+#memoryFields label:has(textarea),#memoryFields label:has(select){display:grid;gap:5px}

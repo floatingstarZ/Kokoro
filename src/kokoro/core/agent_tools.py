@@ -50,7 +50,12 @@ def handle(s, actor, data):
     if op in ("subscribe", "subscriptions", "unsubscribe"):
         return subscriptions.manage(s, actor, data)
     if op == "fork-self":
-        return s.sessions.fork(actor, data.get("new_name"), data.get("turn"), owner_sid=actor["owner_sid"])
+        owner = actor["owner_sid"]
+        if data.get("as_worker") is True:
+            if owner or not actor["memory"]:
+                raise RequestError("仅独立 KoKoRo 本体可将自己的分叉设为直属 Worker")
+            owner = actor["sid"]
+        return s.sessions.fork(actor, data.get("new_name"), data.get("turn"), owner_sid=owner)
     name = data.get("name", "@me")
     target = actor if name == "@me" else s.agent(name)
     sid, name = target["sid"], target["name"]

@@ -8,6 +8,7 @@
 python3 scripts/peers.py rename @me 项目负责人
 python3 scripts/peers.py rename 校对 数据复核
 python3 scripts/peers.py fork-self 备选方向
+python3 scripts/peers.py fork-self 深入复核 --as-worker  # KoKoRo 本体专用，继承已完成上下文，使用 Astra，不复制记忆库
 python3 scripts/peers.py fork-worker 校对 第二组 --turn TURN_ID
 ```
 

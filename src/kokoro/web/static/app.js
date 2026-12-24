@@ -95,7 +95,8 @@ function statusLabel(a,header){
   return stateText(a)+(extras.length?" · "+extras.join(" · "):"");
 }
 function status(a,header=false){
-  const badge=a.decision_sid?`<span class="twinBadge">${header&&a.goal?goalLabel(a,"KoKoRo · "):"KoKoRo"}</span>`:
+  const badge=a.decision_sid?`<span class="twinBadge">${header&&a.goal?goalLabel(a,"Goal · "):"Goal 代理"}</span>`:
+    a.memory?'<span class="workerBadge">♡ KoKoRo</span>':
     a.patrol_sid?'<span class="patrolBadge">'+icon("clock")+'巡检</span>':
     a.owner_sid&&!header?'<span class="workerBadge">Worker</span>':"";
   // Ticks edit text in place. A new start must invalidate replace() even at the same displayed age.

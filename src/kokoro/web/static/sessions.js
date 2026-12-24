@@ -6,8 +6,8 @@ let reveal=false;
 const roles={
   ownership:{key:"owner",source:"负责人",target:"Worker",icon:"workerIcon",tone:"worker",link:" owner"},
   fork:{key:"parent",source:"分叉自",target:"分叉",icon:"forkIcon",tone:"branch",link:"",title:"回到来源",missing:"来源"},
-  decision:{key:"decision",source:"主 Agent",target:"KoKoRo 分身",icon:"decisionIcon",tone:"twin",link:" twinLink"},
-  patrol:{key:"patrol",source:"巡检对象",target:"目标巡检",icon:"clock",tone:"patrol",link:" patrolLink",missing:"KoKoRo"}
+  decision:{key:"decision",source:"主 Agent",target:"Goal 代理",icon:"decisionIcon",tone:"twin",link:" twinLink"},
+  patrol:{key:"patrol",source:"巡检对象",target:"目标巡检",icon:"clock",tone:"patrol",link:" patrolLink",missing:"Goal 代理"}
 };
 const treeRoles=[roles.decision,roles.patrol,roles.ownership,roles.fork];
 const roleOf=a=>treeRoles.find(r=>a[r.key+"_sid"]);
@@ -132,6 +132,15 @@ function details(a){
   const fields={"名称":a.name,"当前状态":stateText(a),"原生终端":terminals[a.terminal]||"—",
     "本轮开始":stamp(a.started),"最近消息":stamp(a.updated),"上次结果":states[a.last]||"—",
     "排队消息":a.queued,"定时器":(a.timer_count??0)+(a.patrol_due?1:0),"工作目录":data.cwd,"Session ID":a.sid,"Thread ID":a.thread||"首次接入或投递时创建"};
+  if(a.memory){
+    fields["KoKoRo"]="Astra · "+a.memory.effort;
+    fields["记忆助手"]="Luna · low，按需唤醒";
+    fields["执行 Worker"]=data.agents.filter(x=>x.owner_sid===a.sid&&!x.closed_at)
+      .map(x=>x.name+(x.worker_model?" · "+x.worker_model+" · "+x.worker_effort:"")).join("、")||"暂无";
+    fields["继承记录"]=(a.memory.count||0)+" 轮 · 快照";
+    fields["心跳"]=a.memory.heartbeat?(a.memory.heartbeat%60?a.memory.heartbeat+" 秒":a.memory.heartbeat/60+" 分钟"):"关闭";
+  }
+  if(a.worker_model)fields["派工模型"]=a.worker_model+" · "+a.worker_effort;
   if(data.shared)fields["会话目录"]=data.shared+"/agents/"+a.name;
   if(a.patrol_sid)fields["下次巡检"]=a.patrol_due?stamp(a.patrol_due):"已停止";
   if(a.closed_at)fields["关闭时间"]=stamp(a.closed_at);
@@ -210,7 +219,7 @@ function openMenu(el){
   const options=[
     ["tab","openTab","在新标签页打开"],
     ["rename","pencil","重命名"],
-    canDelegate&&data.supports_decisions&&["decision","decisionIcon","创建 KoKoRo"],
+    canDelegate&&data.supports_decisions&&["decision","decisionIcon","创建 Goal 代理"],
     canDelegate&&data.supports_workers&&["worker","workerIcon","新建 Worker"],
     data.session_actions&&a.thread&&["fork","forkIcon","分叉 Fork"],
     data.supports_compare&&a.thread&&(a.parent_sid||forkPeers(a,data.agents).length)&&["compare","listIcon","Fork 方案对照"],
@@ -252,14 +261,38 @@ $("details").onclick=()=>details(current());
 function create(owner){
   const title=owner?"为「"+owner.name+"」新建 Worker":"新建 Agent";
   const note=owner?'<p class="hint">独立保存对话，首次接入或收到任务时启动。负责人可以持续派发任务。</p>':"";
-  show(title,'<label>名称<input name="name" placeholder="例如 dev、设计、测试" maxlength="32" required autofocus autocomplete="off"></label>'+note,"创建",async v=>{
+  const memory=!owner&&data.supports_memory?`
+    <section class="watchOptions">
+      <label><input type="checkbox" name="withMemory">♡ KoKoRo · 长期记忆</label>
+      <fieldset disabled hidden id="memoryFields">
+        <p class="hint">记忆由独立的 Luna · Low 管理。直接提问时会额外调用，可按需查阅旧记录。</p>
+        <label>初始记忆<select name="source"><option value="">空白记忆</option>
+          ${data.agents.filter(a=>a.thread&&!a.closed_at).map(a=>`<option value="${esc(a.sid)}">继承 · ${esc(a.name)}</option>`).join("")}
+        </select></label>
+        <p class="hint" id="inheritNote" hidden>复制来源已完成的用户对话与答复，可能含私人资料。仅作独立快照，不同步之后的修改和删除。</p>
+        <label>身份与职责<textarea name="identity" rows="2" maxlength="1500" placeholder="可选，例如负责 KoKoRo 项目的开发与维护"></textarea></label>
+        <label>本体<select name="effort"><option value="high">Astra · High</option><option value="medium">Astra · Medium</option><option value="low">Astra · Low</option></select></label>
+        <label><input type="checkbox" name="withWorker" checked>持久执行 Worker · Luna High</label>
+        <label><input type="checkbox" name="withHeartbeat">空闲时定期唤醒</label>
+        <label hidden id="heartField">间隔（分钟）<input name="interval" type="number" min="1" max="525600" value="30" disabled required></label>
+      </fieldset>
+    </section>`:"";
+  show(title,'<label>名称<input name="name" placeholder="例如 dev、设计、测试" maxlength="32" required autofocus autocomplete="off"></label>'+note+memory,"创建",async v=>{
     const name=v.name.trim();
     if(data.agents.some(a=>a.name===name))throw Error("此名称已存在");
-    const a=await api({action:owner?"worker":"create",owner_sid:owner?.sid,name});
+    const memory=v.withMemory&&!owner?{worker:!!v.withWorker,source:v.source||null,identity:v.identity,effort:v.effort,
+      heartbeat:v.withHeartbeat?Number(v.interval):0}:undefined;
+    const a=await api({action:owner?"worker":"create",owner_sid:owner?.sid,name,memory});
     $("search").value="";
     if(owner){folded.delete(owner.sid);return}
     await choose(a.sid);
   });
+  if(memory){
+    const m=$("modal").elements;
+    m.withMemory.onchange=()=>{$("memoryFields").hidden=$("memoryFields").disabled=!m.withMemory.checked};
+    m.source.onchange=()=>{$("inheritNote").hidden=!m.source.value};
+    m.withHeartbeat.onchange=()=>{$("heartField").hidden=m.interval.disabled=!m.withHeartbeat.checked};
+  }
 }
 async function forkAgent(a){
   show("从「"+a.name+"」分叉",'<div id="forkLoading" class="hint">正在读取已完成的轮次…</div>',"");

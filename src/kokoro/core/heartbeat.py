@@ -13,6 +13,13 @@ def stop(s, sid):
         s.db.execute("DELETE FROM heartbeats WHERE sid=?", (sid,))
 
 
+def schedule(s, sid, seconds, body="查看进展和待办，有必要再行动。"):
+    s.db.execute(
+        "INSERT INTO heartbeats(sid,id,seconds,body,due) VALUES(?,?,?,?,?)",
+        (sid, "heartbeat-" + uid(), seconds, body, time.time() + seconds),
+    )
+
+
 def configure(s, active, data):
     sid = active["sid"]
     if any(k in data for k in ("sid", "name", "timer_id", "target_sid")):
@@ -40,10 +47,7 @@ def configure(s, active, data):
         return dict(row, enabled=True)
     with s.db:
         stop(s, sid)
-        s.db.execute(
-            "INSERT INTO heartbeats(sid,id,seconds,body,due) VALUES(?,?,?,?,?)",
-            (sid, "heartbeat-" + uid(), seconds, body, time.time() + seconds),
-        )
+        schedule(s, sid, seconds, body)
     return dict(s.one("SELECT * FROM heartbeats WHERE sid=?", sid), enabled=True)
 
 

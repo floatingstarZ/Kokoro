@@ -1,9 +1,10 @@
 """Session lifecycle. All mutations run under the owning Space's lock."""
 
 import json
+import shutil
 import time
 
-from kokoro.core import chat, decision, heartbeat, patrol, rework
+from kokoro.core import chat, decision, heartbeat, long_memory, patrol, rework
 from kokoro.core.archive import folder
 from kokoro.errors import Conflict, RequestError
 from kokoro.runtime import uid
@@ -13,42 +14,68 @@ class Sessions:
     def __init__(self, space):
         self.space = space
 
-    def create(self, name, *, owner_sid=None, source=None, auto_name=False, request_id=None, goal=None):
+    def create(self, name, *, owner_sid=None, source=None, auto_name=False, request_id=None, goal=None, memory=None):
         space = self.space
         space.validate_name(name)
         existing = space.one("SELECT * FROM agents WHERE name=?", name)
         if existing:
+            if memory:
+                raise Conflict("不能覆盖已有会话的记忆")
             if source is not None:
                 raise Conflict("名称已占用，请换一个分身名称")
             if owner_sid and existing["owner_sid"] != owner_sid:
                 raise Conflict("名称已占用，不能将已有会话绑定为 Worker")
-            return dict(existing)
+            return {k: existing[k] for k in existing.keys() if k != "memory"}
         path = space.archive.agents / name
         if path.exists() or path.is_symlink():
             raise RequestError("同名目录已存在，请检查大小写或导入会话")
         sid = uid()
         naming = uid() if auto_name else None
         context = decision.briefing(space, source, goal) if source is not None else None
-        with space.db:
-            space.db.execute(
-                "INSERT INTO agents(name,sid,owner_sid,decision_sid,naming_id,goal) VALUES(?,?,?,?,?,?)",
-                (name, sid, owner_sid, source["sid"] if source is not None else None, naming,
-                 json.dumps(goal, ensure_ascii=False) if goal else None),
-            )
-            if goal and goal.get("patrol"):
-                watch = goal["patrol"]
-                inspector = decision.available_name(space, name, "巡检")
-                space.db.execute("INSERT INTO agents(name,sid,patrol_sid) VALUES(?,?,?)",
-                                (inspector, watch["sid"], sid))
-                patrol.schedule(space, space.agent(name))
-                space.archive.bind(space.agent(inspector))
-                space.archive.emit("agent.created", inspector)
-            space.archive.bind(space.agent(name))
-            if context:
-                if naming:
-                    space.enqueue(naming, source["name"], "user", decision.NAMING, None, 1)
-                space.enqueue(request_id or uid(), name, "user", context, None, 1)
+        worker = None
+        graph = long_memory.graph_path(space, sid) if memory else None
+        try:
+            if memory:
+                turns = space.archive.comparison_turns(space.by_sid(memory["source"])) if memory["source"] else []
+                memory["count"] = long_memory.initialize(graph, turns)
+            with space.db:
+                space.db.execute(
+                    "INSERT INTO agents(name,sid,owner_sid,decision_sid,naming_id,goal) VALUES(?,?,?,?,?,?)",
+                    (name, sid, owner_sid, source["sid"] if source is not None else None, naming,
+                     json.dumps(goal, ensure_ascii=False) if goal else None),
+                )
+                if memory:
+                    space.db.execute("UPDATE agents SET memory=? WHERE sid=?", (json.dumps(memory), sid))
+                    if minutes := memory["heartbeat"]:
+                        heartbeat.schedule(space, sid, minutes * 60)
+                    if memory["worker"]:
+                        worker = decision.available_name(space, name, "执行")
+                        space.db.execute(
+                            "INSERT INTO agents(name,sid,owner_sid,worker_model,worker_effort) VALUES(?,?,?,?,?)",
+                            (worker, uid(), sid, "gpt-6-luna", "high"),
+                        )
+                if goal and goal.get("patrol"):
+                    watch = goal["patrol"]
+                    inspector = decision.available_name(space, name, "巡检")
+                    space.db.execute("INSERT INTO agents(name,sid,patrol_sid) VALUES(?,?,?)",
+                                    (inspector, watch["sid"], sid))
+                    patrol.schedule(space, space.agent(name))
+                    space.archive.bind(space.agent(inspector))
+                    space.archive.emit("agent.created", inspector)
+                space.archive.bind(space.agent(name))
+                if worker:
+                    space.archive.bind(space.agent(worker))
+                if context:
+                    if naming:
+                        space.enqueue(naming, source["name"], "user", decision.NAMING, None, 1)
+                    space.enqueue(request_id or uid(), name, "user", context, None, 1)
+        except Exception:
+            if memory and not space.one("SELECT sid FROM agents WHERE sid=?", sid):
+                shutil.rmtree(graph, ignore_errors=True)
+            raise
         space.archive.emit("agent.created", name)
+        if worker:
+            space.archive.emit("agent.created", worker)
         space.archive.sync(force=True)
         return dict(space.agent(name))
 
@@ -155,6 +182,9 @@ class Sessions:
                 "INSERT INTO agents(name,sid,thread,parent_sid,owner_sid) VALUES(?,?,?,?,?)",
                 (new, uid(), tid, source["sid"], owner_sid),
             )
+            if owner_sid == source["sid"] and source["memory"]:
+                space.db.execute("UPDATE agents SET worker_model=?,worker_effort=? WHERE name=?",
+                                 ("gpt-6.3-astra", json.loads(source["memory"])["effort"], new))
             agent = dict(space.agent(new))
             space.archive.bind(agent)
         space.loaded.add(tid)
@@ -223,6 +253,9 @@ class Sessions:
                     space.db.execute("DELETE FROM timers WHERE id=?", (key,))
                     rules.drop(key)
                 moved.append((agent.rename(trash / "agent"), agent))
+                graph = long_memory.graph_path(space, sid)
+                if current["memory"] and graph.exists():
+                    moved.append((graph.rename(trash / "memory"), graph))
                 rework.revoke(space, sid)
                 space.db.execute("UPDATE messages SET state='cancelled' WHERE id=? AND state='queued'",
                                 (current["naming_id"],))

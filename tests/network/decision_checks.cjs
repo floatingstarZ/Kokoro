@@ -19,6 +19,28 @@ const path=require("node:path");
       await page.locator('#menu [data-op="decision"]').click();
     };
     await page.goto(process.argv[2]+"/#key="+process.argv[3]);
+    if(process.argv[4]==="memory"){
+      await page.click("#toLog");
+      await page.locator("#messages article").first().waitFor();
+      await page.locator("[data-new]:visible").first().click();
+      await page.fill("#modal [name=name]","初见");
+      assert.equal(await page.isChecked("[name=withMemory]"),false);
+      await page.check("[name=withMemory]");
+      assert.equal(await page.isChecked("[name=withWorker]"),true);
+      assert.equal(await page.isChecked("[name=withHeartbeat]"),false);
+      assert.ok(await page.isDisabled("[name=interval]"));
+      await page.selectOption("[name=source]",{label:"继承 · 织心"});
+      await page.locator("#inheritNote").waitFor();
+      for(const width of [1180,360,320]){
+        await page.setViewportSize({width,height:650});
+        assert.ok(await page.locator("#dialog").evaluate(el=>el.scrollWidth<=el.clientWidth));
+      }
+      await page.click("#confirm");
+      await page.locator("#dialog").waitFor({state:"hidden"});
+      await page.waitForFunction(()=>data.agents.some(a=>a.owner_name==="初见"));
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if(process.argv[4]==="report"){
       await page.click("#networkLink");
       await page.click("#orbits .star.twin");
@@ -43,7 +65,7 @@ const path=require("node:path");
     await page.fill("#fields input[name=focus]","优先 TUI，保留快捷键，代码尽量简单");
     assert.equal(await page.inputValue("[name=minutes]"),"30");
     assert.ok(await page.isChecked("[name=research]"));
-    await page.uncheck("[name=watch]");
+    assert.equal(await page.isChecked("[name=watch]"),false);
     assert.ok(await page.isDisabled("[name=minutes]"));
     await page.check("[name=watch]");
     await shot("goal");

@@ -186,6 +186,8 @@ def team_tools(commands):
         command = commands.add_parser(op, help=help_text + "，默认取最新已完成轮次")
         if op == "fork-worker":
             command.add_argument("name")
+        else:
+            command.add_argument("--as-worker", action="store_true", help="KoKoRo 本体把分叉设为直属 Worker")
         command.add_argument("new_name")
         command.add_argument("--turn", help="已完成的原生轮次 ID")
     rename = commands.add_parser("rename", help="重命名自己或直属 Worker")

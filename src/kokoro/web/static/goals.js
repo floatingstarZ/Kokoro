@@ -88,7 +88,7 @@ function renderGoal(g,closed){
         ${warning}${evidence}</section>
       <section id="goalJobs" aria-live="polite"></section>
     </section>
-    ${w?`<small>每 ${g.patrol.minutes} 分钟巡检 · ${g.patrol.search?"按需联网调研":"不联网调研"} · 由 KoKoRo 决策</small>`:""}
+    ${w?`<small>每 ${g.patrol.minutes} 分钟巡检 · ${g.patrol.search?"按需联网调研":"不联网调研"} · 由 Goal 代理决策</small>`:""}
     ${control?"<small>暂停后停止新派工，已派任务会继续。</small>":""}</details>`);
   const details=$("goalBar").querySelector("details");
   details.open=expandedGoal===selected;
@@ -225,7 +225,7 @@ $("goalBar").onclick=async e=>{
 };
 function createDecision(source){
   const request_id=crypto.randomUUID();
-  show("创建 KoKoRo",`<div class="twinIntro">
+  show("创建 Goal 代理",`<div class="twinIntro">
     <b>${icon("decisionIcon")}${esc(source.name)} 的决策分身</b>
     <p>分身从已完成的对话了解目标与偏好，只做决策，由自己的 Worker 执行。</p></div>
     <label>名称<input name="name" placeholder="留空，由主 Agent 命名" maxlength="32" autocomplete="off"></label>
@@ -238,8 +238,8 @@ function createDecision(source){
       <label>成果数量<input type="number" name="count" min="1" max="100" value="1" required></label>
       <label>重点与约束<input name="focus" maxlength="500" placeholder="例如，优先 TUI，保留快捷键"></label>
       ${data.supports_patrol?`<section class="watchOptions">
-        <label><input type="checkbox" name="watch" checked>${icon("clock")}独立巡检</label>
-        <fieldset id="patrolFields">
+        <label><input type="checkbox" name="watch">${icon("clock")}独立巡检</label>
+        <fieldset id="patrolFields" hidden disabled>
           <label>每<input type="number" name="minutes" min="1" max="525600" value="30" required>分钟</label>
           <label><input type="checkbox" name="research" checked>按需联网调研</label>
         </fieldset>
