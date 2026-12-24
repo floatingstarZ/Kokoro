@@ -107,25 +107,55 @@ def timeout(*_):
     raise AssociationDeadline()
 
 
-def record_final(db, turn, final):
+def turn_inputs(db, turn):
+    # Original hooks used the bare turn ID, snapshots used :0, :1, ...
+    return list(db.execute(
+        "SELECT id,op,body FROM node WHERE kind='E' AND (op=? OR "
+        "op GLOB ?) ORDER BY id", (turn, turn + ":[0-9]*")
+    ))
+
+
+def record_final(db, turn, final, ref=None):
     """Persist one authoritative user-facing final for a private native turn."""
     if not isinstance(final, str) or not final.strip():
         return
-    rows = list(db.execute("SELECT id,op FROM node WHERE kind='E' AND (op=? OR op LIKE ?)", (turn, turn + ":%")))
-    inputs = [row for row in rows if row[1] == turn or row[1].startswith(turn + ":") and row[1] != turn + ":a"]
-    if not inputs:
-        return
-    ref = max(inputs)[0]
+    if ref is None:
+        inputs = turn_inputs(db, turn)
+        if not inputs:
+            return
+        ref = inputs[-1][0]
     with db:
         add(db, turn + ":a", "E", final, "本体终答", ref)
 
 
+def recover_turn(db, turn, inputs, final):
+    """Match every occurrence once, including repeated identical inputs."""
+    remaining = turn_inputs(db, turn)
+    index = 0
+    with db:
+        for text in inputs:
+            match = next((row for row in remaining if row[2] == text), None)
+            if match:
+                remaining.remove(match)
+                ref = match[0]
+            else:
+                op = turn if not index else f"{turn}:{index}"
+                while db.execute("SELECT 1 FROM node WHERE op=?", (op,)).fetchone():
+                    index += 1
+                    op = f"{turn}:{index}"
+                ref = add(db, op, "E", text, "原生补录")
+            index += 1
+        if inputs:
+            record_final(db, turn, final, ref)
+
+
 def sync_native(db, home, thread_id):
     """Consume appended native records to recover hook gaps and completed answers."""
-    if not thread_id:
+    if not thread_id or not re.fullmatch(r"[a-fA-F0-9-]{36}", thread_id):
         return
-    path = next((Path(home) / "sessions").glob(f"*/*/*/rollout-*-{thread_id}.jsonl"), None)
-    if not path or path.is_symlink():
+    sessions = Path(home) / "sessions"
+    path = next(sessions.glob(f"*/*/*/rollout-*-{thread_id}.jsonl"), None)
+    if not path or path.is_symlink() or not path.resolve().is_relative_to(sessions.resolve()):
         return
     key = "native:" + thread_id
     row = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
@@ -146,53 +176,48 @@ def sync_native(db, home, thread_id):
                 entry = json.loads(line)
             except (ValueError, UnicodeDecodeError):
                 continue
-            p = entry.get("payload") or {}
-            if p.get("thread_id") not in (None, thread_id):
+            if not isinstance(entry, dict) or not isinstance(entry.get("payload"), dict):
+                continue
+            p = entry["payload"]
+            if entry.get("type") == "session_meta" and p.get("id") != thread_id:
+                return
+            if entry.get("type") != "event_msg" or p.get("thread_id") not in (None, thread_id):
                 continue
             turn, kind = p.get("turn_id") or entry.get("turn_id") or state.get("active"), p.get("type")
-            if kind == "task_started" and turn:
+            if not isinstance(turn, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", turn):
+                continue
+            if kind == "task_started":
+                if state["active"] != turn:
+                    state["pending"].pop(state["active"], None)
                 state["active"] = turn
             item = p.get("item") if isinstance(p.get("item"), dict) else {}
             item_type = str(item.get("type", "")).casefold()
-            users = state["pending"].setdefault(turn, {"users": [], "final": ""}) if turn else None
-            if kind == "item_completed" and item_type == "usermessage" and users is not None:
+            users = state["pending"].setdefault(turn, {"users": [], "final": ""})
+            if kind == "item_completed" and item_type == "usermessage":
                 content = item.get("content", [])
                 text = item.get("text") or "\n".join(x.get("text", "") for x in content if isinstance(x, dict))
                 if isinstance(text, str) and text.strip() and private_input(text):
                     users["users"].append(text)
-            elif kind == "item_completed" and item_type == "agentmessage" and users is not None:
+            elif kind == "item_completed" and item_type == "agentmessage":
                 if item.get("phase") in (None, "final_answer"):
                     content = item.get("text") or "\n".join(
                         x.get("text", "") for x in item.get("content", []) if isinstance(x, dict)
                     )
                     users["final"] = content if isinstance(content, str) else ""
-            elif kind in ("user_message", "user_msg") and users is not None:
+            elif kind in ("user_message", "user_msg"):
                 text = p.get("message", p.get("text"))
                 if isinstance(text, str) and text.strip() and private_input(text):
                     users["users"].append(text)
             elif kind == "agent_message" and users is not None and p.get("phase") == "final_answer":
                 users["final"] = p.get("message", p.get("text", ""))
-            elif kind == "task_complete" and users is not None:
-                if not p.get("error") and p.get("status") not in ("failed", "interrupted", "aborted"):
-                    for index, text in enumerate(users["users"]):
-                        existing = list(db.execute("SELECT op,body FROM node WHERE kind='E' AND (op=? OR op LIKE ?)",
-                                                   (turn, turn + ":%")))
-                        unmatched = [op for op, body in existing if body == text and op not in users.get("matched", [])]
-                        if unmatched:
-                            users.setdefault("matched", []).append(unmatched[0])
-                        else:
-                            op = turn if index == 0 and not existing else f"{turn}:{index}"
-                            while db.execute("SELECT 1 FROM node WHERE op=?", (op,)).fetchone():
-                                index += 1
-                                op = f"{turn}:{index}"
-                            add(db, op, "E", text, "原生补录")
+            elif kind == "task_complete":
+                if not p.get("error") and p.get("status") in (None, "completed"):
                     final = p.get("last_agent_message") or p.get("last_assistant_message") or users["final"]
-                    if final and users["users"]:
-                        record_final(db, turn, final)
+                    recover_turn(db, turn, users["users"], final)
                 state["pending"].pop(turn, None)
                 if state.get("active") == turn:
                     state["active"] = None
-            elif kind in ("turn_aborted", "turn_failed") and turn:
+            elif kind in ("turn_aborted", "turn_failed"):
                 state["pending"].pop(turn, None)
                 if state.get("active") == turn:
                     state["active"] = None
@@ -208,17 +233,17 @@ def hook(db, data, home, folder):
         with db:
             db.execute("DELETE FROM meta WHERE key='current'")
         return
-    sync_native(db, home, data.get("thread_id") or data.get("session_id"))
+    thread = data.get("thread_id") or data.get("session_id")
+    if thread and data.get("session_id", thread) == thread:
+        try:
+            sync_native(db, home, thread)
+        except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
+            # A missing or damaged rollout must not suppress the current input.
+            db.rollback()
     with db:
-        existing = db.execute("SELECT op FROM node WHERE op=? OR op LIKE ?", (turn, turn + ":%"))
-        indexes = [int(op[len(turn) + 1:]) for (op,) in existing if op.startswith(turn + ":")
-                   and op[len(turn) + 1:].isdigit()]
-        if db.execute("SELECT 1 FROM node WHERE op=?", (turn,)).fetchone():
-            op = f"{turn}:{max(indexes, default=0) + 1}"
-        elif 0 in indexes:
-            op = f"{turn}:{max(indexes) + 1}"
-        else:
-            op = turn
+        existing = turn_inputs(db, turn)
+        indexes = [int(op.split(":")[-1]) for _, op, _ in existing if ":" in op]
+        op = f"{turn}:{max(indexes, default=0) + 1}" if existing else turn
         e = add(db, op, "E", text, "当前输入")
         db.execute("INSERT OR REPLACE INTO meta VALUES('current',?)", (e,))
     ack = int(db.execute("SELECT value FROM meta WHERE key='ack'").fetchone()[0])

@@ -322,6 +322,38 @@ class PersonalMemory(unittest.TestCase):
         self.assertFalse(self.db.execute("SELECT 1 FROM node WHERE body='不可记录的过程'").fetchone())
         self.assertFalse(self.db.execute("SELECT 1 FROM node WHERE body IN ('不得跨线程','错误终答','中断输入')").fetchone())
 
+    def test_recovery_matches_input_occurrences_and_keeps_last_reference(self):
+        self.create()
+        with self.db:
+            last = long_memory.add(self.db, "one:1", "E", "相同", "当前输入")
+        for _ in range(2):
+            memory_io.recover_turn(self.db, "one", ["漏记", "相同"], "相同")
+            memory_io.recover_turn(self.db, "two", ["重复", "重复"], "答复")
+        self.assertEqual(self.db.execute("SELECT ref FROM node WHERE op='one:a'").fetchone(), (last,))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM node").fetchone(), (6,))
+        self.assertEqual(len(memory_io.turn_inputs(self.db, "two")), 2)
+
+    def test_recovery_ignores_wrong_native_owner_and_survives_read_failure(self):
+        self.create()
+        thread = "77777777-7777-4777-8777-777777777777"
+        native = self.s.home / "sessions" / "2026" / "12" / "24" / f"rollout-old-{thread}.jsonl"
+        native.parent.mkdir(parents=True)
+        rows = [
+            {"type": "session_meta", "payload": {"id": "unrelated"}},
+            {"type": "event_msg", "payload": {"turn_id": "t", "type": "user_message", "message": "other"}},
+            {"type": "event_msg", "payload": {"turn_id": "t", "type": "task_complete"}},
+        ]
+        native.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        memory_io.sync_native(self.db, self.s.home, thread)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM node").fetchone(), (0,))
+        with patch.object(memory_io, "associate", return_value=[]), patch.object(
+            memory_io, "sync_native", side_effect=OSError
+        ) as read:
+            data = dict(prompt="current", turn_id="mine", session_id=thread)
+            memory_io.hook(self.db, data, self.s.home, self.path)
+            read.assert_called_once_with(self.db, self.s.home, thread)
+        self.assertEqual(self.db.execute("SELECT body FROM node").fetchall(), [("current",)])
+
     def test_delivery_records_only_completed_private_direct_final(self):
         self.create()
         s = self.s
