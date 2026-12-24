@@ -76,6 +76,7 @@ const duration=seconds=>{
 const durationSince=t => duration(Date.now()/1000-t);
 const stamp=t=>t?new Date(t*1000).toLocaleString("zh-CN",{hour12:false}):"—";
 function stateText(a){
+  if(a.worker_paused && ["queued","idle"].includes(a.state))return "派工已暂停";
   if(a.state==="queued" && data.running_count>=data.agent_limit)return "等待运行名额";
   if(a.state==="idle" && !a.thread)return "未启动";
   if(a.state==="idle" && a.terminal==="exited")return "终端已退出";
@@ -83,6 +84,7 @@ function stateText(a){
 }
 function statusLabel(a,header){
   const extras=[];
+  if(a.worker_paused && a.active_id)extras.push("后续派工已暂停");
   if(a.started)extras.push(durationSince(a.started));
   if(a.queued)extras.push(a.queued+" 条排队");
   if(header && !a.closed_at && a.terminal!=="exited")extras.push("终端"+terminals[a.terminal]);
@@ -93,7 +95,8 @@ function statusLabel(a,header){
   return stateText(a)+(extras.length?" · "+extras.join(" · "):"");
 }
 function status(a,header=false){
-  const badge=a.decision_sid?`<span class="twinBadge">${header&&a.goal?goalLabel(a,"KoKoRo · "):"KoKoRo"}</span>`:
+  const badge=a.decision_sid?`<span class="twinBadge">${header&&a.goal?goalLabel(a,"Goal · "):"Goal 代理"}</span>`:
+    a.memory?'<span class="workerBadge">♡ KoKoRo</span>':
     a.patrol_sid?'<span class="patrolBadge">'+icon("clock")+'巡检</span>':
     a.owner_sid&&!header?'<span class="workerBadge">Worker</span>':"";
   // Ticks edit text in place. A new start must invalidate replace() even at the same displayed age.
@@ -139,6 +142,7 @@ function render(){
   replace("version",data.web_version?"v"+data.web_version+" · Web":"Web");
   document.title=(a?a.name+" · ":"")+"KoKoRo";
   if(a&&sessionStorage.getItem("agent:"+data.cwd)!==a.sid)sessionStorage.setItem("agent:"+data.cwd,a.sid);
+  if(a&&location.hash.startsWith("#agent=")&&new URLSearchParams(location.hash.slice(1)).has("memory")&&!$("dialog").open)openMemory(a);
   if(a&&(!location.hash||location.hash.startsWith("#agent="))){
     const hash=agentHash(a.sid,inCLI,replyFocus);
     if(location.hash!==hash)history.replaceState(null,"",hash);
@@ -373,6 +377,7 @@ document.addEventListener("click",async e=>{
     document.querySelector(`[data-fold="${fold}"]`)?.focus({preventScroll:true});
     return;
   }
+  if(el.dataset.memory)return openMemory(data.bySid.get(el.dataset.memory));
   if(el.dataset.logTab)return openTab(el.dataset.logTab,0,false);
   if(el.dataset.menu)return openMenu(el);
   if(el.dataset.goal)return showGoal(el.dataset.goal);
@@ -509,7 +514,7 @@ function routeView(){
     const params=new URLSearchParams(location.hash.slice(1));
     const sid=params.get("agent");
     if(sid&&sid!==selected)selectAgent(sid);
-    inCLI=params.get("view")!=="log";
+    inCLI=params.get("view")!=="log"&&!params.has("memory");
     replyFocus=!inCLI&&/^[1-9]\d{0,14}$/.test(params.get("reply"))?Number(params.get("reply")):0;
     replyScroll=replyFocus?"locate":"";
     if(!inCLI)cli.close();

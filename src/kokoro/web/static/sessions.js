@@ -6,8 +6,8 @@ let reveal=false;
 const roles={
   ownership:{key:"owner",source:"负责人",target:"Worker",icon:"workerIcon",tone:"worker",link:" owner"},
   fork:{key:"parent",source:"分叉自",target:"分叉",icon:"forkIcon",tone:"branch",link:"",title:"回到来源",missing:"来源"},
-  decision:{key:"decision",source:"主 Agent",target:"KoKoRo 分身",icon:"decisionIcon",tone:"twin",link:" twinLink"},
-  patrol:{key:"patrol",source:"巡检对象",target:"目标巡检",icon:"clock",tone:"patrol",link:" patrolLink",missing:"KoKoRo"}
+  decision:{key:"decision",source:"主 Agent",target:"Goal 代理",icon:"decisionIcon",tone:"twin",link:" twinLink"},
+  patrol:{key:"patrol",source:"巡检对象",target:"目标巡检",icon:"clock",tone:"patrol",link:" patrolLink",missing:"Goal 代理"}
 };
 const treeRoles=[roles.decision,roles.patrol,roles.ownership,roles.fork];
 const roleOf=a=>treeRoles.find(r=>a[r.key+"_sid"]);
@@ -31,7 +31,7 @@ function originLabel(a,role){
 function agentRow(a,role,count,expanded,nested,blocked,partial){
   const label=esc(a.name),origin=originLabel(a,role);
   const warning=goalBlockCount(blocked,partial);
-  const toggle=(expanded?"收起":"展开")+"「"+label+"」的 "+count+" 个子会话";
+  const toggle=(expanded?"收起":"展开")+"「"+label+"」的 "+count+(a.memory?" 个关联项":" 个子会话");
   return `<div class="agent-row ${selected===a.sid?"active":""}">
     <button class="agent" data-sid="${a.sid}" title="${label}${origin?" · "+esc(origin):""}">${avatar(a.name)}
       <span class="identity${a.sid!==selected&&drafts.get(a.sid)?" hasDraft":""}"><b>${label}</b>${status(a)}
@@ -43,6 +43,57 @@ function agentRow(a,role,count,expanded,nested,blocked,partial){
     ${a.goal?`<button class="goalJump" data-goal="${esc(a.sid)}" aria-label="查看${label}的团队进展">
       ${goalLabel(a,a.goal.paused?"已暂停 ":"进展 ")}${warning?`<span>阻塞 ${warning}</span>`:""}${icon("chevron")}</button>`:""}</div>`;
 }
+function memoryRow(a){
+  return `<div class="node memoryLink"><div class="agent-row">
+    <button class="agent" data-memory="${esc(a.sid)}" aria-label="查看 ${esc(a.name)} 的记忆助手">
+      <span class="avatar">${icon("memoryIcon")}</span>
+      <span class="identity"><b>${esc(a.name)}-记忆</b>
+      <small><span>记忆助手</span>Luna · low</small></span>${icon("chevron")}</button>
+  </div></div>`;
+}
+
+function memoryEntry(entry,first){
+  const done=entry.status==="ok";
+  const local=entry.status==="TimeoutError"&&entry.hits.length>0;
+  const label=local?"联想超时 · 本地检索 "+entry.hits.length+" 条":
+    done?(entry.hits.length?"联想 "+entry.hits.length+" 条":"没有相关记忆"):
+    ({running:"联想中",unknown:"无结果记录",TimeoutError:"联想超时"}[entry.status]||"联想未完成");
+  const duration=Number.isFinite(entry.ms)?" · "+(entry.ms/1000).toFixed(2)+" 秒":"";
+  return `<details class="recallEvent" ${first?"open":""}>
+    <summary><span><time>#${esc(entry.id)} · ${stamp(entry.ts)}</time><b>${esc(label)}${duration}</b></span>
+      <span class="stimulus">${esc(entry.body)}${entry.clipped?"…（节选）":""}</span></summary>
+    <div class="recallHits">${entry.hits.map(n=>`<div><strong>#${esc(n.id)} · ${esc(n.kind)} · ${esc(n.source)}</strong>
+      <div>${esc(n.body)}${n.clipped?"…（节选）":""}</div></div>`).join("")||
+      `<p>${done?"本轮没有向本体提示旧记录。":"本轮没有可展示的联想结果。"}</p>`}</div>
+  </details>`;
+}
+
+function openMemory(a){
+  if(!a?.memory)return;
+  show(a.name+"-记忆",`<section id="memoryPanel">
+    <div class="memHead">${icon("memoryIcon")}<strong>记忆助手</strong> Luna · low <span>只读</span>
+      <button type="button">刷新</button></div>
+    <div class="memBody" aria-live="polite"></div></section>`,"");
+  const panel=$("memoryPanel"),body=panel.querySelector(".memBody"),button=panel.querySelector("button");
+  async function load(){
+    button.disabled=true;
+    body.textContent="正在读取记忆…";
+    try{
+      const {counts,events,usage}=await api({action:"memory-view",sid:a.sid});
+      const cost=chatUsage.line(chatUsage.estimate(usage));
+      panel.querySelector(".memHead span").textContent="只读 · "+(events[0]?.status==="running"?"联想中":"按需唤醒");
+      body.innerHTML=`<div class="memStats">${[["E","经历"],["B","认知"],["I","意向"]].map(([k,label])=>
+        `<div><span>${k} · ${label}</span><b>${esc(counts[k]||0)}</b></div>`).join("")}</div>
+        ${cost?`<div class="memCost">记忆线程累计 · ${esc(cost)}（API 估算）</div>`:""}
+        <h3>最近联想</h3><p>最多显示最近 20 次输入。提示给本体的记忆不一定被采用。</p>
+        ${events.map((e,i)=>memoryEntry(e,!i)).join("")||"<p>还没有联想记录。首次直接向本体提问时会唤醒记忆助手。</p>"}`;
+    }catch(e){body.textContent=e.message}
+    finally{button.disabled=false}
+  }
+  button.onclick=load;
+  load();
+}
+
 function agentList(){
   const q=$("search").value.trim().toLowerCase();
   const hidden=q?searchFolded:folded;
@@ -70,7 +121,9 @@ function agentList(){
         else n.blocked=(n.blocked||0)+1;
       }
     }
-    if(!q||node.a.name.toLowerCase().includes(q)){
+    const match=node.a.name.toLowerCase().includes(q);
+    node.memory=node.a.memory&&(match||(node.a.name+"-记忆 记忆助手 luna").toLowerCase().includes(q));
+    if(match||node.memory){
       for(let n=node;n&&!n.visible;n=n.parent)n.visible=true;
     }
     if(node.a.pinned){
@@ -88,13 +141,14 @@ function agentList(){
     if(!node.parent)(node.a.closed_at?closed:open).push(node);
   }
   function group(list,depth=0){
-    return list.sort((a,b)=>b.pinned-a.pinned).map(({a,children,containsSelection,blocked,partial})=>{
+    return list.sort((a,b)=>b.pinned-a.pinned).map(({a,children,containsSelection,blocked,partial,memory})=>{
       const visible=children.filter(n=>n.visible);
       const expanded=!hidden.has(a.sid);
       const role=roleOf(a);
-      const row=agentRow(a,role,visible.length,expanded,depth>0 && depth<=visibleDepth,blocked,partial);
-      const branch=visible.length && expanded
-        ? `<div class="branches${depth>=visibleDepth?" deep":""}" role="group" aria-label="${esc(a.name)} 的子会话">${group(visible,depth+1)}</div>`:"";
+      const count=visible.length+Number(!!memory);
+      const row=agentRow(a,role,count,expanded,depth>0 && depth<=visibleDepth,blocked,partial);
+      const branch=count && expanded
+        ? `<div class="branches${depth>=visibleDepth?" deep":""}" role="group" aria-label="${esc(a.name)} 的子会话">${group(visible,depth+1)}${memory?memoryRow(a):""}</div>`:"";
       return `<div class="node${role&&role!==roles.fork?" "+role.tone:""}${containsSelection?" ancestor":""}">${row}${branch}</div>`;
     }).join("");
   }
@@ -132,10 +186,19 @@ function details(a){
   const fields={"名称":a.name,"当前状态":stateText(a),"原生终端":terminals[a.terminal]||"—",
     "本轮开始":stamp(a.started),"最近消息":stamp(a.updated),"上次结果":states[a.last]||"—",
     "排队消息":a.queued,"定时器":(a.timer_count??0)+(a.patrol_due?1:0),"工作目录":data.cwd,"Session ID":a.sid,"Thread ID":a.thread||"首次接入或投递时创建"};
+  if(a.memory){
+    fields["KoKoRo"]="Astra · "+a.memory.effort;
+    fields["记忆助手"]="Luna · low，按需唤醒";
+    fields["执行 Worker"]=data.agents.filter(x=>x.owner_sid===a.sid&&!x.closed_at)
+      .map(x=>x.name+(x.worker_model?" · "+x.worker_model+" · "+x.worker_effort:"")).join("、")||"暂无";
+    fields["继承记录"]=(a.memory.count||0)+" 轮 · 快照";
+    fields["心跳"]=a.memory.heartbeat?(a.memory.heartbeat%60?a.memory.heartbeat+" 秒":a.memory.heartbeat/60+" 分钟"):"关闭";
+  }
+  if(a.worker_model)fields["派工模型"]=a.worker_model+" · "+a.worker_effort;
   if(data.shared)fields["会话目录"]=data.shared+"/agents/"+a.name;
   if(a.patrol_sid)fields["下次巡检"]=a.patrol_due?stamp(a.patrol_due):"已停止";
   if(a.closed_at)fields["关闭时间"]=stamp(a.closed_at);
-  const links=[];
+  const links=a.memory?[`<button type="button" data-memory="${esc(a.sid)}">${icon("memoryIcon")}记忆助手 · ${esc(a.name)}-记忆</button>`]:[];
   for(const x of data.agents){
     const role=treeRoles.find(r=>x.sid===a[r.key+"_sid"]||x[r.key+"_sid"]===a.sid);
     if(!role)continue;
@@ -210,7 +273,7 @@ function openMenu(el){
   const options=[
     ["tab","openTab","在新标签页打开"],
     ["rename","pencil","重命名"],
-    canDelegate&&data.supports_decisions&&["decision","decisionIcon","创建 KoKoRo"],
+    canDelegate&&data.supports_decisions&&["decision","decisionIcon","创建 Goal 代理"],
     canDelegate&&data.supports_workers&&["worker","workerIcon","新建 Worker"],
     data.session_actions&&a.thread&&["fork","forkIcon","分叉 Fork"],
     data.supports_compare&&a.thread&&(a.parent_sid||forkPeers(a,data.agents).length)&&["compare","listIcon","Fork 方案对照"],
@@ -252,14 +315,38 @@ $("details").onclick=()=>details(current());
 function create(owner){
   const title=owner?"为「"+owner.name+"」新建 Worker":"新建 Agent";
   const note=owner?'<p class="hint">独立保存对话，首次接入或收到任务时启动。负责人可以持续派发任务。</p>':"";
-  show(title,'<label>名称<input name="name" placeholder="例如 dev、设计、测试" maxlength="32" required autofocus autocomplete="off"></label>'+note,"创建",async v=>{
+  const memory=!owner&&data.supports_memory?`
+    <section class="watchOptions">
+      <label><input type="checkbox" name="withMemory">♡ KoKoRo · 长期记忆</label>
+      <fieldset disabled hidden id="memoryFields">
+        <p class="hint">记忆由独立的 Luna · Low 管理。直接提问时会额外调用，可按需查阅旧记录。</p>
+        <label>初始记忆<select name="source"><option value="">空白记忆</option>
+          ${data.agents.filter(a=>a.thread&&!a.closed_at).map(a=>`<option value="${esc(a.sid)}">继承 · ${esc(a.name)}</option>`).join("")}
+        </select></label>
+        <p class="hint" id="inheritNote" hidden>复制来源已完成的用户对话与答复，可能含私人资料。仅作独立快照，不同步之后的修改和删除。</p>
+        <label>身份与职责<textarea name="identity" rows="2" maxlength="1500" placeholder="可选，例如负责 KoKoRo 项目的开发与维护"></textarea></label>
+        <label>本体<select name="effort"><option value="high">Astra · High</option><option value="medium">Astra · Medium</option><option value="low">Astra · Low</option></select></label>
+        <label><input type="checkbox" name="withWorker" checked>持久执行 Worker · Luna xhigh</label>
+        <label><input type="checkbox" name="withHeartbeat">空闲时定期唤醒</label>
+        <label hidden id="heartField">间隔（分钟）<input name="interval" type="number" min="1" max="525600" value="30" disabled required></label>
+      </fieldset>
+    </section>`:"";
+  show(title,'<label>名称<input name="name" placeholder="例如 dev、设计、测试" maxlength="32" required autofocus autocomplete="off"></label>'+note+memory,"创建",async v=>{
     const name=v.name.trim();
     if(data.agents.some(a=>a.name===name))throw Error("此名称已存在");
-    const a=await api({action:owner?"worker":"create",owner_sid:owner?.sid,name});
+    const memory=v.withMemory&&!owner?{worker:!!v.withWorker,source:v.source||null,identity:v.identity,effort:v.effort,
+      heartbeat:v.withHeartbeat?Number(v.interval):0}:undefined;
+    const a=await api({action:owner?"worker":"create",owner_sid:owner?.sid,name,memory});
     $("search").value="";
     if(owner){folded.delete(owner.sid);return}
     await choose(a.sid);
   });
+  if(memory){
+    const m=$("modal").elements;
+    m.withMemory.onchange=()=>{$("memoryFields").hidden=$("memoryFields").disabled=!m.withMemory.checked};
+    m.source.onchange=()=>{$("inheritNote").hidden=!m.source.value};
+    m.withHeartbeat.onchange=()=>{$("heartField").hidden=m.interval.disabled=!m.withHeartbeat.checked};
+  }
 }
 async function forkAgent(a){
   show("从「"+a.name+"」分叉",'<div id="forkLoading" class="hint">正在读取已完成的轮次…</div>',"");

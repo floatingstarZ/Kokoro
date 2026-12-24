@@ -1,7 +1,9 @@
 ---
 name: kokoro
-description: 为当前主 Agent 创建 KoKoRo 决策分身，支持普通对齐和带目标、成果数量、重点的 Goal 模式。用户要求建立分身或让分身自主推进时使用。仅讨论 KoKoRo 项目、查询进度或普通派工时无需创建。
+description: 为当前主 Agent 创建 Goal 代理（旧称 KoKoRo 决策分身），支持普通对齐和带目标、成果数量、重点的 Goal 模式。用户要求建立分身或让分身自主推进时使用。仅讨论 KoKoRo 项目、查询进度或普通派工时无需创建。
 ---
+
+Web 的「新建 Agent → KoKoRo」创建有长期记忆的独立本体。本技能只创建 Goal 代理。
 
 使用同级 kokoro-space 的脚本。在本 Skill 目录运行以下命令，或将脚本路径换成绝对路径。
 
@@ -16,4 +18,4 @@ python3 ../kokoro-space/scripts/peers.py kokoro 星策 --goal '完成独立可�
 
 KoKoRo 本身只做决策，将执行委托给自己的 Worker。收到完成回信并核实验收证据后，在 Goal 模式下用 `python3 ../kokoro-space/scripts/peers.py goal-accept '成果名' '具体证据'` 登记一项。未达标则返工，达标即汇总并停止。
 
-新 Goal 默认每 30 分钟由独立巡检员检查进展。可用 `--patrol 15` 改间隔，`--patrol 0` 不创建巡检员，`--no-search` 关闭巡检联网调研。巡检员先检查团队，异常时先尝试修复并复验，正常时可按需调研。收到报告后由 KoKoRo 判断是否续办，先排除重复派工。报告不能用于 goal-accept。暂停或达标后巡检自动停止。
+本命令新建的 Goal 默认每 30 分钟由独立巡检员检查进展。可用 `--patrol 15` 改间隔，`--patrol 0` 不创建巡检员，`--no-search` 关闭巡检联网调研。巡检员先检查团队，异常时先尝试修复并复验，正常时可按需调研。收到报告后由 KoKoRo 判断是否续办，先排除重复派工。报告不能用于 goal-accept。暂停或达标后巡检自动停止。

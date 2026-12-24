@@ -149,15 +149,18 @@ class Handler(BaseHTTPRequestHandler):
         srv.paired.set()
 
 
-def connect(link, endpoint, user=None, password=None, loopback_port=None):
+def connect(link, endpoint, user=None, password=None, loopback_port=None, *, topic=None, wait=True):
     import paho.mqtt.client as mqtt
     import certifi
 
     uri = urlsplit(endpoint)
+    topic = topic or link.channel
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, transport="websockets")
     if user:
         client.username_pw_set(user, password)
     client.ws_set_options(path=uri.path)
+    if not wait:
+        client.reconnect_delay_set(min_delay=1, max_delay=10)
     if not loopback_port:
         client.tls_set_context(ssl.create_default_context(cafile=certifi.where()))
     proxy = urlsplit(os.getenv("https_proxy") or os.getenv("HTTPS_PROXY", ""))
@@ -168,7 +171,7 @@ def connect(link, endpoint, user=None, password=None, loopback_port=None):
     ready = threading.Event()
     def connected(c, userdata, flags, code, properties):
         if not code.is_failure:
-            c.subscribe(link.channel + "/in")
+            c.subscribe(topic + "/in")
 
     def subscribed(c, userdata, mid, codes, properties):
         if not any(code.is_failure for code in codes):
@@ -179,14 +182,17 @@ def connect(link, endpoint, user=None, password=None, loopback_port=None):
             return
         answer = link.exchange(message.payload)
         if answer is not None:
-            c.publish(link.channel + "/out", message.payload[:12] + answer)
+            c.publish(topic + "/out", message.payload[:12] + answer)
 
     client.on_connect, client.on_subscribe, client.on_message = connected, subscribed, receive
+    keepalive = 30 if wait else 12
     if loopback_port:
-        client.connect_async("127.0.0.1", loopback_port, 30)
+        client.connect_async("127.0.0.1", loopback_port, keepalive)
     else:
-        client.connect_async(uri.hostname, uri.port or 443, 30)
+        client.connect_async(uri.hostname, uri.port or 443, keepalive)
     client.loop_start()
+    if not wait:
+        return client
     if not ready.wait(25):
         client.disconnect()
         raise SystemExit("无法连接中继，请检查网络和 HTTPS 代理")

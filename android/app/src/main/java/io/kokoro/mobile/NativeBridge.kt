@@ -1,6 +1,9 @@
 package io.kokoro.mobile
 
 import android.app.Activity
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -9,25 +12,22 @@ import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import okio.ByteString
-import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
-import java.security.SecureRandom
-import java.util.zip.InflaterInputStream
-import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 class NativeBridge(private val activity: Activity, private val webView: WebView, config: String) {
     private val settings = JSONObject(config)
     private val device = settings.getString("device")
-    private fun key(i: Int) = SecretKeySpec(
-        Base64.decode(settings.getJSONArray("keys").getString(i), Base64.DEFAULT), "AES"
-    )
-    private val tx = key(0)
-    private val rx = key(1)
-    private val random = SecureRandom()
+    private fun key(i: Int) = Base64.decode(settings.getJSONArray("keys").getString(i), Base64.DEFAULT)
+    private val frames = Frames(key(0), key(1))
     private val worker = Handler(HandlerThread("KoKoRoRelay").apply { start() }.looper)
-    private var relay: Relay? = null
+    private val backup = settings.optJSONObject("fallback")
+    private val networks = activity.getSystemService(ConnectivityManager::class.java)
+    private var network: Network? = null
+    private var generation = 0
+    @Volatile internal var route = "连接中"
+        private set
+    private val ssh = settings.getString("endpoint").startsWith("ssh://")
+    private var relay: PhoneLink? = null
     private var paired = false
     @Volatile private var closed = false
 
@@ -54,23 +54,74 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
                 val body = JSONObject(json)
                 require(body.getString("action") in setOf("list", "state", "send", "goal-pause", "goal-resume"))
                 if (calls.size >= 32) return@post reject(id, "请求过多，请稍后重试")
+                // Change networks between requests. Never cancel or repeat a pending write.
+                if (backup != null && paired && calls.isEmpty() && network != networks.activeNetwork) {
+                    dropLink()
+                }
                 val call = prepare(id, body)
                 if (paired) relay?.publish(call.packet)
                 else if (relay == null) connect()
             } catch (_: Exception) {
-                if (calls.values.any { it.id == id }) disconnect("配对信息无效，请重新配对")
+                if (calls.values.any { it.id == id }) disconnect("登录信息无效，请重新登录")
                 else reject(id, "手机请求无效")
             }
         }
     }
 
     private fun connect() {
-        require(settings.getString("endpoint").matches(phoneEndpoint))
-        trace?.invoke(Stage.CONNECT, 0, attempts)
-        attempts++
-        relay = Relay(worker, settings, ::handshake, ::receive) { reason ->
-            if (!retryRead(calls.values.singleOrNull())) disconnect(reason)
+        checkEndpoint(settings)
+        if (backup != null) network = networks.activeNetwork
+        val cellular = network?.let { networks.getNetworkCapabilities(it) }
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        dial(useBackup = cellular, alternate = backup != null)
+    }
+
+    private fun dial(useBackup: Boolean, alternate: Boolean) {
+        val current = ++generation
+        fun active() = !closed && current == generation
+        val direct = ssh && !useBackup
+        route = if (direct) "SSH 隧道" else if (useBackup) "跨网中继" else "加密连接"
+        trace?.invoke(Stage.CONNECT, 0, attempts++)
+        fun fail(reason: String) {
+            if (!active()) return
+            if (alternate && !paired) {
+                // Only the pair handshake has left the phone. Generate a fresh nonce on the next path.
+                dropLink()
+                calls.entries.removeAll { it.value.id == null }
+                dial(!useBackup, false)
+            } else if (!retryRead(calls.values.singleOrNull())) {
+                disconnect(if (!paired && backup != null) "直连和中继暂不可用，正在重试" else reason)
+            }
         }
+        val ready = {
+            if (active()) {
+                handshake()
+                // MQTT QoS 0 can lose the first pair request while the desktop resubscribes.
+                if (useBackup) worker.postDelayed({
+                    if (active() && !paired && calls.entries.removeAll { it.value.id == null }) handshake()
+                }, 2500)
+            }
+            Unit
+        }
+        val message = { packet: ByteString -> if (active()) receive(packet) }
+        try {
+            relay = if (direct) SshTunnel(worker, settings, ready, message, ::fail)
+                    else Relay(worker, if (useBackup) requireNotNull(backup) else settings, ready, message, ::fail)
+        } catch (_: Exception) {
+            return fail("无法建立连接")
+        }
+        if (backup != null) {
+            val timeout = if (direct) 2800L else 9000L
+            worker.postDelayed({ if (active() && !paired) fail("连接暂不可用，正在重试") }, timeout)
+        }
+    }
+
+    private fun dropLink() {
+        generation++
+        relay?.close()
+        relay = null
+        paired = false
+        route = "等待重连"
     }
 
     private fun handshake() {
@@ -82,13 +133,9 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
     }
 
     private fun prepare(id: String?, body: JSONObject, retry: Boolean = false): Call {
-        body.put("sent", System.currentTimeMillis() / 1000).put("device", device)
-        val nonce = ByteArray(12).apply { random.nextBytes(this) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, tx, GCMParameterSpec(128, nonce))
-        val payload = nonce + cipher.doFinal(body.toString().toByteArray())
-        val call = Call(id, payload.toByteString(), body.getString("action") == "list")
-        val token = nonce.toByteString()
+        val packet = frames.seal(body.put("device", device))
+        val call = Call(id, packet, body.getString("action") == "list")
+        val token = packet.substring(0, 12)
         calls[token] = call
         if (paired && id != null && body.getString("action") == "state" &&
             settings.getString("endpoint").endsWith("/link")) {
@@ -97,7 +144,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         }
         worker.postDelayed({
             if (calls.containsKey(token)) {
-                disconnect(if (paired) "电脑未响应，请检查连接" else "配对超时，请检查电脑或重新扫码", Stage.TIMEOUT)
+                disconnect(if (paired) "电脑未响应，请检查连接" else "连接超时，请检查电脑或重新登录", Stage.TIMEOUT)
             }
         }, if (retry) 15_000 else if (paired) 20_000 else 45_000)
         return call
@@ -109,9 +156,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         val body = call.read ?: return false
         if (closed || !paired || calls.values.singleOrNull() !== call) return false
         calls.clear()
-        relay?.close()
-        relay = null
-        paired = false
+        dropLink()
         try {
             prepare(id, body, retry = true)
             connect()
@@ -126,14 +171,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         if (packet.size < 28) return
         val token = packet.substring(0, 12)
         val call = calls[token] ?: return
-        val compressed = try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, rx, GCMParameterSpec(128, token.toByteArray()))
-            cipher.doFinal(packet.substring(12).toByteArray())
-        } catch (_: java.security.GeneralSecurityException) {
-            return // A public relay can forward unrelated data. Keep waiting for our reply.
-        }
-        val result = InflaterInputStream(compressed.inputStream()).bufferedReader().use { JSONObject(it.readText()) }
+        val result = frames.open(packet) ?: return
         calls.remove(token)
         trace?.invoke(when {
             result.has("error") -> Stage.ERROR
@@ -141,7 +179,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
             else -> Stage.REPLY
         }, SystemClock.elapsedRealtime() - call.started, attempts - 1)
         if (call.id != null) return respond(call.id, result)
-        if (!result.optBoolean("ok")) return disconnect(result.optString("error", "设备未授权，请重新配对"))
+        if (!result.optBoolean("ok")) return disconnect(result.optString("error", "设备未授权，请重新登录"))
         paired = true
         val home = result.optJSONObject("home")
         for ((token, waiting) in calls.toMap()) {
@@ -154,9 +192,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
 
     private fun disconnect(reason: String, stage: Stage = Stage.LOST) {
         trace?.invoke(stage, 0, (attempts - 1).coerceAtLeast(0))
-        relay?.close()
-        relay = null
-        paired = false
+        dropLink()
         calls.values.forEach { it.id?.let { id -> reject(id, reason) } }
         calls.clear()
         // The next foreground poll opens a fresh connection and authenticates again.
@@ -175,7 +211,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         closed = true
         trace = null
         worker.post {
-            relay?.close()
+            dropLink()
             calls.clear()
             worker.looper.quit()
         }

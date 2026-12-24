@@ -29,8 +29,8 @@ import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
 import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
@@ -63,10 +63,14 @@ class MainActivity : ComponentActivity() {
     private var expiresAt = 0L
     private val expire = Runnable {
         temporary = null
-        landing("本次连接已过期，请重新配对")
+        landing("本次连接已过期，请重新登录")
     }
-    private val scan = registerForActivityResult(ScanContract()) { result ->
-        result.contents?.let { pair(it) }
+    private var login: AccountLogin? = null
+    private val installationFile by lazy { File(noBackupFilesDir, "installation") }
+    private val installation by lazy {
+        val file = installationFile
+        if (file.exists()) file.readText()
+        else UUID.randomUUID().toString().also { file.writeText(it) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,28 +91,19 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() {
                 if (web == null) finish()
                 else AlertDialog.Builder(this@MainActivity)
-                    .setTitle("设备管理")
+                    .setTitle(bridge?.route?.let { "设备管理 · $it" } ?: "设备管理")
                     .setMessage("退出到后台会关闭当前连接。未发送的草稿不会保留。")
                     .apply { diagnostics?.let { setView(it.toggle()) } }
                     .setNegativeButton("返回对话", null)
-                    .setNeutralButton("忘记配对") { _, _ -> forget() }
+                    .setNeutralButton("退出账号") { _, _ -> forget() }
                     .setPositiveButton("断开") { _, _ -> closeSession() }
                     .show()
             }
         })
         landing()
-        // Only the debuggable APK accepts an offline import via adb run-as.
-        val input = File(filesDir, "pair.json")
-        if (debug && input.exists()) {
-            val raw = runCatching {
-                require(input.length() in 1L..4096L)
-                input.readText()
-            }.getOrNull()
-            if (input.delete() && raw != null) pair(raw) else landing("USB 配对文件读取失败")
-        }
     }
 
-    private fun landing(message: String = "") {
+    private fun landing(message: String = "", username: String = "") {
         val saved = record.exists()
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -124,7 +119,7 @@ class MainActivity : ComponentActivity() {
                 setPadding(0, dp(10), 0, dp(8))
             })
         }
-        fun button(label: String, primary: Boolean, action: () -> Unit) {
+        fun button(label: String, primary: Boolean, action: () -> Unit): Button {
             val button = Button(this).apply {
                 text = label
                 textSize = 16f
@@ -135,28 +130,83 @@ class MainActivity : ComponentActivity() {
                 }
                 setOnClickListener { action() }
             }
-            page.addView(button, LinearLayout.LayoutParams(dp(232), dp(52)).apply {
+            page.addView(button, LinearLayout.LayoutParams(dp(264), dp(52)).apply {
                 topMargin = dp(if (primary) 24 else 4)
             })
+            return button
         }
         page.addView(ImageView(this).apply { setImageResource(R.drawable.heart) }, dp(78), dp(78))
         text("KoKoRo", 30f, "#f1efff")
         text(when {
+            saved && debug && !secure -> "继续电脑上的对话"
             saved -> "验证身份，继续电脑上的对话"
             temporary != null -> "连接已暂停，点按继续电脑上的对话"
-            else -> "在电脑的「设备管理」中点击配对\n扫描自己的二维码并连接"
+            else -> "输入电脑「手机管理」生成的账号"
         }, 15f, "#b5b8ca")
-        if (!secure) text("未设锁屏，后台保留配对 $RECONNECT_MINUTES 分钟\n退出应用或进程被回收后需重新配对", 14f, "#ffca8a")
+        if (!secure) {
+            val warning = if (debug && temporary == null)
+                "测试版会记住 SSH 登录信息\n未设锁屏，拿到手机的人也能打开"
+            else "未设锁屏，后台保留登录信息 $RECONNECT_MINUTES 分钟\n退出应用或进程被回收后需重新登录"
+            text(warning, 14f, "#ffca8a")
+        }
         if (message.isNotEmpty()) text(message, 14f, "#ff9eba")
         if (saved || temporary != null) {
-            if (saved) button("解锁 KoKoRo", true) { authenticate() }
+            if (saved) button(if (debug && !secure) "继续连接" else "解锁 KoKoRo", true) { authenticate() }
             else button("继续本次连接", true) {
                 if (expired()) expire.run() else temporary?.let { open(it) }
             }
-            button("忘记本机配对", false) { forget() }
-        } else button("扫码连接", true) {
-            scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                .setPrompt("扫描电脑上的 KoKoRo 配对码").setBeepEnabled(false))
+            button("退出账号", false) { forget() }
+        } else {
+            fun field(label: String, secret: Boolean) = EditText(this).apply {
+                hint = label
+                textSize = 16f
+                setSingleLine()
+                setTextColor(Color.WHITE)
+                setHintTextColor(0xffadb2c7.toInt())
+                inputType = InputType.TYPE_CLASS_TEXT or if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD
+                            else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                imeOptions = if (secret) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(0xff252731.toInt())
+                }
+                setPadding(dp(16), 0, dp(16), 0)
+                page.addView(this, LinearLayout.LayoutParams(dp(264), dp(52)).apply { topMargin = dp(12) })
+            }
+            val user = field("用户名", false).apply { setText(username) }
+            val password = field("密码", true)
+            lateinit var submitButton: Button
+            fun submit() {
+                if (login != null) return
+                val name = user.text.toString().trim()
+                val secret = password.text.toString().trim()
+                if (!name.matches(Regex("[a-z0-9_-]{4,32}"))) {
+                    user.error = "请输入电脑上显示的用户名"
+                    return
+                }
+                if (!secret.matches(Regex("[A-Za-z0-9_-]{24}"))) {
+                    password.error = "请输入电脑生成的 24 位密码"
+                    return
+                }
+                password.text.clear()
+                user.isEnabled = false
+                password.isEnabled = false
+                submitButton.isEnabled = false
+                submitButton.text = "登录中…"
+                lateinit var attempt: AccountLogin
+                attempt = AccountLogin { config, error ->
+                    if (login === attempt && !isDestroyed) {
+                        login = null
+                        if (config == null) landing(error, name) else accept(config)
+                    }
+                }
+                login = attempt
+                attempt.start(name, secret, installation)
+            }
+            submitButton = button("登录", true) { submit() }
+            password.setOnEditorActionListener { _, action, _ ->
+                (action == EditorInfo.IME_ACTION_DONE).also { if (it) submit() }
+            }
         }
         diagnostics?.toggle()?.apply {
             setTextColor(0xffb5b8ca.toInt())
@@ -169,15 +219,11 @@ class MainActivity : ComponentActivity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    private fun pair(raw: String) {
+    private fun accept(data: JSONObject) {
         unlockOnResume = false
         try {
-            require(raw.length in 1..4096)
-            val data = JSONObject(raw)
-            require(data.keys().asSequence().all { it in setOf("endpoint", "channel", "keys", "user", "password") })
-            val endpoint = data.getString("endpoint")
-            require(endpoint.matches(phoneEndpoint))
-            require(endpoint.toUri().port in -1..65535)
+            require(data.keys().asSequence().all { it in setOf("device", "endpoint", "channel", "keys", "user", "password", "hostKey", "fallback") })
+            checkEndpoint(data)
             require(data.getString("channel").matches(Regex("kokoro/[0-9a-f]{48}")))
             val keys = data.getJSONArray("keys")
             require(keys.length() == 2 && keys.getString(0) != keys.getString(1))
@@ -188,14 +234,17 @@ class MainActivity : ComponentActivity() {
             for (field in listOf("user", "password")) {
                 if (data.has(field)) require(data.get(field) is String && data.getString(field).length <= 512)
             }
-            val config = data.put("device", UUID.randomUUID().toString()).toString()
-            if (secure) save(config) else {
+            // Local marker inside the encrypted record. The server cannot opt a locked device out of authentication.
+            val remember = debug && !secure && data.getString("endpoint").startsWith("ssh://")
+            if (remember) data.put("debugUnlockedSsh", true)
+            val config = data.toString()
+            if (secure || remember) save(config) else {
                 check(!record.exists() || record.delete())
                 temporary = config
             }
             open(config)
         } catch (_: Exception) {
-            landing("配对失败，请检查电脑端的配对码")
+            landing("登录失败，请检查电脑端的连接设置")
         }
     }
 
@@ -204,7 +253,7 @@ class MainActivity : ComponentActivity() {
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
-        if (Build.VERSION.SDK_INT >= 35) spec.setUnlockedDeviceRequired(true)
+        if (Build.VERSION.SDK_INT >= 35 && secure) spec.setUnlockedDeviceRequired(true)
         val generator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
         generator.init(spec.build())
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -215,6 +264,7 @@ class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     private fun authenticate() {
         if (signal != null || !record.exists()) return
+        if (!secure && debug) return unlock()
         if (!secure) return landing("请先设置系统锁屏密码")
         val cancel = CancellationSignal()
         signal = cancel
@@ -240,21 +290,27 @@ class MainActivity : ComponentActivity() {
     private fun unlock() {
         authenticated = false
         try {
-            check(secure)
             val blob = record.readBytes()
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, store.getKey(ALIAS, null) as SecretKey, GCMParameterSpec(128, blob, 0, 12))
-            open(String(cipher.doFinal(blob, 12, blob.size - 12), Charsets.UTF_8))
+            val config = String(cipher.doFinal(blob, 12, blob.size - 12), Charsets.UTF_8)
+            if (!secure) {
+                val saved = JSONObject(config)
+                check(debug && saved.optBoolean("debugUnlockedSsh") && saved.getString("endpoint").startsWith("ssh://"))
+            }
+            // Preserve the identity of an installation upgraded from the previous app.
+            if (!installationFile.exists()) installationFile.writeText(JSONObject(config).getString("device"))
+            open(config)
         } catch (_: Exception) {
-            landing("无法读取连接信息，请忘记配对后重新扫码")
+            landing("无法读取连接信息，请退出账号后重新登录")
         }
     }
 
     private fun forget() {
-        AlertDialog.Builder(this).setTitle("忘记本机配对？")
-            .setMessage("这会删除手机上的连接信息。请在电脑上解除设备授权。")
+        AlertDialog.Builder(this).setTitle("退出账号？")
+            .setMessage("这会删除手机上的连接信息。换手机时请在电脑上解除设备授权。")
             .setNegativeButton("取消", null)
-            .setPositiveButton("忘记") { _, _ ->
+            .setPositiveButton("退出") { _, _ ->
                 closeSession()
                 runCatching {
                     store.deleteEntry(ALIAS)
@@ -339,6 +395,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        if (login != null) {
+            login?.close()
+            login = null
+            landing()
+        }
         if (web != null) {
             closeSession(background = true)
             unlockOnResume = true

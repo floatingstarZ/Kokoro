@@ -1,6 +1,5 @@
 """Loopback-only desktop controls for the Android companion."""
 
-import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -10,27 +9,8 @@ import threading
 
 PAGE = Path(__file__).with_name("mobile") / "admin.html"
 ROUTES = {"/api/" + name: name for name in (
-    "snapshot", "pair", "pause", "resume", "revoke", "readonly", "write",
+    "snapshot", "account", "pause", "resume", "revoke", "readonly", "write",
 )}
-PNG = "data:image/png;base64,"
-
-
-def _valid_png(url):
-    if not isinstance(url, str) or len(url) > 1_000_000 or not url.startswith(PNG):
-        return False
-    encoded = url[len(PNG):]
-    try:
-        data = base64.b64decode(encoded, validate=True)
-    except ValueError:
-        return False
-    return (
-        data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
-        and 0 < int.from_bytes(data[16:20], "big") <= 4096
-        and 0 < int.from_bytes(data[20:24], "big") <= 4096
-        and b"IDAT" in data[33:-12]
-        and data.endswith(b"\x00\x00\x00\x00IEND\xae\x42\x60\x82")
-        and base64.b64encode(data).decode("ascii") == encoded
-    )
 
 
 class _Admin(ThreadingHTTPServer):
@@ -42,8 +22,6 @@ class _Admin(ThreadingHTTPServer):
         self.manager = manager
         self.lock = threading.Lock()
         self.key = secrets.token_urlsafe(32)
-        self.pairing = 0
-        self.displayed = None
         super().__init__(("127.0.0.1", 0), _Handler)
         self.host = f"127.0.0.1:{self.server_port}"
         self.origin = "http://" + self.host
@@ -51,21 +29,15 @@ class _Admin(ThreadingHTTPServer):
     def run(self, action):
         # Keep an action and its resulting snapshot together, even with multiple tabs.
         with self.lock:
-            if action != "snapshot":
+            login = None
+            if action == "account":
+                login = self.manager.create_account()
+            elif action != "snapshot":
                 self.manager.action(action)
             state = self.manager.snapshot()
-            result = {key: state[key] for key in ("name", "status", "last_seen", "write")}
-            # Polls can retire an expired or superseded code, never fetch one.
-            pending = state["status"] in ("unpaired", "revoked")
-            qr = state["qr"] if pending else None
-            if self.displayed != qr:
-                self.displayed = None
-            if action == "pair" and pending:
-                if not _valid_png(qr):
-                    raise ValueError("二维码不可用，请重新点击配对。")
-                self.pairing += 1
-                self.displayed = result["qr"] = qr
-            result["pairing"] = self.pairing if self.displayed else None
+            result = {key: state[key] for key in ("name", "status", "last_seen", "write", "username", "can_login")}
+            if login and state["username"] == login["username"] and state["status"] != "paused":
+                result["password"] = login["password"]
             return result
 
 
@@ -89,7 +61,7 @@ class _Handler(BaseHTTPRequestHandler):
         policy = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         if nonce:
             policy += (f"; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; "
-                       "connect-src 'self'; img-src data:")
+                       "connect-src 'self'")
         self.send_response(code)
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")

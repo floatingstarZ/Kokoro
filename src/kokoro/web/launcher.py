@@ -87,7 +87,8 @@ def control(root, stop=False):
 
 
 def wait_ready(root, child=None):
-    deadline = time.monotonic() + 5
+    # Large Spaces rebuild their archive index before publishing service.json.
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         time.sleep(0.05)
         try:

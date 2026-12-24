@@ -26,8 +26,8 @@ class Direct(unittest.TestCase):
         self.device = str(uuid.uuid4())
         self.api = Mock(return_value=dict(agents=[dict(name="A", sid="a", closed_at=None)], messages=[]))
         self.start()
-        self.manager.action("pair")
-        cfg = json.loads(self.manager.payload())
+        self.manager.provision(self.device)
+        cfg = self.manager.profile(self.manager.device["config"])
         self.assertEqual(set(cfg), {"endpoint", "channel", "keys"})
         self.tx, self.rx = [AESGCM(base64.b64decode(key)) for key in cfg["keys"]]
         self.auth = {"Authorization": "Bearer " + cfg["channel"]}
@@ -69,14 +69,14 @@ class Direct(unittest.TestCase):
                 self.open(**args)
         self.api.assert_not_called()
 
-    def test_rotate_and_expire(self):
+    def test_rotate_and_revoke(self):
         with self.open() as sock:
-            self.manager.deadline = 0
+            self.manager.action("revoke")
             with self.assertRaises(InvalidStatus):
                 self.open()
             with self.assertRaises(ConnectionClosed):
                 self.call(sock, self.packet("pair"))
-        self.manager.action("pair")
+        self.manager.provision(self.device)
         with self.assertRaises(InvalidStatus):
             self.open()
         self.api.assert_not_called()

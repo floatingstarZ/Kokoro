@@ -19,6 +19,57 @@ const path=require("node:path");
       await page.locator('#menu [data-op="decision"]').click();
     };
     await page.goto(process.argv[2]+"/#key="+process.argv[3]);
+    if(process.argv[4]==="memory"){
+      await page.click("#toLog");
+      await page.locator("#messages article").first().waitFor();
+      await page.locator("[data-new]:visible").first().click();
+      await page.fill("#modal [name=name]","初见");
+      assert.equal(await page.isChecked("[name=withMemory]"),false);
+      await page.check("[name=withMemory]");
+      assert.equal(await page.isChecked("[name=withWorker]"),true);
+      assert.equal(await page.isChecked("[name=withHeartbeat]"),false);
+      assert.ok(await page.isDisabled("[name=interval]"));
+      await page.selectOption("[name=source]",{label:"继承 · 织心"});
+      await page.locator("#inheritNote").waitFor();
+      for(const width of [1180,360,320]){
+        await page.setViewportSize({width,height:650});
+        assert.ok(await page.locator("#dialog").evaluate(el=>el.scrollWidth<=el.clientWidth));
+      }
+      await page.click("#confirm");
+      await page.locator("#dialog").waitFor({state:"hidden"});
+      await page.waitForFunction(()=>data.agents.some(a=>a.owner_name==="初见"));
+      await page.setViewportSize({width:1180,height:760});
+      const memory=page.locator("#agents [data-memory]");
+      const sid=await memory.getAttribute("data-memory");
+      assert.equal(await page.locator(".node.memoryLink [data-sid],.node.memoryLink .more").count(),0);
+      assert.equal(await page.evaluate(()=>data.agents.filter(a=>a.owner_name==="初见").length),1);
+      const fold=page.locator('[data-fold="'+sid+'"]');
+      await fold.click();
+      assert.equal(await memory.count(),0);
+      await fold.click();
+      await page.click("#searchBtn");
+      await page.fill("#search","记忆助手");
+      await memory.click();
+      await page.locator("#memoryPanel .memStats").waitFor();
+      assert.match(await page.innerText("#memoryPanel"),/还没有联想记录/);
+      const fallback=await page.evaluate(()=>memoryEntry({
+        id:4,ts:1,status:"TimeoutError",body:"输入",ms:16000,
+        hits:[{id:1,kind:"E",source:"当前输入",body:"旧记录"}]
+      },true));
+      assert.match(fallback,/联想超时 · 本地检索 1 条/);
+      assert.match(fallback,/旧记录/);
+      await page.locator(".memHead button").click();
+      await page.locator(".memStats").waitFor();
+      assert.ok(await page.isHidden("#confirm"));
+      await page.click("#cancel");
+      await page.fill("#search","");
+      await page.setViewportSize({width:320,height:620});
+      await page.evaluate(id=>location.hash="agent="+id+"&view=log&memory=1",sid);
+      await page.locator("#memoryPanel .memStats").waitFor();
+      assert.ok(await page.locator("#dialog").evaluate(el=>el.scrollWidth<=el.clientWidth));
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if(process.argv[4]==="report"){
       await page.click("#networkLink");
       await page.click("#orbits .star.twin");
@@ -43,7 +94,7 @@ const path=require("node:path");
     await page.fill("#fields input[name=focus]","优先 TUI，保留快捷键，代码尽量简单");
     assert.equal(await page.inputValue("[name=minutes]"),"30");
     assert.ok(await page.isChecked("[name=research]"));
-    await page.uncheck("[name=watch]");
+    assert.equal(await page.isChecked("[name=watch]"),false);
     assert.ok(await page.isDisabled("[name=minutes]"));
     await page.check("[name=watch]");
     await shot("goal");

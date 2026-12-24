@@ -942,3 +942,49 @@ main:has(#historyPane:not([hidden])) #goalBar{display:none}
 #templateSave{display:flex;gap:6px}
 #templateSave input{flex:1;min-width:0}
 @media(max-width:560px),(min-width:741px) and (max-width:850px){#align span{display:none}.tools small{display:none}#send{margin-left:auto}}
+
+#memoryFields{display:grid;gap:11px;min-width:0;border:0;padding:6px 0 0;margin:0}
+#memoryFields[hidden],#memoryFields [hidden],#patrolFields[hidden]{display:none}
+#memoryFields label{width:100%;min-width:0}
+#memoryFields select,#memoryFields textarea{width:100%;max-width:100%;min-width:0}
+#memoryFields .hint{margin:0;line-height:1.5}
+#memoryFields label:has(textarea),#memoryFields label:has(select){display:grid;gap:5px}
+
+/* Read-only memory relation. Its identity stays outside the session list. */
+:root{--memory:#72d7ff}
+.branches:not(.deep)>.node.memoryLink{--wire:var(--memory)}
+.memoryLink .avatar,.memoryLink .identity small span,#memoryPanel .memHead span{background:#53cbff1c;color:var(--memory)}
+.memoryLink .identity small{margin-right:0}
+.memoryLink .identity small span,#memoryPanel .memHead span{font-size:11px;padding:1px 5px;border-radius:5px}
+.memoryLink .agent>svg{height:15px;color:var(--memory);margin-right:5px}
+.memoryLink b,#relatives [data-memory],#memoryPanel strong{color:var(--memory)}
+#dialog:has(#memoryPanel){padding:0;width:min(610px,94vw);overflow:hidden}
+#modal:has(#memoryPanel){display:flex;flex-direction:column;max-height:90dvh;padding:clamp(14px,4vw,24px);overflow-wrap:anywhere}
+#modal:has(#memoryPanel) h2{margin-bottom:5px}
+#fields:has(#memoryPanel){min-height:0;display:flex}
+#memoryPanel{display:flex;flex-direction:column;width:100%;min-width:0}
+#memoryPanel .memHead{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:12px;flex-wrap:wrap}
+.memHead svg,.memHead button{color:var(--memory)}
+.memHead button{margin-left:auto;padding:5px 9px;background:#53cbff12}
+.memBody{overflow:auto;scrollbar-width:thin;margin-top:12px;font-size:13px}
+.memStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.memStats div{border-radius:11px;padding:10px 13px;background:var(--panel);color:var(--muted);font-size:12px}
+.memStats b{display:block;color:var(--memory);font-size:19px;font-weight:550}
+.memCost,.memBody p,.recallEvent time{color:var(--muted);font-size:12px}
+.memCost{margin-top:7px}
+.memBody h3{font-size:14px;margin:18px 0 0}
+.memBody p{margin:3px 0 12px}
+.recallEvent{border-top:1px solid #ffffff13;padding:11px 1px}
+.recallEvent summary{display:block;cursor:pointer}
+.recallEvent summary::-webkit-details-marker{display:none}
+.recallEvent summary span:first-child{display:flex;gap:2px 10px;align-items:center;flex-wrap:wrap}
+.recallEvent summary b{margin-left:auto;font-weight:500;font-size:12px;color:var(--memory)}
+.recallEvent summary b:after{content:"›";display:inline-block;margin-left:8px;font-size:16px}
+.recallEvent[open] summary b:after{transform:rotate(90deg)}
+.recallEvent .stimulus{display:block;white-space:pre-wrap;margin-top:3px}
+.recallEvent:not([open]) .stimulus{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recallHits{border-left:1px solid #72d7ff61;margin:10px 0 0 5px;padding-left:14px}
+.recallHits>div{background:var(--panel);padding:10px 12px;margin-top:7px;border-radius:10px;position:relative}
+.recallHits>div:before{content:"";position:absolute;left:-15px;top:18px;width:15px;border-top:1px solid #72d7ff61}
+.recallHits strong{font-size:12px;font-weight:550}
+.recallHits>div>div{white-space:pre-wrap;margin-top:4px}

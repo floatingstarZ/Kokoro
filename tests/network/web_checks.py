@@ -148,11 +148,18 @@ class WebLab(Lifecycle):
         self.until(lambda: self.done("dev", 1))
         tid = self.s.agent("dev")["thread"]
         self.s.close()
+        added = self.s.skills / "restart-probe" / "SKILL.md"
+        added.parent.mkdir()
+        added.write_text("---\nname: restart-probe\ndescription: Test discovery on cold resume.\n---\nLocal fixture.\n")
+        suffix = "/restart-probe/SKILL.md"  # Codex may shorten the root to r1.
+        self.assertFalse(any(suffix in body for body in self.server.inputs))
         self.start_space()
         self.s.action(dict(action="send", name="dev", text="peer-probe"))
         self.until(lambda: self.done("dev", 2) and self.done("qa", 1))
         self.assertEqual(tid, self.s.agent("dev")["thread"])
-        print("peer script works after cold restart")
+        self.assertTrue(any(suffix in body and str(self.s.skills) in body and "agent name is dev" in body
+                            for body in self.server.inputs))
+        print("same thread discovered a new Skill and ran the peer script after cold restart")
 
     def test_refine(self):
         self.server.release.set()

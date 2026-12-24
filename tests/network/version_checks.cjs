@@ -4,7 +4,7 @@ const assert=require("node:assert/strict");
 const {execFileSync}=require("node:child_process");
 const fs=require("node:fs"), path=require("node:path");
 const {TEST_PYTHON,TEST_REPO,TEST_PROJECT,VERSION_SHOTS}=process.env;
-const version="v0.16.0",versionLabel=`#version:text-is('${version} · Web')`;
+const version="v0.17.0",versionLabel=`#version:text-is('${version} · Web')`;
 const dir=path.join(TEST_REPO,"src/kokoro/core");
 const git=(...args)=>execFileSync("git",["-c","user.name=Test","-c","user.email=test@localhost",...args],
   {cwd:TEST_REPO,encoding:"utf8"}).trim();

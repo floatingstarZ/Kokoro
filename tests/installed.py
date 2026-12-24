@@ -27,6 +27,7 @@ def check(root):
     for script in ("kokoro-space/scripts/peers.py", "kokoro-space/scripts/read_capture.py",
                    "kokoro-preferences/scripts/preferences.py"):
         assert (BUNDLED / "skills" / script).is_file()
+    assert (BUNDLED / "skills/kokoro-space/references/sessions.md").is_file()
     assert (BUNDLED.parent / "tui" / Dashboard.CSS_PATH).is_file()
     work = root / "示例 project"
     work.mkdir()

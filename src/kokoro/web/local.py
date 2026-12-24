@@ -21,7 +21,8 @@ def sources():
     yield SHARED / "AGENTS.md", Path("shared/AGENTS.md")
     for skill in ("kokoro", "kokoro-space", "kokoro-preferences"):
         folder = SHARED / "skills" / skill
-        for path in [folder / "SKILL.md", *sorted((folder / "scripts").glob("*.py"))]:
+        for path in [folder / "SKILL.md", *sorted((folder / "references").glob("*.md")),
+                     *sorted((folder / "scripts").glob("*.py"))]:
             yield path, Path("shared") / path.relative_to(SHARED)
 
 

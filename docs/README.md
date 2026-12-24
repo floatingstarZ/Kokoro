@@ -166,3 +166,13 @@ v0.11.0 从 `22535d5` 起支持在侧栏[跨 Agent 查看最新回复](v0.11.0/g
 2026-12-23 · [v0.16.0 个人收件箱、补看、话题和安静旁听](v0.16.0/README.md)
 
 2026-12-23 · [实验 001 · 长期自主研发](../experiments/001_autonomous_research/) · [设计](../experiments/001_autonomous_research/docs/DESIGN.html) · [验证记录](../experiments/001_autonomous_research/docs/VERIFICATION.md)
+
+2026-12-23 · [v0.17.0 Agent 协作技能、会话管理与一次性订阅](v0.17.0/README.md)
+
+2026-12-24 · [Android App 内 SSH 隧道与首次配对](../android/README.md#app-内-ssh-隧道) · [v0.17.0 手机验证](v0.17.0/README.md#2026-12-24--android-app-内-ssh)
+
+2026-12-24 · [v0.17.0 KoKoRo 长期记忆与持久执行 Worker](v0.17.0/README.md#2026-12-24--kokoro-长期记忆与持久执行-worker)
+
+2026-12-24 · [Luna 与记忆图 · 交互式 HTML](v0.17.0/memory-design.html) · [Android 账号登录与设备重连](../android/README.md#第一次登录)
+
+2026-12-24 · [联想超时、本地检索与跨平台验证](v0.17.0/README.md#2026-12-24--联想超时与本地检索)

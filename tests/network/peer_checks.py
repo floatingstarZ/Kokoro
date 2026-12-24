@@ -439,6 +439,81 @@ class PeerLab(web_checks.WebLab):
         self.until(lambda: self.done("qa", 2))
         self.assertEqual([r["body"] for r in self.s.history("qa")], ["pending", "new"])
 
+    def test_subscription_delivery(self):
+        self.hold("dev")
+        self.cli("dev", "worker", "build")
+        self.cli("dev", "subscribe", "agent", "build", "--event", "turn.failed")
+        job = self.cli("dev", "send", "build", "fail-this-request", "--worker", "--return-result")
+        self.until(lambda: self.s.one("SELECT state FROM messages WHERE id=?", job["id"])[0] == "failed")
+        self.assertEqual(self.cli("dev", "subscriptions"), [])
+        notices = self.s.rows("SELECT * FROM messages WHERE name='dev' AND state='queued'")
+        self.assertEqual([row["id"] for row in notices], ["worker-alert-" + job["id"]])
+        self.cli("dev", "subscribe", "agent", "qa", "--event", "turn.completed")
+        self.cli("dev", "send", "qa", "private sample")
+        self.server.release.set()
+        self.until(lambda: self.done("dev", 3))
+        alerts = self.s.rows("SELECT * FROM messages WHERE timer_id LIKE 'subscription-%'")
+        self.assertEqual(len(alerts), 1)
+        self.assertIn("qa · turn.completed", alerts[0]["body"])
+        self.assertNotIn("private sample", alerts[0]["body"])
+
+    def test_management(self):
+        self.server.release.set()
+        self.s.action(dict(action="send", name="dev", text="first"))
+        self.until(lambda: self.done("dev", 1))
+        self.server.release.clear()
+        self.hold_next("dev")
+        own = self.s.agent("dev")["sid"]
+        self.assertEqual(self.cli("dev", "fork-self", "copy")["parent_sid"], own)
+        self.assertEqual(self.cli("dev", "rename", "@me", "lead")["sid"], own)
+        self.assertEqual(self.cli("lead", "list")["self"], "lead")
+        self.cli("lead", "worker", "build")
+        self.cli("lead", "pause", "build")
+        self.cli("lead", "send", "build", "first task", "--worker")
+        self.s.tick()
+        self.assertIsNone(self.s.agent("build")["thread"])
+        catalog = self.cli("lead", "models")
+        model = next(key for key, spec in catalog.items() if "high" in spec["efforts"])
+        self.cli("lead", "set-model", "build", model, "--effort", "high")
+        self.cli("lead", "resume", "build")
+        self.server.release.set()
+        self.until(lambda: self.done("build", 1) and self.done("lead", 2))
+        self.s.archive.sync(force=True)
+        self.server.release.clear()
+        self.hold_next("lead")
+        self.assertEqual(self.cli("lead", "context", "build")["effort"], "high")
+        fork = self.cli("lead", "fork-worker", "build", "branch")
+        self.assertEqual(fork["owner_sid"], own)
+        self.assertEqual(fork["parent_sid"], self.s.agent("build")["sid"])
+        self.assertIn("直属", self.cli("lead", "fork-worker", "qa", "bad", ok=False))
+        self.server.release.set()
+        self.until(lambda: self.done("lead", 3))
+
+    def hold_next(self, name):
+        count = len(self.server.inputs)
+        self.s.action(dict(action="send", name=name, text="hold"))
+        self.until(lambda: len(self.server.inputs) > count)
+
+    def test_release_keeps_worker_own_compaction(self):
+        self.s.sessions.create("build", owner_sid=self.s.agent("dev")["sid"])
+        self.hold("dev", "build")
+        job = self.cli("build", "compact")
+        self.cli("dev", "release", "build")
+        self.assertEqual(self.cli("build", "status", job["id"])["state"], "queued")
+        self.server.release.set()
+        self.until(lambda: self.s.one("SELECT state FROM messages WHERE id=?", job["id"])[0] == "completed")
+
+    def test_compaction(self):
+        self.hold("dev")
+        job = self.cli("dev", "compact")
+        self.assertEqual(job, self.cli("dev", "compact"))
+        self.s.action(dict(action="send", name="dev", text="after compact"))
+        self.server.release.set()
+        self.until(lambda: self.s.one("SELECT state FROM messages WHERE id=?", job["id"])[0]
+                   in ("completed", "failed"))
+        self.assertEqual(self.s.one("SELECT state FROM messages WHERE id=?", job["id"])[0], "completed")
+        self.until(lambda: bool(self.s.one("SELECT 1 FROM messages WHERE body='after compact' AND state='completed'")))
+
 
 if __name__ == "__main__":
     names = sys.argv[1:] or [name for name in PeerLab.__dict__ if name.startswith("test_")]

@@ -539,6 +539,11 @@ class Twins(WebLab):
         s.action(dict(action="goal-check", sid=lead))
         self.until(lambda: self.done("知意", 3))
         subprocess.run([*browser, "report"], check=True, timeout=40)
+        subprocess.run([*browser, "memory"], check=True, timeout=40)
+        main = s.agent("初见")
+        self.assertEqual(json.loads(main["memory"])["count"], 1)
+        self.assertEqual(s.agent("初见-执行")["owner_sid"], main["sid"])
+        self.assertFalse(s.one("SELECT 1 FROM heartbeats WHERE sid=?", main["sid"]))
 
 
 if __name__ == "__main__":

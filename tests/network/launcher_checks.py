@@ -47,6 +47,13 @@ class ServiceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "控制接口"):
                 launcher.control(self.root)
 
+    def test_slow_cold_start(self):
+        ready = ("http://127.0.0.1:1234", {"ok": True})
+        with patch.object(launcher, "control", side_effect=[launcher.ServiceBusy(), ready]), \
+             patch.object(launcher.time, "sleep"), \
+             patch.object(launcher.time, "monotonic", side_effect=[0, 1, 7]):
+            self.assertEqual(launcher.wait_ready(self.root), ready)
+
     def test_port(self):
         with patch.object(server, "WebServer") as factory:
             for port, err in [(None, errno.EACCES), (8770, errno.EADDRINUSE)]:

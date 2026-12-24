@@ -8,6 +8,7 @@ from pathlib import Path
 
 import yaml
 
+from kokoro.core import subscriptions
 from kokoro.core.archive import folder, save, stamp, write
 from kokoro.errors import RequestError
 
@@ -268,6 +269,8 @@ class Triggers:
                 self.exited.add(tty.process.pid)
                 self.s.archive.emit("agent.crashed", name)
                 self.pending.append(("agent.crashed", name, None))
+        with self.s.db:
+            subscriptions.files(self.s, self.fingerprint)
         self.watch()
         self.status()
 
@@ -352,6 +355,10 @@ class Triggers:
     def fire(self):
         pending, self.pending = self.pending, []
         for event, name, turn in pending:
+            if event == "agent.crashed":
+                if actor := self.s.one("SELECT sid FROM agents WHERE name=?", name):
+                    with self.s.db:
+                        subscriptions.agent(self.s, actor["sid"], name, event)
             for key, r in self.rules.items():
                 if not r.get("enabled", True) or r["when"] != {"event": event, "agent": name}:
                     continue

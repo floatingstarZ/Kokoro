@@ -14,6 +14,8 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import unix_connect
 from websockets.sync.server import serve, unix_serve
 
+from kokoro.codex.client import APP_SERVER_MAX_SIZE
+
 REPLAY_LIMIT = 8 * 1024 * 1024
 
 
@@ -24,10 +26,10 @@ def size(data):
 def terminal_socket(client, start):
     """Route only turn/start through the same admission lock as queued work."""
     path = client.path.with_name("terminal.sock")
-    options = dict(max_size=32 * 1024 * 1024, compression=None, close_timeout=1)
+    options = dict(compression=None, close_timeout=1)
 
     def connect(cli):
-        with unix_connect(str(client.path), **options) as upstream:
+        with unix_connect(str(client.path), max_size=APP_SERVER_MAX_SIZE, **options) as upstream:
             def receive():
                 try:
                     for frame in upstream:
@@ -53,7 +55,7 @@ def terminal_socket(client, start):
             except ConnectionClosed:
                 pass
 
-    server = unix_serve(connect, str(path), **options)
+    server = unix_serve(connect, str(path), max_size=32 * 1024 * 1024, **options)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, "unix://" + str(path)
 

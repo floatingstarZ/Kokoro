@@ -16,6 +16,9 @@ from kokoro.errors import RequestError
 from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import WEB_VERSION, public_dir
 
+# Local App Server replies may include history for older clients and terminals.
+APP_SERVER_MAX_SIZE = 128 * 1024 * 1024
+
 
 class Codex:
     """Space serializes RPCs. Native clients connect to the same private Unix socket."""
@@ -51,7 +54,7 @@ class Codex:
             if self.process.poll() is not None or time.monotonic() > end:
                 raise RuntimeError("Codex App Server 启动失败")
             time.sleep(0.025)
-        self.ws = unix_connect(str(self.path), open_timeout=4, close_timeout=1, max_size=32 * 1024 * 1024)
+        self.ws = unix_connect(str(self.path), open_timeout=4, close_timeout=1, max_size=APP_SERVER_MAX_SIZE)
         self.request(
             "initialize",
             dict(
