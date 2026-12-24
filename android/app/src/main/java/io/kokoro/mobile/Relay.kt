@@ -21,7 +21,7 @@ internal class Relay(
     private val ready: () -> Unit,
     private val receive: (ByteString) -> Unit,
     private val failed: (String) -> Unit,
-) : WebSocketListener() {
+) : WebSocketListener(), PhoneLink {
     private val incoming = Buffer()
     private val channel = config.getString("channel")
     private val user = config.optString("user")
@@ -77,7 +77,7 @@ internal class Relay(
         }
     }
 
-    fun publish(payload: ByteString) {
+    override fun publish(payload: ByteString) {
         if (direct) {
             if (socket?.send(payload) != true) failed("连接已断开")
         } else send(0x30) {
@@ -156,7 +156,7 @@ internal class Relay(
         worker.post { if (socket != null) failed("中继连接已断开，请检查网络") }
     }
 
-    fun close() {
+    override fun close() {
         worker.removeCallbacks(heartbeat)
         socket?.cancel()
         socket = null

@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() {
                 if (web == null) finish()
                 else AlertDialog.Builder(this@MainActivity)
-                    .setTitle("设备管理")
+                    .setTitle(if (bridge?.ssh == true) "设备管理 · SSH 隧道" else "设备管理")
                     .setMessage("退出到后台会关闭当前连接。未发送的草稿不会保留。")
                     .apply { diagnostics?.let { setView(it.toggle()) } }
                     .setNegativeButton("返回对话", null)
@@ -142,14 +142,20 @@ class MainActivity : ComponentActivity() {
         page.addView(ImageView(this).apply { setImageResource(R.drawable.heart) }, dp(78), dp(78))
         text("KoKoRo", 30f, "#f1efff")
         text(when {
+            saved && debug && !secure -> "继续电脑上的对话"
             saved -> "验证身份，继续电脑上的对话"
             temporary != null -> "连接已暂停，点按继续电脑上的对话"
-            else -> "在电脑的「设备管理」中点击配对\n扫描自己的二维码并连接"
+            else -> "在电脑的「设备管理」中点击配对\n扫描配对码，自动识别 SSH 或中继"
         }, 15f, "#b5b8ca")
-        if (!secure) text("未设锁屏，后台保留配对 $RECONNECT_MINUTES 分钟\n退出应用或进程被回收后需重新配对", 14f, "#ffca8a")
+        if (!secure) {
+            val warning = if (debug && temporary == null)
+                "测试版会记住 SSH 配对\n未设锁屏，拿到手机的人也能打开"
+            else "未设锁屏，后台保留配对 $RECONNECT_MINUTES 分钟\n退出应用或进程被回收后需重新配对"
+            text(warning, 14f, "#ffca8a")
+        }
         if (message.isNotEmpty()) text(message, 14f, "#ff9eba")
         if (saved || temporary != null) {
-            if (saved) button("解锁 KoKoRo", true) { authenticate() }
+            if (saved) button(if (debug && !secure) "继续连接" else "解锁 KoKoRo", true) { authenticate() }
             else button("继续本次连接", true) {
                 if (expired()) expire.run() else temporary?.let { open(it) }
             }
@@ -174,10 +180,8 @@ class MainActivity : ComponentActivity() {
         try {
             require(raw.length in 1..4096)
             val data = JSONObject(raw)
-            require(data.keys().asSequence().all { it in setOf("endpoint", "channel", "keys", "user", "password") })
-            val endpoint = data.getString("endpoint")
-            require(endpoint.matches(phoneEndpoint))
-            require(endpoint.toUri().port in -1..65535)
+            require(data.keys().asSequence().all { it in setOf("endpoint", "channel", "keys", "user", "password", "hostKey") })
+            checkEndpoint(data)
             require(data.getString("channel").matches(Regex("kokoro/[0-9a-f]{48}")))
             val keys = data.getJSONArray("keys")
             require(keys.length() == 2 && keys.getString(0) != keys.getString(1))
@@ -188,8 +192,11 @@ class MainActivity : ComponentActivity() {
             for (field in listOf("user", "password")) {
                 if (data.has(field)) require(data.get(field) is String && data.getString(field).length <= 512)
             }
+            // Local marker inside the encrypted record. A QR cannot opt a locked device out of authentication.
+            val remember = debug && !secure && data.getString("endpoint").startsWith("ssh://")
+            if (remember) data.put("debugUnlockedSsh", true)
             val config = data.put("device", UUID.randomUUID().toString()).toString()
-            if (secure) save(config) else {
+            if (secure || remember) save(config) else {
                 check(!record.exists() || record.delete())
                 temporary = config
             }
@@ -204,7 +211,7 @@ class MainActivity : ComponentActivity() {
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
-        if (Build.VERSION.SDK_INT >= 35) spec.setUnlockedDeviceRequired(true)
+        if (Build.VERSION.SDK_INT >= 35 && secure) spec.setUnlockedDeviceRequired(true)
         val generator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
         generator.init(spec.build())
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -215,6 +222,7 @@ class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     private fun authenticate() {
         if (signal != null || !record.exists()) return
+        if (!secure && debug) return unlock()
         if (!secure) return landing("请先设置系统锁屏密码")
         val cancel = CancellationSignal()
         signal = cancel
@@ -240,11 +248,15 @@ class MainActivity : ComponentActivity() {
     private fun unlock() {
         authenticated = false
         try {
-            check(secure)
             val blob = record.readBytes()
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, store.getKey(ALIAS, null) as SecretKey, GCMParameterSpec(128, blob, 0, 12))
-            open(String(cipher.doFinal(blob, 12, blob.size - 12), Charsets.UTF_8))
+            val config = String(cipher.doFinal(blob, 12, blob.size - 12), Charsets.UTF_8)
+            if (!secure) {
+                val saved = JSONObject(config)
+                check(debug && saved.optBoolean("debugUnlockedSsh") && saved.getString("endpoint").startsWith("ssh://"))
+            }
+            open(config)
         } catch (_: Exception) {
             landing("无法读取连接信息，请忘记配对后重新扫码")
         }

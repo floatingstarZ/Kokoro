@@ -41,7 +41,7 @@ class Devices:
         self.device = json.loads(row[0]) if row else {"status": "unpaired"}
         if self.device.get("config"):
             config = self.device["config"]
-            if config["endpoint"] != relay["endpoint"]:
+            if config["endpoint"] != relay["endpoint"] or config.get("hostKey") != relay.get("hostKey"):
                 raise ValueError("中继已变更，请先用原配置解除配对")
             self.start(config)
 
@@ -86,6 +86,8 @@ class Devices:
                 link = Link(None)
                 config = dict(endpoint=self.relay["endpoint"], channel=link.channel,
                               keys=[base64.b64encode(k).decode() for k in link.keys])
+                if "hostKey" in self.relay:
+                    config["hostKey"] = self.relay["hostKey"]
                 self.start(config)
                 self.pending = config
                 self.qr = segno.make(self.payload(), micro=False).png_data_uri(scale=5)
@@ -226,14 +228,18 @@ def main():
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--relay", type=Path, help="Private WSS MQTT profile")
     source.add_argument("--direct", metavar="WSS_URL", help="Public WSS URL ending in /link")
-    p.add_argument("--port", type=int, help="Loopback port for --direct (default 18781)")
+    source.add_argument("--ssh", metavar="HOST", help="Phone-reachable SSH hostname or IP")
+    p.add_argument("--bind", help="SSH listen IP (default 127.0.0.1)")
+    p.add_argument("--port", type=int, help="Listen port (direct 18781, SSH 18782)")
     source.add_argument("--trial", action="store_true", help="Temporary public broker, non-sensitive testing only")
     p.add_argument("-C", type=Path, default=Path.cwd())
     p.add_argument("--temporary", action="store_true", help="Forget device on exit and stop after eight hours")
     p.add_argument("--usb", action="store_true", help="Provision the debug APK on one trusted Android device")
     args = p.parse_args()
-    if args.port is not None and (not args.direct or not 1 <= args.port <= 65535):
-        p.error("--port 仅用于 --direct，范围 1–65535")
+    if args.bind is not None and not args.ssh:
+        p.error("--bind 仅用于 --ssh")
+    if args.port is not None and (not (args.direct or args.ssh) or not 1 <= args.port <= 65535):
+        p.error("--port 仅用于 --direct 或 --ssh，范围 1–65535")
     os.umask(0o077)
     cwd = args.C.resolve()
     root = space_dir(cwd)
@@ -250,10 +256,19 @@ def main():
         temporary = args.temporary or args.trial
         direct = None
         try:
-            relay = direct_config(args.direct) if args.direct is not None else relay_config(args.relay)
+            if args.ssh is not None:
+                try:
+                    from kokoro.web.phone_ssh import Tunnel, ssh_config
+                except ImportError:
+                    p.error("请先安装手机依赖 pip install '.[phone]'")
+                relay, key = ssh_config(args.ssh, args.port or 18782, None if temporary else directory / "ssh.key")
+            else:
+                relay = direct_config(args.direct) if args.direct is not None else relay_config(args.relay)
             manager = Devices(":memory:" if temporary else directory / "devices.sqlite",
                               relay, api_client(address, cwd))
-            if args.direct:
+            if args.ssh:
+                direct = Tunnel(manager, key, args.bind or "127.0.0.1", args.port or 18782)
+            elif args.direct:
                 direct = start_direct(manager, args.port or 18781)
         except (ValueError, OSError) as exc:
             p.error(str(exc))

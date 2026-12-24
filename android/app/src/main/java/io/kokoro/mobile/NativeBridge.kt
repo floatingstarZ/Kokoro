@@ -27,7 +27,8 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
     private val rx = key(1)
     private val random = SecureRandom()
     private val worker = Handler(HandlerThread("KoKoRoRelay").apply { start() }.looper)
-    private var relay: Relay? = null
+    internal val ssh = settings.getString("endpoint").startsWith("ssh://")
+    private var relay: PhoneLink? = null
     private var paired = false
     @Volatile private var closed = false
 
@@ -65,12 +66,14 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
     }
 
     private fun connect() {
-        require(settings.getString("endpoint").matches(phoneEndpoint))
+        checkEndpoint(settings)
         trace?.invoke(Stage.CONNECT, 0, attempts)
         attempts++
-        relay = Relay(worker, settings, ::handshake, ::receive) { reason ->
+        val failed: (String) -> Unit = { reason ->
             if (!retryRead(calls.values.singleOrNull())) disconnect(reason)
         }
+        relay = if (ssh) SshTunnel(worker, settings, ::handshake, ::receive, failed)
+                else Relay(worker, settings, ::handshake, ::receive, failed)
     }
 
     private fun handshake() {
