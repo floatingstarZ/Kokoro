@@ -1,10 +1,11 @@
 """Deliver queued work and record native turn events, including uncertain delivery."""
 
 import json
+import sqlite3
 import time
 import traceback
 
-from kokoro.core import chat, decision, heartbeat, patrol, subscriptions
+from kokoro.core import chat, decision, heartbeat, long_memory, patrol, subscriptions
 from kokoro.errors import RequestError
 from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import uid
@@ -224,6 +225,19 @@ def handle_event(space, event):
                 if turn["status"] == "completed":
                     space.replies.add(row["id"], time.time(), final)
                     chat.completed(space, row, final)
+                    if row["sender"] == "user" and row["timer_id"] is None and row["depth"] == 0:
+                        try:
+                            agent = space.agent(row["name"])
+                            if agent["memory"] and long_memory.private_input(row["body"]):
+                                from contextlib import closing
+                                from kokoro.codex.memory_io import record_final
+
+                                path = long_memory.graph_path(space, agent["sid"]) / "graph.db"
+                                with closing(sqlite3.connect(path, timeout=0)) as memory_db:
+                                    record_final(memory_db, tid, final)
+                        except Exception:
+                            # Memory storage is optional and must not delay task delivery.
+                            pass
                     if row["timer_id"] == "patrol:" + str(row["target_sid"]):
                         patrol.report(space, row, final)
 

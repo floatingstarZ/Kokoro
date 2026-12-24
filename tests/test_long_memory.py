@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from kokoro.codex import memory_io
-from kokoro.core import agent_tools, long_memory
+from kokoro.core import agent_tools, delivery, long_memory
 from kokoro.core.space import Space
 from kokoro.errors import RequestError
 from kokoro.web.memory import snapshot
@@ -177,6 +177,159 @@ class PersonalMemory(unittest.TestCase):
         self.assertEqual(len(view["events"]), 20)
         self.assertEqual(view["events"][0]["hits"][0]["id"], 1)
         self.assertEqual(view["events"][-1]["status"], "unknown")
+
+    def test_same_turn_inputs_and_single_final(self):
+        self.create()
+        with patch.object(memory_io, "associate", return_value=[]):
+            self.hook("shared-turn", "同一句")
+            self.hook("shared-turn", "同一句")
+        rows = self.db.execute("SELECT id,op,body FROM node WHERE kind='E' ORDER BY id").fetchall()
+        self.assertEqual([(r[1], r[2]) for r in rows], [("shared-turn", "同一句"), ("shared-turn:1", "同一句")])
+        memory_io.record_final(self.db, "shared-turn", "本体最终答复")
+        memory_io.record_final(self.db, "shared-turn", "本体最终答复")
+        answer = self.db.execute("SELECT id,body,ref FROM node WHERE op='shared-turn:a'").fetchone()
+        self.assertEqual((answer[1], answer[2]), ("本体最终答复", rows[-1][0]))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM node WHERE op='shared-turn:a'").fetchone()[0], 1)
+
+    def test_feedback_waits_for_next_normal_association(self):
+        self.create()
+        prompts = []
+
+        def associate(_db, _home, _folder, prompt):
+            prompts.append(prompt)
+            return []
+
+        with patch.object(memory_io, "associate", side_effect=associate):
+            self.hook("one", "当前输入")
+            result = memory_io.call(self.db, "feedback", {"text": "上一条联想把纠错漏掉了"})
+            self.assertIn("下次联想", result)
+            self.hook("two", "下一条输入")
+        self.assertIn("F 本体反馈 上一条联想把纠错漏掉了", prompts[-1])
+        self.assertEqual(prompts[-1].count("下一条输入"), 1)
+        self.assertEqual(memory_io.TOOLS[-1]["name"], "feedback")
+
+    def test_feedback_survives_more_than_twelve_timeouts_and_acks_only_sent_feedback(self):
+        self.create()
+        prompts = []
+        calls = 0
+
+        def associate(_db, _home, _folder, prompt):
+            nonlocal calls
+            calls += 1
+            prompts.append(prompt)
+            if calls <= 14:
+                raise TimeoutError()
+            return []
+
+        with patch.object(memory_io, "associate", side_effect=associate):
+            self.hook("start", "first")
+            memory_io.call(self.db, "feedback", {"text": "需要修正的联想建议"})
+            for n in range(13):
+                self.hook(f"timeout-{n}", f"期间内容-{n}")
+            self.hook("success", "当前问题")
+        self.assertIn("需要修正的联想建议", prompts[-1])
+        self.assertEqual(prompts[-1].count("当前问题"), 1)
+        feedback_id = self.db.execute("SELECT id FROM node WHERE kind='F'").fetchone()[0]
+        ack = int(self.db.execute("SELECT value FROM meta WHERE key='feedback_ack'").fetchone()[0])
+        current = int(self.db.execute("SELECT value FROM meta WHERE key='current'").fetchone()[0])
+        self.assertEqual(ack, feedback_id)
+        self.assertLess(ack, current)
+
+    def test_memory_hook_and_mcp_config_include_thread_and_feedback(self):
+        self.create()
+        thread = "55555555-5555-4555-8555-555555555555"
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET thread=? WHERE sid=?", (thread, self.agent["sid"]))
+
+        class Client:
+            def __init__(self):
+                self.hook = None
+
+            def request(self, method, params):
+                if method == "thread/start":
+                    self.hook = params["config"]["hooks.UserPromptSubmit"][0]["hooks"][0]["command"]
+                    return {"thread": {"id": "probe"}}
+                if method == "hooks/list":
+                    return {"data": [{"hooks": [{"source": "sessionFlags", "command": self.hook,
+                        "eventName": "userPromptSubmit", "enabled": True, "key": "hook", "currentHash": "hash"}]}]}
+                return {}
+
+            def disconnect(self):
+                pass
+
+        self.s.client = Client()
+        config = self.s.thread_options("本体")["config"]
+        self.assertIn(thread, self.s.client.hook)
+        self.assertIn("feedback", config["mcp_servers.kokoro_memory"]["tools"])
+
+    def test_incremental_native_recovery_is_idempotent_and_preserves_ids(self):
+        self.create()
+        thread = "33333333-3333-4333-8333-333333333333"
+        native = self.s.home / "sessions" / "2026" / "12" / "24" / f"rollout-2026-12-24T12-00-00-{thread}.jsonl"
+        native.parent.mkdir(parents=True)
+        rows = [
+            {"type": "session_meta", "payload": {"id": thread}},
+            {"type": "event_msg", "payload": {"type": "item_completed", "turn_id": "sync-turn", "item": {"type": "UserMessage", "content": [{"type": "text", "text": "旧库输入"}]}}},
+            {"type": "event_msg", "payload": {"type": "item_completed", "turn_id": "sync-turn", "item": {"type": "UserMessage", "content": [{"type": "text", "text": "断线期间的追加"}]}}},
+            {"type": "event_msg", "payload": {"type": "item_completed", "turn_id": "sync-turn", "item": {"type": "AgentMessage", "phase": "commentary", "content": [{"type": "text", "text": "不可记录的过程"}]}}},
+            {"type": "event_msg", "payload": {"type": "item_completed", "turn_id": "sync-turn", "item": {"type": "AgentMessage", "phase": "final_answer", "content": [{"type": "text", "text": "可靠终答"}]}}},
+            {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "sync-turn"}},
+            {"type": "event_msg", "payload": {"type": "item_completed", "thread_id": "another-thread", "turn_id": "private-turn", "item": {"type": "UserMessage", "content": [{"type": "text", "text": "不得跨线程"}]}}},
+            {"type": "event_msg", "payload": {"type": "task_complete", "thread_id": "another-thread", "turn_id": "private-turn", "last_agent_message": "错误终答"}},
+            {"type": "event_msg", "payload": {"type": "item_completed", "turn_id": "aborted-turn", "item": {"type": "UserMessage", "content": [{"type": "text", "text": "中断输入"}]}}},
+            {"type": "event_msg", "payload": {"type": "turn_aborted", "turn_id": "aborted-turn"}},
+        ]
+        native.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        old_id = long_memory.add(self.db, "sync-turn:0", "E", "旧库输入", "手工修订")
+        memory_io.sync_native(self.db, self.s.home, thread)
+        memory_io.sync_native(self.db, self.s.home, thread)
+        self.assertEqual(self.db.execute("SELECT id,source FROM node WHERE op='sync-turn:0'").fetchone(),
+                         (old_id, "手工修订"))
+        appended = self.db.execute("SELECT body FROM node WHERE op='sync-turn:1'").fetchone()[0]
+        self.assertEqual(appended, "断线期间的追加")
+        answer = self.db.execute("SELECT body,ref FROM node WHERE op='sync-turn:a'").fetchone()
+        self.assertEqual(answer, ("可靠终答", self.db.execute("SELECT id FROM node WHERE op='sync-turn:1'").fetchone()[0]))
+        self.assertFalse(self.db.execute("SELECT 1 FROM node WHERE body='不可记录的过程'").fetchone())
+        self.assertFalse(self.db.execute("SELECT 1 FROM node WHERE body IN ('不得跨线程','错误终答','中断输入')").fetchone())
+
+    def test_delivery_records_only_completed_private_direct_final(self):
+        self.create()
+        s = self.s
+        thread = "44444444-4444-4444-8444-444444444444"
+        with s.db:
+            s.db.execute("UPDATE agents SET thread=? WHERE sid=?", (thread, self.agent["sid"]))
+            s.enqueue("direct", "本体", "user", "直接输入", None, 0)
+            s.db.execute("UPDATE messages SET state='running',turn='delivery-turn' WHERE id='direct'")
+        with self.db:
+            long_memory.add(self.db, "delivery-turn", "E", "直接输入", "当前输入")
+        with patch.object(memory_io, "record_final", wraps=memory_io.record_final) as record:
+            delivery.handle_event(s, {"method": "turn/completed", "params": {"threadId": thread,
+                "turn": {"id": "delivery-turn", "status": "completed", "items": [
+                    {"type": "agentMessage", "phase": "commentary", "text": "过程"},
+                    {"type": "agentMessage", "phase": "final_answer", "text": "只保存终答"},
+                ]}}})
+            record.assert_called_once()
+            self.assertEqual(record.call_args.args[1:], ("delivery-turn", "只保存终答"))
+        self.assertEqual(self.db.execute("SELECT body FROM node WHERE op='delivery-turn:a'").fetchone()[0], "只保存终答")
+
+    def test_locked_memory_does_not_hold_runner_completion(self):
+        self.create()
+        s = self.s
+        thread = "66666666-6666-4666-8666-666666666666"
+        with s.db:
+            s.db.execute("UPDATE agents SET thread=? WHERE sid=?", (thread, self.agent["sid"]))
+            s.enqueue("locked", "本体", "user", "直接输入", None, 0)
+            s.db.execute("UPDATE messages SET state='running',turn='locked-turn' WHERE id='locked'")
+        with self.db:
+            long_memory.add(self.db, "locked-turn", "E", "直接输入", "当前输入")
+        with patch("kokoro.core.delivery.sqlite3.connect", side_effect=sqlite3.OperationalError("busy")) as connect:
+            delivery.handle_event(s, {"method": "turn/completed", "params": {"threadId": thread,
+                "turn": {"id": "locked-turn", "status": "completed", "items": [
+                    {"type": "agentMessage", "phase": "final_answer", "text": "任务仍完成"},
+                ]}}})
+        connect.assert_called_once()
+        self.assertEqual(connect.call_args.kwargs["timeout"], 0)
+        self.assertEqual(s.one("SELECT state FROM messages WHERE id='locked'")[0], "completed")
 
     def test_optional_fork(self):
         self.create()
