@@ -52,6 +52,12 @@ const path=require("node:path");
       await memory.click();
       await page.locator("#memoryPanel .memStats").waitFor();
       assert.match(await page.innerText("#memoryPanel"),/还没有联想记录/);
+      const fallback=await page.evaluate(()=>memoryEntry({
+        id:4,ts:1,status:"TimeoutError",body:"输入",ms:16000,
+        hits:[{id:1,kind:"E",source:"当前输入",body:"旧记录"}]
+      },true));
+      assert.match(fallback,/联想超时 · 本地检索 1 条/);
+      assert.match(fallback,/旧记录/);
       await page.locator(".memHead button").click();
       await page.locator(".memStats").waitFor();
       assert.ok(await page.isHidden("#confirm"));

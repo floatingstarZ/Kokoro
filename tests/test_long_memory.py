@@ -2,6 +2,7 @@
 
 import json
 import os
+import signal
 import sqlite3
 import tempfile
 import unittest
@@ -134,6 +135,35 @@ class PersonalMemory(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     memory_io.call(self.db, "recall", dict(query="#1"))
         self.assertEqual(self.db.execute("SELECT count(*) FROM node").fetchone()[0], 4)
+
+    def test_deadline_uses_local_ids_without_confirming_feedback(self):
+        self.create()
+        original = signal.getsignal(signal.SIGALRM)
+        with patch.object(memory_io, "associate", return_value=[]):
+            self.hook("first", "桔梗花期")
+            memory_io.call(self.db, "feedback", {"text": "下次关注季节"})
+
+        def slow(*_):
+            # The App Server treats TimeoutError as an empty socket poll.
+            try:
+                signal.raise_signal(signal.SIGALRM)
+            except TimeoutError:
+                self.fail("socket polling swallowed the association deadline")
+
+        with patch.object(memory_io, "associate", side_effect=slow):
+            reply = self.hook("second", "桔梗什么时候开花")
+        self.assertEqual(signal.getsignal(signal.SIGALRM), original)
+        msg = reply["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("本地检索", msg)
+        self.assertIn("#1", msg)
+        self.assertNotIn("花期", msg)
+        event = snapshot(self.s, self.agent["sid"])["events"][0]
+        self.assertEqual(event["status"], "TimeoutError")
+        self.assertEqual([h["id"] for h in event["hits"]], [1])
+        self.assertIsNone(self.db.execute("SELECT value FROM meta WHERE key='feedback_ack'").fetchone())
+        with patch.object(memory_io, "associate", return_value=[]) as retry:
+            self.hook("third", "继续")
+            self.assertIn("下次关注季节", retry.call_args.args[-1])
 
     def test_read_only_history(self):
         self.create()

@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import closing
 
 from kokoro.core.archive import Rollout
-from kokoro.core.long_memory import graph_path
+from kokoro.core.long_memory import HOOK_SECONDS, graph_path
 from kokoro.errors import RequestError
 
 
@@ -66,7 +66,7 @@ def snapshot(space, sid):
                 if i == last.get("event"):
                     info = last
                 if not info:
-                    active = str(i) == meta.get("current") and 0 <= event["age"] < 15
+                    active = str(i) == meta.get("current") and 0 <= event["age"] < HOOK_SECONDS
                     event.update(status="running" if active else "unknown", hits=[])
                     continue
                 ids = list(dict.fromkeys(v for v in info["ids"] if type(v) is int and 0 < v < i))[:4]

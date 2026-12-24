@@ -54,7 +54,9 @@ function memoryRow(a){
 
 function memoryEntry(entry,first){
   const done=entry.status==="ok";
-  const label=done?(entry.hits.length?"联想 "+entry.hits.length+" 条":"没有相关记忆"):
+  const local=entry.status==="TimeoutError"&&entry.hits.length>0;
+  const label=local?"联想超时 · 本地检索 "+entry.hits.length+" 条":
+    done?(entry.hits.length?"联想 "+entry.hits.length+" 条":"没有相关记忆"):
     ({running:"联想中",unknown:"无结果记录",TimeoutError:"联想超时"}[entry.status]||"联想未完成");
   const duration=Number.isFinite(entry.ms)?" · "+(entry.ms/1000).toFixed(2)+" 秒":"";
   return `<details class="recallEvent" ${first?"open":""}>
