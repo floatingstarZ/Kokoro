@@ -23,6 +23,25 @@ class Chats(watch_checks.Watch):
     def post(self, body, **fields):
         return self.do("send", room=self.room, text=body, **fields)["id"]
 
+    def test_web_catchup_keeps_quiet_and_repeated_posts(self):
+        def read(**opts):
+            return self.do("focus", room=self.room, mode="catchup", **opts)
+
+        first = self.post("已完成", sender="向导")
+        quiet = self.post("我有个建议", sender="安装检查")
+        second = self.post("已完成", sender="向导")
+        self.assertEqual([p["id"] for p in read()["items"]], [second])
+        page = read(include_other=True, limit=2)
+        self.assertEqual([p["id"] for p in page["items"]], [second, quiet])
+        self.assertEqual(page["unread"], 3)
+        self.assertTrue(page["more"])
+        self.assertEqual([p["id"] for p in read(include_other=True, before=quiet)["items"]], [first])
+        self.do("caught", room=self.room, through=first)
+        self.assertEqual([p["id"] for p in read(include_other=True)["items"]], [second, quiet])
+        self.assertEqual(read(include_other=True)["unread"], 3)
+        with self.assertRaises(RequestError):
+            read(include_other="false")
+
     def test_personal_inbox(self):
         self.post("随便聊聊")
         self.post("群里的 <说明>", kind="notice")

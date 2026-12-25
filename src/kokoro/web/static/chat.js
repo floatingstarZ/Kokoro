@@ -238,7 +238,8 @@
       <div class="ch-body">
         ${!self&&room.title?'<small class="ch-by">'+label(name)+'</small>':""}
         <div class="ch-bubble" title="${stamp(p.ts)} · #${p.id}">${badge?'<b>'+badge+'</b>　':""}${ref?`<button data-ref="${ref}" title="查看原消息">${p.reply?"回复":"引用"} #${ref}</button>`:""}${short(quote?.text||p.body)}</div>
-        ${p.targets.length?'<div class="ch-status">'+delivery(p.targets)+'</div>':""}
+        ${p.targets.length?'<div class="ch-status">'+delivery(p.targets)+'</div>':
+          room.title?'<div class="ch-status" title="未直接投递给 Agent，成员可以自行接话">群内可见 · 自由接话</div>':""}
       </div>
       ${observing()?"":`<button class="ch-reply" data-quote="${p.id}" title="引用回复" aria-label="引用回复 ${esc(name)} 的消息 #${p.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5 3 11l7 6v-4c6 0 9 2 11 6-1-7-4-10-11-10Z"/></svg></button>`}
     </div>`;

@@ -51,6 +51,7 @@ function openChatFocus({viewer,selected,rooms,title,nickname,stamp,receipts,read
   function query(){
     if(thread)return {mode:"thread",room:thread.room,post:thread.id};
     const fields={mode,room:scope.value||undefined};
+    if(mode==="catchup")fields.include_other=true;
     if(mode==="search")Object.assign(fields,search);
     else if(mode==="topics"){
       const resolved=$("cfResolved").value;
@@ -91,7 +92,8 @@ function openChatFocus({viewer,selected,rooms,title,nickname,stamp,receipts,read
     const label=mode==="catchup"?"自上次补看以来":mode==="inbox"?"未读与待处理分别计算":
       mode==="topics"?"引用与回复归入同一话题":"按原文或发言时名称查找";
     info.innerHTML=`<small>${grouped?result.unread+" 条未读 · ":""}${label}</small>`+
-      (mode==="catchup"&&through&&!observer&&(counts.updates||counts.other)?`<button id="cfCaught" title="推进整个聊天的补看位置，保留未读和待处理">补看到 #${through}</button>`:"");
+      (mode==="inbox"&&!category&&counts.other?`<button data-cat="other">另有 ${counts.other} 条其他消息</button>`:"")+
+      (mode==="catchup"&&through&&!observer&&(counts.updates||counts.other)?`<button id="cfCaught" title="推进整个聊天的补看位置，保留未读和待处理">全部补看到 #${through}</button>`:"");
   }
   function card(p){
     const state=receipts[p.state]||p.state;

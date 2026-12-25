@@ -183,7 +183,7 @@ def handle(s, sid, room, data):
     query, author = data.get("q", ""), data.get("author", "")
     if not all(isinstance(t, str) and len(t) <= 500 for t in (query, author)):
         raise RequestError("请输入有效的关键词或发言人")
-    for field in ("resolved", "mine"):
+    for field in ("resolved", "mine", "include_other"):
         if field in data and type(data[field]) is not bool:
             raise RequestError("筛选条件无效")
     before = number(data.get("before", 2**53), high=2**53)
@@ -212,6 +212,9 @@ def handle(s, sid, room, data):
     rows, folded = [], {}
     unread, goal = 0, None
     summary = mode in ("inbox", "catchup")
+    # The Web catch-up is a timeline. Keep the concise, folded view for CLI
+    # callers unless they explicitly request every incoming post.
+    timeline = mode == "catchup" and data.get("include_other", False)
     for key, p in reversed(posts.items()):
         topic = topics[p["root"]]
         unread += p["sid"] != sid and key > p["seen"]
@@ -239,7 +242,7 @@ def handle(s, sid, room, data):
             if not group or (group in ("updates", "other") and key <= cutoff):
                 continue
             p["count"] = 1
-            if group == "updates":
+            if group == "updates" and not timeline:
                 token = (p["room"], p["root"] if topic["count"] > 1 or len(p["body"]) > 176
                          else (p["sid"], p["body"]))
                 if token in folded:
@@ -247,6 +250,8 @@ def handle(s, sid, room, data):
                     continue
                 folded[token] = p
             buckets[group].append(p)
+            if timeline and group in ("updates", "other"):
+                rows.append(p)
         elif mode == "topics":
             if key == topic["latest"] and topic["resolved"] == data.get("resolved", topic["resolved"]):
                 rows.append(p)
@@ -257,7 +262,8 @@ def handle(s, sid, room, data):
                 not data.get("mine") or direct) and key > (since or 0):
             rows.append(p)
     if summary:
-        rows = buckets[category] if category else buckets["todo"] + buckets["waiting"] + buckets["updates"]
+        recent = rows if timeline else buckets["updates"]
+        rows = buckets[category] if category else buckets["todo"] + buckets["waiting"] + recent
     if "before" in data:
         if summary and not category:
             pos = next((i for i, p in enumerate(rows) if p["id"] == before), None)
