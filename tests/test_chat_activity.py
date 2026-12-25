@@ -197,6 +197,18 @@ class Activity(unittest.TestCase):
         self.assertEqual(len(self.native.starts), 4)
         self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 2)
 
+    def test_group_handled_while_busy_stays_handled_after_restart(self):
+        post = self.send("@甲 @乙 @丙 留一个意见")
+        self.s.action({"action": "chat-reply", "post": post, "text": "同意"}, sender="甲")
+        self.s.action({"action": "chat-done", "post": post, "room": self.room}, sender="乙")
+        self.restart()
+        self.tick()
+        # 乙 can still hear about 甲's new reply, but cannot rerun the original.
+        self.assertIsNone(self.running("甲"))
+        self.assertTrue(self.running("乙")["id"].startswith("chat-listen-"))
+        self.assertTrue(self.running("丙")["id"].startswith("chat-job-"))
+        self.assertEqual(len(self.native.starts), 2)
+
     def test_explicit_reply_mentions_and_private_room(self):
         private = self.s.action({"action": "chat-dm", "name": "乙"}, sender="甲")["room"]
         dm = self.send("私信内容", "甲", room=private)

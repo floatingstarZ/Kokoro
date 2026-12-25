@@ -23,6 +23,34 @@ class Chats(watch_checks.Watch):
     def post(self, body, **fields):
         return self.do("send", room=self.room, text=body, **fields)["id"]
 
+    def test_handled_posts_do_not_wake_the_same_member_again(self):
+        def state(post, sid="a"):
+            return self.s.one("""SELECT m.state FROM messages m JOIN inbox i ON i.job=m.id
+                                 WHERE i.post=? AND i.sid=?""", post, sid)[0]
+
+        post = self.post("@向导 @安装检查 都能看到吗？")
+        other = self.post("@向导 另一件事")
+        self.do("inbox", "向导", room=self.room, mark=True)
+        self.assertEqual(state(post), "queued")
+        self.do("reply", "向导", post=post, text="可以")
+        self.assertEqual(state(post), "cancelled")
+        self.assertEqual(state(post, "b"), "queued")
+        self.assertEqual(state(other), "queued")
+        self.assertIn(dict(sid="a", state="answered"), self.do("inbox", room=self.room)["posts"][0]["targets"])
+        self.do("done", "安装检查", room=self.room, post=post)
+        self.assertEqual(state(post, "b"), "cancelled")
+        with self.s.db:
+            self.s.db.execute("UPDATE messages SET state='running' WHERE id=(SELECT job FROM inbox WHERE post=?)",
+                              (other,))
+        self.do("reply", "向导", post=other, text="在跟进")
+        self.assertEqual(state(other), "running")
+
+        question = self.post("@安装检查 请确认", sender="向导")
+        receipt = self.do("reply", "安装检查", post=question, text="你想确认哪个版本？")["id"]
+        self.assertEqual(state(receipt), "queued")
+        self.do("reply", "向导", post=receipt, text="当前版本")
+        self.assertEqual(state(receipt), "cancelled")
+
     def test_web_catchup_keeps_quiet_and_repeated_posts(self):
         def read(**opts):
             return self.do("focus", room=self.room, mode="catchup", **opts)

@@ -348,6 +348,8 @@ def answer(s, post, sid, body, *, automatic=False):
         VALUES (?,?,?,?,?,'reply',?)""",
         (target["room"], sid, name, body, time.time(), post),
     ).lastrowid
+    if not automatic:
+        chat_focus.retire_notification(s, post, sid)
     route_answer(s, target, key, sid, name, body, post)
     chat_activity.record(s, target["room"], sid, key)
     subscriptions.group(s, target["room"], sid, key)

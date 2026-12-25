@@ -55,6 +55,19 @@ def init(db):
             db.execute("UPDATE members SET caught=seen")
 
 
+def retire_notification(s, post, sid):
+    """Skip redundant group notifications. Preserve the separate DM delivery contract."""
+    s.db.execute(
+        """UPDATE messages SET state='cancelled'
+           WHERE id=(SELECT i.job FROM inbox i JOIN posts p ON p.id=i.post
+                     JOIN rooms r ON r.id=p.room WHERE i.post=? AND i.sid=?
+                     AND i.steered IS NULL AND r.title IS NOT NULL)
+             AND state='queued' AND turn IS NULL AND target_sid=?
+             AND (id GLOB 'chat-job-*' OR id GLOB 'chat-receipt-*')""",
+        (post, sid, sid),
+    )
+
+
 def number(value, low=1, high=2**53-1):
     if type(value) is not int or not low <= value <= high:
         raise RequestError("消息编号或范围无效")
@@ -232,6 +245,7 @@ def handle(s, sid, room, data):
                 raise RequestError("这不是你的待办")
             with s.db:
                 s.db.execute("INSERT OR IGNORE INTO chat_done VALUES(?,?)", (key, sid))
+                retire_notification(s, key, sid)
             return {"post": key}
         p.update(topic)
         if key >= p.get("change", 0):
