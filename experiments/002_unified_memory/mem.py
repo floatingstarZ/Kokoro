@@ -133,9 +133,21 @@ class Memory:
         clean(turn, 160)
         clean(text, 1_000_000)
         with self.db:
-            self.db.execute("DELETE FROM meta WHERE key='current'")
             if not private_input(text):
+                keep_current = False
+                if text.lstrip().startswith("<send_user_message_question_reply>"):
+                    row = self.db.execute(
+                        "SELECT n.op,n.kind,n.source FROM meta m JOIN node n ON n.id=m.value "
+                        "WHERE m.key='current'"
+                    ).fetchone()
+                    if row and row[1:] == ("E", "当前输入"):
+                        op = row[0]
+                        suffix = op[len(turn) + 1:] if op.startswith(turn + ":") else ""
+                        keep_current = op == turn or re.fullmatch(r"[1-9][0-9]*", suffix) is not None
+                if not keep_current:
+                    self.db.execute("DELETE FROM meta WHERE key='current'")
                 return None
+            self.db.execute("DELETE FROM meta WHERE key='current'")
             # Keep repeated steers, including identical messages, within the same native turn.
             index = self.db.execute(
                 "SELECT count(*) FROM node WHERE op=? OR op GLOB ?",
