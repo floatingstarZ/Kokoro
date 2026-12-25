@@ -7,10 +7,10 @@ const {chromium}=require("playwright");
 
 const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/style.css"><script defer src="/vendor/xterm.js"></script><script defer src="/vendor/addon-fit.js"></script>
-<script defer src="/terminal.js"></script><script defer src="/sidebar-resize.js"></script></head><body>
-<aside><div class="brand">KoKoRo</div><nav id="agents"></nav><footer>状态</footer>
+<script>const $=id=>document.getElementById(id)</script><script defer src="/terminal.js"></script><script defer src="/sessions.js"></script></head><body>
+<aside><div class="brand">KoKoRo</div><button id="terminalsBtn"></button><button id="searchBtn"></button><input id="search"><nav id="agents"></nav><footer>状态</footer>
 <button id="sidebarSizer" type="button" role="separator" aria-orientation="vertical" aria-label="调整会话栏宽度" aria-valuemin="220" aria-valuemax="520" aria-valuenow="270"></button></aside>
-<main><header><button id="toggle">菜单</button><div id="current">会话</div></header><div id="console"><div id="terminal"></div><div id="termStatus"><span></span><button id="retry"></button></div></div></main>
+<main><header><button id="toggle">菜单</button><div id="current">会话</div><button id="closeSession"></button><button id="interrupt"></button><button id="reopen"></button><button id="details"></button></header><div id="console"><div id="terminal"></div><div id="termStatus"><span></span><button id="retry"></button></div></div></main>
 <dialog id="dialog"></dialog></body></html>`;
 
 test("桌面拖宽、键盘调整、双击复位、刷新记忆、窄屏沿用抽屉并重排终端",async t=>{
