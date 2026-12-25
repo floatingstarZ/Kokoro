@@ -124,6 +124,33 @@ class WebLab(Lifecycle):
         rows = self.s.history(name)
         return len(rows) == count and all(m["state"] == "completed" for m in rows)
 
+    def test_group_post_reaches_running_and_idle_native_sessions(self):
+        from kokoro.core.chat_activity import stamp
+
+        # Hold the first model response until the native app-server accepts the steer.
+        self.server.release.clear()
+        self.addCleanup(self.server.release.set)
+        self.server.final = lambda _: "original-task-only"
+        room = self.s.action(dict(action="chat-create", title="test-group",
+                                  members=[self.s.agent(n)["sid"] for n in ("dev", "qa")]))["room"]
+        self.s.action(dict(action="send", name="dev", text="BusyDevTest"))
+        self.until(lambda: any("BusyDevTest" in raw for raw in self.server.inputs))
+        turn = self.s.history("dev")[-1]["turn"]
+        post = self.s.action(dict(action="chat-send", room=room, text="GroupProbeXYZ"))["id"]
+        sent = self.s.one("SELECT ts FROM posts WHERE id=?", post)[0]
+        self.s.tick()
+        self.assertEqual(self.s.history("dev")[-1]["turn"], turn)
+        self.server.release.set()
+        self.until(lambda: not self.s.running_count())
+        for name in ("dev", "qa"):
+            prompts = [str(json.loads(raw)["input"]) for raw in self.server.inputs if f"agent name is {name}" in raw]
+            matches = [text for text in prompts if "GroupProbeXYZ" in text]
+            self.assertEqual(len(matches), 1, name)
+            self.assertIn(f"#{post} · {stamp(sent)}", matches[0])
+            self.assertTrue(self.done(name, 1), name)
+        self.assertEqual(self.s.history("dev")[-1]["turn"], turn)
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 1)
+
     def test_peers(self):
         self.server.release.set()
         self.s.action(dict(action="send", name="dev", text="peer-probe"))
