@@ -79,6 +79,14 @@ footer{border-top:1px solid var(--line);padding:8px 5px 8px 9px;gap:7px}
 #updateCheck dd{margin:0;font:inherit;font-size:13px}
 #checkAgain{float:left;color:var(--accent)}
 #updateCheck .hint{padding:0}
+#restartPanel{margin:14px 0;padding:11px 13px;background:var(--bg);border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
+#restartPanel>div:first-child{display:flex;justify-content:space-between;flex-wrap:wrap;align-items:center;font-size:13px;margin-bottom:4px}
+#restartCheckedAt{color:var(--muted);font-variant-numeric:tabular-nums}
+#restartCheck b{font-size:13px;font-weight:600}
+#restartCheck ul{list-style:none;margin:7px 0 0;padding:0;max-height:22dvh;overflow:auto}
+#restartCheck li{display:flex;gap:10px;justify-content:space-between;font-size:13px;padding:3px 0}
+#restartCheck li span:last-child{color:var(--accent);text-align:right;min-width:5em}
+#restartCheck p{font-size:13px;color:#f0c481;margin:6px 0 0}
 main{position:relative;flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
 header{height:62px;background:#191a21;border-bottom:1px solid var(--line);padding:0 19px;flex-shrink:0}
 #current{font-size:15px;font-weight:600;min-width:0}

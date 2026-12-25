@@ -275,9 +275,15 @@ async function refresh(poll=false){
     if(n!==seq)return;
     const links=$("resultLinks");
     if(links?.dataset.message)refreshResult(links);
-    if(next.unchanged)return renderLive(request.panel,next.system);
+    if(next.unchanged){
+      data.checkedAt=Date.now();
+      renderRestartCheck(data);
+      return renderLive(request.panel,next.system);
+    }
     const initial=!data;
     data=snapshot(next);
+    data.checkedAt=Date.now();
+    renderRestartCheck(data);
     if(initial){
       restoreDrafts();
       // Honor the latest hash before a busy or closed agent triggers another refresh.
@@ -312,6 +318,7 @@ async function refresh(poll=false){
   }catch(e){
     if(n!==seq)return;
     if(data)data.state_version=null;
+    renderRestartCheck(null);
     if(selected && !inCLI && e.code==="session_missing"){resetAttention();inCLI=true;return refresh()}
     // Polling reads state only. Never replay a submitted action after a disconnect.
     // A truncated JSON body can fail after the 200 headers have arrived.

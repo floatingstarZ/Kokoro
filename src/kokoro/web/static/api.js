@@ -55,8 +55,55 @@ function versionReport(info,legacy){
     ${row("代码指纹",info?.startup||"未知")}</dl>
     <p class="hint">提交和指纹分别取自后台启动时的 Git HEAD 和后台源码。只检查本机，不查询远端。</p>`;
 }
+// Use only the existing overview. Asking a room who is busy would itself start turns.
+function restartSummary(state){
+  if(!Array.isArray(state?.agents))return "<b>暂时无法核对会话</b><p>请等本地服务重新连接。</p>";
+  const pending=[];
+  let terminals=0, running=0, incomplete=state.capture==null, missingTerminal=false;
+  for(const a of state.agents){
+    if(["attached","background"].includes(a.terminal))terminals++;
+    else if(!["exited","none"].includes(a.terminal))missingTerminal=true;
+    const labels=[];
+    const live=a.state==="running"||a.state==="sending"||a.state==="waiting"||a.active_id;
+    if(live){
+      running++;
+      if(a.state==="waiting")labels.push("等待审批");
+      else if(a.state==="sending")labels.push("发送中");
+      else if(a.active_id?.startsWith("chat-listen-"))labels.push("旁听群聊");
+      else labels.push("运行中");
+    }else if(!["closed","idle","interrupted","failed","queued"].includes(a.state)){
+      labels.push("状态待核对");
+    }
+    if(!Number.isInteger(a.queued)||a.queued<0||(a.state==="queued"&&!a.queued))incomplete=true;
+    else if(a.queued)labels.push(`排队 ${a.queued} 条`);
+    if(labels.length)pending.push(`<li><span>${esc(a.name)}</span><span>${labels.join(" · ")}</span></li>`);
+  }
+  const uncertain=incomplete||running!==state.running_count;
+  const headline=pending.length?`${pending.length} 个会话待处理`:
+    uncertain?"会话状态待核对":state.capture?"正在采集":"当前没有运行或排队的任务";
+  const title=`<b>${headline}</b>`;
+  const list=pending.length?`<ul>${pending.join("")}</ul>`:"";
+  const caution=state.capture?"当前正在采集，请先结束采集。":uncertain?"状态不完整，请重新核对。":"";
+  const risk=terminals?`还有 ${terminals} 个终端开着，重启可能丢失未发送的输入。`:"";
+  const extra=missingTerminal?"部分终端状态未知。":"";
+  return title+list+(caution||risk||extra?`<p>${caution}${risk}${extra}</p>`:"");
+}
+function renderRestartCheck(state){
+  const panel=$("restartCheck");
+  if(!panel||!$("dialog").open)return;
+  $("restartCheckedAt").textContent=state?.checkedAt?time(state.checkedAt/1000)+" 更新":"";
+  const html=restartSummary(state);
+  if(panel.lastReport!==html){
+    panel.innerHTML=html;
+    panel.lastReport=html;
+  }
+}
 if($("checkVersion"))$("checkVersion").onclick=()=>{
-  show("Web 版本与更新",'<div id="updateCheck" role="status"></div><button type="button" id="checkAgain">重新检查</button>',"");
+  show("Web 版本与更新",`<div id="updateCheck" role="status"></div>
+    <section id="restartPanel"><div>重启前检查 <small id="restartCheckedAt"></small></div>
+    <div id="restartCheck" aria-live="polite"></div></section>
+    <button type="button" id="checkAgain">重新检查</button>`,"");
+  renderRestartCheck($("connection").classList.contains("online")?data:null);
   const panel=$("updateCheck"), button=$("checkAgain");
   button.onclick=async()=>{
     button.disabled=true;
