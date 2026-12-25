@@ -10,6 +10,7 @@ from http.client import HTTPConnection
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import quote
 
 from kokoro.core.archive import Rollout
 from kokoro.core.space import Space
@@ -52,6 +53,42 @@ class WebRefresh(unittest.TestCase):
             return result
         finally:
             conn.close()
+
+    def upload(self, name="一 张图片.png", body=b"\x89PNG\x00", **overrides):
+        conn = HTTPConnection("127.0.0.1", self.http.server_port, timeout=5)
+        headers = {"X-KoKoRo": "1", "X-Space-Key": self.http.access, "Content-Type": "application/octet-stream",
+                   "X-KoKoRo-Cwd": quote(str(self.s.cwd)), "X-KoKoRo-Name": quote(name)}
+        try:
+            conn.request("POST", "/attachment", body, {**headers, **overrides})
+            response = conn.getresponse()
+            return response.status, json.loads(response.read())
+        finally:
+            conn.close()
+
+    def test_attachment_names_and_bytes(self):
+        status, result = self.upload()
+        self.assertEqual(status, 200)
+        path = Path(result["path"])
+        self.assertEqual(path.parent.parent, space_dir(self.s.cwd) / "attachments")
+        self.assertEqual(path.name, "一 张图片.png")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        second = Path(self.upload(body=b"second")[1]["path"])
+        self.assertNotEqual(path, second)
+        self.assertEqual(path.read_bytes(), b"\x89PNG\x00")
+        self.assertEqual(second.read_bytes(), b"second")
+        self.assertEqual(self.s.db.execute("SELECT COUNT(*) FROM messages").fetchone()[0], 1)
+
+    def test_attachment_boundaries(self):
+        self.http.access = "token"
+        for header in [{"X-Space-Key": ""}, {"X-KoKoRo": ""}, {"Origin": "https://other.test"}]:
+            self.assertEqual(self.upload(**header)[0], 403)
+        for name in ("", ".", "..", "../escape", "sub/file", "x\ry", "a"*256):
+            self.assertEqual(self.upload(name)[0], 400)
+        self.assertEqual(self.upload(**{"X-KoKoRo-Cwd": "/different"})[0], 400)
+        self.assertEqual(self.upload(**{"Content-Length": str(32*1024*1024+1)})[0], 400)
+        root = space_dir(self.s.cwd) / "attachments"
+        root.symlink_to(self.s.cwd, target_is_directory=True)
+        self.assertEqual(self.upload()[0], 400)
 
     def stable(self, **view):
         first = self.read(**view)

@@ -14,6 +14,7 @@ async function fixture(t){
   await context.routeWebSocket("**/*",()=>lab.errors.push("unexpected terminal"));
   await context.route("**/*",route=>{
     const r=route.request(),file=new URL(r.url()).pathname.slice(1)||"index.html";
+    if(file==="xterm.js")return route.fulfill({path:require("node:path").join(__dirname,"../../src/kokoro/web/static/vendor/xterm.js")});
     if(file!=="api")return serveStatic(route,file);
     const body=r.postDataJSON();
     if(body.action==="state")return route.fulfill({json:{
@@ -101,5 +102,81 @@ test("模板只追加，跨标签复用、按项目隔离，窄屏可操作",asy
   q.once("dialog",d=>d.accept());
   await q.click("[data-remove]");
   assert.equal(await q.locator("[data-remove]").count(),0);
+  assert.deepEqual(lab.sent,[]);
+});
+
+test("粘贴多文件替换选区、保留草稿，纯文本走原生，切换会话不串写",async t=>{
+  const lab=await fixture(t),p=await lab.open(),posted=[];
+  let release,hold;
+  await p.route("**/attachment",async route=>{
+    const req=route.request(),headers=req.headers();
+    const name=decodeURIComponent(headers["x-kokoro-name"]);
+    posted.push([name,req.postDataBuffer().toString(),decodeURIComponent(headers["x-kokoro-cwd"])]);
+    if(hold)await hold;
+    await route.fulfill({json:{path:"/本机/"+name}});
+  });
+  const paste=names=>p.evaluate(names=>{
+    const target=$("prompt"),data=new DataTransfer();
+    data.setData("text/plain","ignore this when files are present");
+    for(const name of names)data.items.add(new File(["bytes"],name));
+    return target.dispatchEvent(new ClipboardEvent("paste",{bubbles:true,cancelable:true,clipboardData:data}));
+  },names);
+  await p.fill("#prompt","前替换后");
+  await p.evaluate(()=>$("prompt").setSelectionRange(1,3));
+  assert.equal(await paste([]),true);
+  assert.equal(await paste(["图 1.png","说明.pdf"]),false);
+  await p.waitForFunction(()=>$("prompt").value.includes("说明.pdf"));
+  assert.deepEqual(posted,[["图 1.png","bytes","/demo"],["说明.pdf","bytes","/demo"]]);
+  const text='前"/本机/图 1.png" /本机/说明.pdf 后';
+  assert.equal(await p.inputValue("#prompt"),text);
+  await reload(p);
+  assert.equal(await p.inputValue("#prompt"),text);
+  hold=new Promise(resolve=>release=resolve);
+  await paste(["late.txt"]);
+  await p.press("#prompt","Enter");
+  await p.evaluate(()=>choose("b"));
+  await p.fill("#prompt","乙");
+  release();
+  await p.getByText("会话或草稿已变化，未插入路径").waitFor();
+  assert.equal(await p.inputValue("#prompt"),"乙");
+  await p.evaluate(()=>choose("a"));
+  assert.equal(await p.inputValue("#prompt"),text);
+  assert.deepEqual(lab.sent,[]);
+});
+
+test("桌面原路径、截图和终端粘贴都不自动发送",async t=>{
+  const lab=await fixture(t),p=await lab.open();
+  let png;
+  await p.route("**/attachment",route=>{
+    png=route.request().postDataBuffer().toString("hex");
+    return route.fulfill({json:{path:"/tmp/clipboard.png"}});
+  });
+  await p.focus("#prompt");
+  assert.equal(await p.evaluate(()=>kokoroPasteFiles(["/原 路径/文件.pdf"],"")),true);
+  assert.equal(await p.inputValue("#prompt"),'"/原 路径/文件.pdf" ');
+  await p.evaluate(()=>kokoroPasteFiles([],"iVBORw=="));
+  await p.waitForFunction(()=>$("prompt").value.includes("clipboard.png"));
+  assert.equal(png,"89504e47");
+  const captured=await p.evaluate(async()=>{
+    const captured=[];
+    clearTimeout(timer);
+    $("console").hidden=false;
+    const term=cli.term=new Terminal();
+    term.open($("terminal"));
+    await new Promise(done=>term.write("\x1b[?2004h",done));
+    term.onData(text=>captured.push(text));
+    cli.agent={sid:selected};cli.ready=true;
+    term.focus();
+    kokoroPasteFiles(["/tmp/one.txt","/tmp/two.png"],"");
+    kokoroPasteFiles(["/tmp/unsafe\nname"],"");
+    const transfer=new DataTransfer();
+    transfer.setData("text/plain","duplicate");
+    transfer.items.add(new File(["image"],"screen.png"));
+    term.textarea.dispatchEvent(new ClipboardEvent("paste",{bubbles:true,cancelable:true,clipboardData:transfer}));
+    for(let i=0;i<100&&captured.length<2;i++)await new Promise(r=>setTimeout(r,10));
+    term.dispose();cli.ready=false;cli.term=null;
+    return captured;
+  });
+  assert.deepEqual(captured,["\x1b[200~/tmp/one.txt /tmp/two.png \x1b[201~","\x1b[200~/tmp/clipboard.png \x1b[201~"]);
   assert.deepEqual(lab.sent,[]);
 });

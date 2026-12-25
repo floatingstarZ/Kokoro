@@ -689,6 +689,7 @@
     return {targets,issue};
   }
   function resetWriter(){
+    input.dataset.room=room?.id||"";
     hidePicker();
     view.ime=false;
     const draft=writable()&&drafts.get(room.id);

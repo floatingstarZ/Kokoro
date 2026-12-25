@@ -23,6 +23,7 @@ from kokoro.core.watch import add_watch
 from kokoro.errors import Conflict, RequestError, SessionMissing
 from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import BUNDLED, DATA, LOCAL_CODE, MODULES, PROJECT, WEB_VERSION, machine_dir
+from kokoro.web.attachments import save_attachment
 from kokoro.web.build import WebBuild, digest
 from kokoro.web.system_stats import SystemStats
 from kokoro.web import memory
@@ -34,7 +35,7 @@ ASSETS = HERE / "vendor"
 WEB_FILES = {
     "/": HERE / "index.html",
     **{"/" + name: HERE / name for name in (
-        "app.js", "api.js", "reader.js", "sessions.js", "attention.js", "goals.js",
+        "app.js", "api.js", "attachments.js", "reader.js", "sessions.js", "attention.js", "goals.js",
         "collaboration.js", "network.js", "trace.js", "templates.js",
         "chat.js", "chat-usage.js", "chat-focus.js", "chat.css", "guide.js", "guide.css", "marks.js", "marks.css", "watch.js", "watch.css",
         "alignment.js", "compare.js", "terminal.js", "history-search.js", "style.css",
@@ -195,10 +196,11 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(file.read_bytes(), mime=mime[file.suffix])
 
     def do_POST(self):
+        upload = self.path == "/attachment"
         if (
             not self.valid()
             or self.headers.get("X-KoKoRo") != "1"
-            or self.headers.get_content_type() != "application/json"
+            or self.headers.get_content_type() != ("application/octet-stream" if upload else "application/json")
         ):
             return self.respond({}, 403)
         if self.path == "/control" and secrets.compare_digest(self.headers.get("X-Key", ""), self.server.key):
@@ -219,11 +221,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.stopping.set()
             return
         if (
-            self.path == "/api"
+            self.path in ("/api", "/attachment")
             and self.server.access
             and not secrets.compare_digest(self.headers.get("X-Space-Key", ""), self.server.access)
         ):
             return self.respond({"error": "请用 kokoro web status 显示的完整地址重新打开"}, 403)
+        if upload:
+            self.connection.settimeout(30)
+            try:
+                path = save_attachment(self.server.space.cwd, self.headers, self.rfile)
+            except ValueError as exc:
+                return self.respond({"error": str(exc)}, 400)
+            except OSError:
+                return self.respond({"error": "无法保存本机附件，请检查磁盘或目录权限"}, 500)
+            return self.respond({"path": path})
         if self.path not in ("/api", "/peer"):
             return self.respond({}, 404)
         try:
