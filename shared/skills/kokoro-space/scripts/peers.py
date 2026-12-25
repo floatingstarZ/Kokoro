@@ -76,8 +76,13 @@ def thread(post, *, room="@here", before=None, limit=20):
     return _focus("thread", room, post=post, before=before, limit=limit)
 
 
-def reply(post, text):
-    return call("chat-reply", post=post, text=text)
+def chat_send(to, text, *, reply_to=None, key=None):
+    fields = {} if reply_to is None else {"reply_to": reply_to}
+    return call("chat-send", room=to, text=text, request_id=key, **fields)
+
+
+def reply(post, text, *, key=None):
+    return call("chat-reply", post=post, text=text, request_id=key)
 
 
 def caught(through, *, room="@here"):
@@ -274,15 +279,18 @@ def main():
     inbox.add_argument("--before", type=int, default=argparse.SUPPRESS)
     inbox.set_defaults(mark=True)
     commands.add_parser("chat-dm", help="打开同伴私聊").add_argument("name")
-    post = commands.add_parser("chat-send", help="在房间发言，@名字 唤醒成员")
+    post = commands.add_parser("chat-send", help="在群或私聊发言，@名字 表示希望谁回应")
     post.add_argument("room")
     post.add_argument("text")
-    post.add_argument("--quote", type=int, default=argparse.SUPPRESS, help="引用消息编号，不额外点名")
+    reference = post.add_mutually_exclusive_group()
+    reference.add_argument("--reply-to", type=int, default=argparse.SUPPRESS, help="回复本聊天中的消息编号")
+    reference.add_argument("--quote", type=int, default=argparse.SUPPRESS, help="引用消息编号，不额外点名")
     post.add_argument("--urgent", dest="kind", action="store_const", const="urgent", default="normal")
     post.add_argument("--key", dest="request_id")
-    answer = commands.add_parser("chat-reply", help="按收件箱编号单独回复")
+    answer = commands.add_parser("chat-reply", help="按原帖编号回复原聊天")
     answer.add_argument("post", type=int)
     answer.add_argument("text")
+    answer.add_argument("--key", dest="request_id")
     send = commands.add_parser("send", help="异步发送消息")
     send.add_argument("name")
     send.add_argument("text")

@@ -68,12 +68,15 @@ const commit=()=>{
       const state={agents:[idle,reader,blocked],capture:false,running_count:2};
       const first=restartSummary(state);
       const empty=restartSummary({...state,agents:[idle],running_count:0});
-      return {first,empty,offline:restartSummary(null),missing:restartSummary({...state,agents:[]}),
+      const dm=restartSummary({...state,agents:[{...reader,active_id:"chat-listen-dm-123"}],running_count:1});
+      return {first,empty,dm,offline:restartSummary(null),missing:restartSummary({...state,agents:[]}),
         capture:restartSummary({...state,agents:[],running_count:0,capture:true})};
     });
     assert.match(checks.first,/2 个会话待处理/);
     assert.match(checks.first,/&lt;b&gt;乙&lt;\/b&gt;/);
     assert.match(checks.first,/旁听群聊/);
+    assert.match(checks.dm,/查看私聊/);
+    assert.doesNotMatch(checks.dm,/旁听群聊/);
     assert.match(checks.first,/等待审批 · 排队 2 条/);
     assert.match(checks.first,/1 个终端开着/);
     assert.match(checks.empty,/没有运行或排队的任务/);

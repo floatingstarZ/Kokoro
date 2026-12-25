@@ -109,6 +109,17 @@ class ChatTools(unittest.TestCase):
         with self.assertRaises(RequestError):
             peers.history("实验")
 
+    def test_explicit_reply_keys_and_membership(self):
+        post = peers.chat_send(self.room, "讨论初版", reply_to=self.first, key="review")
+        self.assertEqual(post, peers.reply(self.first, "讨论初版", key="review"))
+        retry = self.cli("chat-send", "@here", "讨论初版", "--reply-to", str(self.first), "--key", "review")
+        self.assertEqual(json.loads(retry), post)
+        with self.assertRaises(RequestError):
+            peers.chat_send(self.room, "讨论初版", reply_to=self.question, key="review")
+        with self.assertRaises(RequestError):
+            peers.chat_send(self.other, "不能串群", reply_to=self.first)
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts WHERE reply=?", self.first)[0], 1)
+
     def test_topics(self):
         reply = peers.reply(self.question, "有两个选项")
         self.assertEqual(reply, json.loads(self.cli("chat-reply", str(self.question), "有两个选项")))

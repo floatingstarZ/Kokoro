@@ -59,7 +59,7 @@ class PeerLab(web_checks.WebLab):
         self.assertEqual(len(self.server.inputs), 5)
 
     def test_busy_chat_mention(self):
-        """A reply mentions a busy peer. Deliver once after its existing turn."""
+        """A reply mentions a busy peer. Deliver once inside its existing turn."""
         self.hold("qa")
         ids = [self.s.agent(name)["sid"] for name in ("dev", "qa")]
         room = self.s.action(dict(action="chat-create", title="demo", members=ids))["room"]
@@ -70,17 +70,18 @@ class PeerLab(web_checks.WebLab):
         self.assertEqual(reply, self.cli("dev", *args))
         self.s.tick()
         inbox = dict(action="chat-inbox", room=room)
-        queued = self.s.action(inbox)["posts"][-1]
-        self.assertEqual(queued["targets"], [dict(sid=ids[1], state="queued")])
+        self.assertEqual(self.s.action(inbox)["posts"][-1]["targets"], [dict(sid=ids[1], state="accepted")])
         self.assertEqual(len(self.server.inputs), 2)
+        self.cli("qa", "chat-send", room, "reviewed", "--reply-to", str(reply["id"]))
+        self.s.tick()
         self.server.release.set()
-        self.until(lambda: self.done("qa", 2) and self.done("dev", 1))
+        self.until(lambda: not self.s.running_count())
         self.assertFalse(self.s.one("SELECT 1 FROM messages WHERE id GLOB 'chat-receipt-*'"))
         posts = self.s.action(inbox)["posts"]
         self.assertEqual([p["reply"] for p in posts], [None, post, reply["id"]])
         self.assertEqual(posts[1]["targets"], [dict(sid=ids[1], state="answered")])
-        self.assertEqual(self.s.history("qa")[-1]["sender"], "dev")
-        self.assertIn("demo-mention", self.s.history("qa")[-1]["body"])
+        self.assertEqual(len([m for m in self.s.history("qa") if m["turn"]]), 1)
+        self.assertTrue(any("agent name is qa" in req and "demo-mention" in req for req in self.server.inputs))
 
     def test_delegate_to_worker(self):
         """A peer's assignment can use the last two hops for a worker and its result."""
@@ -343,18 +344,19 @@ class PeerLab(web_checks.WebLab):
         self.server.plan = {"focus-probe": ["catchup"]}
         self.server.release.set()
         request = self.s.action(dict(send, text="@所有人 focus-probe"))
-        self.until(lambda: all(self.done(name, 1) for name in names), timeout=30)
+        self.until(lambda: all(self.done(name, 2) for name in names), timeout=30)
         self.assertEqual(len({self.s.agent(name)["thread"] for name in names}), 5)
         calls = [json.loads(req) for req in self.server.inputs]
-        outputs = [item["output"] for req in calls for item in req["input"]
-                   if isinstance(item, dict) and item.get("type") == "function_call_output"]
+        # A subsequent listening turn carries the previous tool result in its history.
+        outputs = [req["input"][-1]["output"] for req in calls
+                   if req["input"] and req["input"][-1].get("type") == "function_call_output"]
         self.assertEqual(len(outputs), 5)
         for text in outputs:
             self.assertIn("待我处理 1", str(text))
             self.assertIn("目标是验证五路通知", str(text))
             self.assertNotIn("quiet-background-", str(text))
-        self.assertEqual(self.s.one("SELECT count(*) FROM posts WHERE reply=?", request["id"])[0], 5)
-        self.assertEqual(self.s.one("SELECT count(*) FROM messages")[0], 5)
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts WHERE reply=?", request["id"])[0], 0)
+        self.assertEqual(self.s.one("SELECT count(*) FROM messages")[0], 10)
 
     def test_chat_history(self):
         sid = self.s.agent("dev")["sid"]
@@ -379,7 +381,7 @@ class PeerLab(web_checks.WebLab):
         self.assertEqual([line.split(" · ")[-1] for line in lines], [f"line-{i}" for i in range(104)] + ["@dev 看看"])
         self.assertEqual(self.s.action(dict(action="chat-inbox"), sender="dev")["rooms"][0]["unread"], 105)
         self.server.release.set()
-        self.until(lambda: self.done("dev", 1))
+        self.until(lambda: self.done("dev", 2))
 
     def test_chat_retire(self):
         sid = self.s.agent("dev")["sid"]
@@ -388,6 +390,7 @@ class PeerLab(web_checks.WebLab):
         self.until(lambda: len(self.server.inputs) == 1)
         self.assertEqual(self.s.history("dev")[-1]["body"], "【群聊 · 实验群】主人\n@dev 你来完成基建")
         self.assertEqual(self.cli("dev", "chat-inbox", "@here")["posts"][-1]["id"], post)
+        self.cli("dev", "chat-reply", str(post), "explicit-retirement")
         self.cli("dev", "heartbeat", "--every", "15m")
         self.cli("dev", "retire")
         self.assertFalse(self.s.by_sid(sid)["closed_at"])
@@ -396,7 +399,7 @@ class PeerLab(web_checks.WebLab):
         self.assertFalse(self.s.schedules())
         posts = self.s.action(dict(action="chat-inbox", room=room))["posts"]
         self.assertEqual(posts[-1]["reply"], post)
-        self.assertEqual(posts[-1]["body"], "offline-ok")
+        self.assertEqual(posts[-1]["body"], "explicit-retirement")
         self.s.action(dict(action="reopen", sid=sid))
         self.assertTrue(self.done("dev", 1))
         self.assertFalse(self.s.schedules())

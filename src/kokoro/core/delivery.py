@@ -224,7 +224,6 @@ def handle_event(space, event):
                 )
                 if turn["status"] == "completed":
                     space.replies.add(row["id"], time.time(), final)
-                    chat.completed(space, row, final)
                     if row["sender"] == "user" and row["timer_id"] is None and row["depth"] == 0:
                         try:
                             agent = space.agent(row["name"])

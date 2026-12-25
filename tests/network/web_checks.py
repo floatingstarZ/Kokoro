@@ -188,12 +188,16 @@ class WebLab(Lifecycle):
         turn = self.s.history("dev")[-1]
         self.assertTrue(turn["id"].startswith("chat-listen-"))
         post = self.s.action(dict(action="chat-send", room=room, text="@dev LiveInvite"))["id"]
-        self.server.plan = {"LiveInvite": ["chat-reply", str(post), "listener-answered"]}
+        # Both agents see LiveInvite. Only the busy recipient chooses to speak.
+        self.server.plan = {"LiveInvite": lambda last: (
+            ["chat-send", room, "listener-answered", "--reply-to", str(post), "--key", "invitation"]
+            if "实时旁听" in str(last) else None)}
         self.s.tick()
         self.server.release.set()
         self.until(lambda: not self.s.running_count())
         self.assertEqual([r["turn"] for r in self.s.history("dev") if r["turn"]], [turn["turn"]])
         self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 3)
+        self.assertEqual(self.s.one("SELECT author,body FROM posts WHERE reply=?", post)["author"], "dev")
         self.assertEqual(self.s.one("SELECT body FROM posts WHERE reply=?", post)[0], "listener-answered")
 
     def test_peers(self):

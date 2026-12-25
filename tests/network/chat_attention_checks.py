@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from kokoro.core import chat, delivery
+from kokoro.core import delivery
 from kokoro.core.space import Space
 from kokoro.errors import RequestError
 from kokoro.web.server import Handler, WebServer
@@ -264,7 +264,10 @@ class Attention(unittest.TestCase):
         self.assertIn(f"#{follow}", job["body"])
         self.assertEqual(job["target_sid"], self.ids[LEAD])
         with self.s.db:
-            chat.completed(self.s, job, "不能自动回群")
+            self.s.db.execute("UPDATE messages SET state='running',turn='follow' WHERE id=?", (job["id"],))
+        delivery.handle_event(self.s, {"method": "turn/completed", "params": {
+            "threadId": "lead", "turn": {"id": "follow", "status": "completed",
+            "items": [{"type": "agentMessage", "text": "不能自动回群"}]}}})
         self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 2)
         self.chat("reply", LEAD, post=follow, text="需要。")
         self.assertEqual(self.focus()["counts"]["todo"], 0)
@@ -286,9 +289,7 @@ class Attention(unittest.TestCase):
     def test_quiet_turn(self):
         post = self.post("@负责人 @校对 给你们同步一下")
         self.chat("done", LEAD, room=self.room, post=post)
-        for job in self.s.rows("SELECT * FROM messages"):
-            with self.s.db:
-                chat.completed(self.s, job, "处理完毕")
+        self.chat("reply", "校对", post=post, text="处理完毕")
         replies = self.s.rows("SELECT author FROM posts WHERE reply=?", post)
         self.assertEqual(replies, [{"author": "校对"}])
         self.chat("reply", LEAD, post=post, text="确认新情况")

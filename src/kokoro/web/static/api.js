@@ -69,6 +69,7 @@ function restartSummary(state){
       running++;
       if(a.state==="waiting")labels.push("等待审批");
       else if(a.state==="sending")labels.push("发送中");
+      else if(a.active_id?.startsWith("chat-listen-dm-"))labels.push("查看私聊");
       else if(a.active_id?.startsWith("chat-listen-"))labels.push("旁听群聊");
       else labels.push("运行中");
     }else if(!["closed","idle","interrupted","failed","queued"].includes(a.state)){

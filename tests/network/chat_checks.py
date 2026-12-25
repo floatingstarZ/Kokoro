@@ -1,6 +1,5 @@
 """Isolated group, inbox and browser checks, without model traffic."""
 
-import os
 import sqlite3
 from pathlib import Path
 import subprocess
@@ -22,6 +21,15 @@ class Chats(watch_checks.Watch):
 
     def post(self, body, **fields):
         return self.do("send", room=self.room, text=body, **fields)["id"]
+
+    def finish(self, job, final):
+        tid = job["turn"] or "test-" + job["id"]
+        if not job["turn"]:
+            with self.s.db:
+                self.s.db.execute("UPDATE messages SET turn=?,state='running' WHERE id=?", (tid, job["id"]))
+        turn = dict(id=tid, status="completed", items=[dict(type="agentMessage", text=final)])
+        delivery.handle_event(self.s, dict(method="turn/completed", params=dict(
+            threadId=self.s.agent(job["name"])["thread"], turn=turn)))
 
     def test_handled_posts_do_not_wake_the_same_member_again(self):
         def state(post, sid="a"):
@@ -80,10 +88,9 @@ class Chats(watch_checks.Watch):
             "content": [{"type": "inputText", "text": "只私下说"}],
         })
         row = self.s.one("SELECT * FROM messages WHERE id=?", job)
-        with self.s.db:
-            chat.completed(self.s, row, "不对群公开的答复")
-            self.assertFalse(self.s.one("SELECT 1 FROM posts WHERE reply=?", post))
-            chat.answer(self.s, post, "a", "单独回复到群里的话")
+        self.finish(row, "不对群公开的答复")
+        self.assertFalse(self.s.one("SELECT 1 FROM posts WHERE reply=?", post))
+        self.do("reply", "向导", post=post, text="单独回复到群里的话")
         self.assertEqual(self.s.one("SELECT body FROM posts WHERE reply=?", post)[0], "单独回复到群里的话")
 
     def test_personal_inbox(self):
@@ -141,9 +148,10 @@ class Chats(watch_checks.Watch):
         self.assertEqual(chat.delivery_text(self.s, legacy).split("\n", 1)[1], "@向导 @向导 看看")
         self.assertEqual(chat.delivery_text(self.s, dict(legacy, id="pasted")), legacy["body"])
         self.assertEqual(self.do("inbox", "向导", room=self.room)["notice"], "通知")
-        with self.s.db:
-            chat.completed(self.s, row, "答复")
-            chat.completed(self.s, row, "答复")
+        self.finish(row, "答复")
+        self.finish(row, "答复")
+        self.assertFalse(self.s.one("SELECT 1 FROM posts WHERE reply=?", msg))
+        self.do("reply", "向导", post=msg, text="明确答复")
         data = self.do("inbox", room=self.room)
         self.assertEqual(data["posts"][-1]["reply"], msg)
         self.assertEqual(data["posts"][-2]["targets"], [dict(sid="a", state="answered")])
@@ -151,13 +159,10 @@ class Chats(watch_checks.Watch):
         self.assertEqual(len(self.s.rows("SELECT * FROM inbox")), 3)
 
     def test_crossed_mentions(self):
-        # Both peers received one invitation. Each names the other in their own final.
         first = self.post("@向导 给 @安装检查 介绍新功能")
-        a, b = self.s.rows("SELECT * FROM messages WHERE id GLOB 'chat-job-*' ORDER BY rowid")
-        with self.s.db:
-            chat.completed(self.s, a, "@安装检查 看看这个。@安装检查")
-            chat.completed(self.s, b, "@向导 可以举个例子吗？")
-            chat.completed(self.s, a, "@安装检查 看看这个。@安装检查")
+        for _ in range(2):
+            self.do("reply", "向导", post=first, text="@安装检查 看看这个。@安装检查")
+            self.do("reply", "安装检查", post=first, text="@向导 可以举个例子吗？")
         posts = self.do("inbox", room=self.room)["posts"]
         self.assertEqual([p["reply"] for p in posts], [None, first, first])
         self.assertEqual(posts[1]["targets"], [dict(sid="b", state="queued")])
@@ -166,8 +171,7 @@ class Chats(watch_checks.Watch):
         self.assertFalse(self.s.one("SELECT 1 FROM messages WHERE id GLOB 'chat-receipt-*'"))
         job = self.s.one("SELECT * FROM messages WHERE sender='向导' AND name='安装检查'")
         self.assertIn("看看这个", job["body"])
-        with self.s.db:
-            chat.completed(self.s, job, "明白了。")
+        self.do("reply", "安装检查", post=posts[1]["id"], text="明白了。")
         self.assertEqual(self.do("inbox", room=self.room)["posts"][1]["targets"][0]["state"], "answered")
         self.assertFalse(self.s.one("SELECT 1 FROM messages WHERE id GLOB 'chat-receipt-*'"))
 
@@ -218,11 +222,9 @@ class Chats(watch_checks.Watch):
         msg = self.post("@安装检查 请先告诉我状态", kind="urgent")
         s.client.request.assert_called_once()
         self.assertEqual(s.client.request.call_args.args[1]["expectedTurnId"], "check")
-        with s.db:
-            chat.completed(s, s.one("SELECT * FROM messages WHERE id='check'"), "原任务私有结果")
         self.assertEqual(len(self.do("inbox", room=self.room)["posts"]), 1)
         with self.assertRaises(RequestError):
-            self.do("reply", "向导", post=msg, text="冒名")
+            self.do("reply", "文档校对", post=msg, text="冒名")
         first = self.do("reply", "安装检查", post=msg, text="在跑了")
         self.assertEqual(first, self.do("reply", "安装检查", post=msg, text="在跑了"))
         self.assertEqual(len(self.do("inbox", room=self.room)["posts"]), 2)
@@ -230,6 +232,9 @@ class Chats(watch_checks.Watch):
         self.post("@安装检查 第二条", kind="urgent")
         self.assertEqual(self.do("inbox", room=self.room)["posts"][-1]["targets"][0]["state"], "unknown")
         self.assertFalse(s.one("SELECT 1 FROM messages WHERE id GLOB 'chat-*'"))
+
+        self.finish(s.one("SELECT * FROM messages WHERE id='check'"), "原任务私有结果")
+        self.assertEqual(len(self.do("inbox", room=self.room)["posts"]), 3)
 
     def test_pages_and_trace(self):
         for i in range(51):
@@ -289,8 +294,8 @@ class Chats(watch_checks.Watch):
             s.peer("thread-b", dict(action="chat-inbox", as_sid="a"))
         s.peer("thread-b", dict(action="chat-send", room=self.room, text="@向导 你好"))
         msg = s.one("SELECT * FROM messages WHERE id LIKE 'chat-job-%'")
-        with s.db:
-            chat.completed(s, msg, "你好呀")
+        self.finish(msg, "未发送")
+        self.do("reply", "向导", post=self.s.one("SELECT post FROM inbox WHERE job=?", msg["id"])[0], text="你好呀")
         self.assertFalse(s.one("SELECT 1 FROM messages WHERE id LIKE 'chat-receipt-%'"))
         self.assertEqual(len(self.do("inbox", room=self.room)["posts"]), 2)
 
@@ -322,8 +327,7 @@ class Chats(watch_checks.Watch):
         self.do("add", room=self.room, members=["c"])
         with self.assertRaises(RequestError):
             self.do("reply", "文档校对", post=msg, text="迟到的回信")
-        with self.s.db:
-            chat.completed(self.s, job, "之前的结果")
+        self.finish(job, "之前的结果")
         self.assertEqual(len(self.do("inbox", "文档校对", room=self.room)["posts"]), 1)
         self.assertFalse(self.s.one("SELECT 1 FROM posts WHERE reply=?", msg))
 
@@ -344,11 +348,12 @@ class Chats(watch_checks.Watch):
                 "INSERT INTO agents(name,sid,thread) VALUES(?,?,?)",
                 [(f"测评{i:03}", f"x{i}", f"thread-x{i}") for i in range(110)],
             )
-        self.post("@向导 介绍一下")
+        intro = self.post("@向导 介绍一下")
         with self.s.db:
             self.s.db.execute("UPDATE messages SET state='running',turn='intro' WHERE id GLOB 'chat-job-*'")
+        self.do("reply", "向导", post=intro, text="大家好！@安装检查 请看")
         turn = dict(
-            id="intro", status="completed", items=[dict(type="agentMessage", text="大家好！@安装检查 请看")]
+            id="intro", status="completed", items=[dict(type="agentMessage", text="终答不公开")]
         )
         delivery.handle_event(self.s, dict(method="turn/completed", params=dict(threadId="thread-a", turn=turn)))
         quiet = self.post("@向导 可以不回")
