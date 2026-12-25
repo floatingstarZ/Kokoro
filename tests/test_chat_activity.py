@@ -199,6 +199,21 @@ class Activity(unittest.TestCase):
         self.tick()
         self.assertFalse(self.native.starts)
 
+    def test_subscription_body_cannot_claim_the_next_post(self):
+        subscriptions.manage(self.s, self.s.agent("甲"), {"action": "subscribe", "kind": "group", "target": self.room})
+        self.s.action({"action": "send", "name": "甲", "text": "其他任务"})
+        self.tick()
+        first = self.send("下一条会是 #2 吗", "乙")
+        second = self.send("后续内容", "乙")
+        self.assertEqual((first, second), (1, 2))
+        self.tick()
+        texts = [x["input"][0]["text"] for x in self.native.steers]
+        self.assertEqual(len(texts), 2)
+        self.assertIn("下一条会是", texts[0])
+        self.assertIn("后续内容", texts[1])
+        self.assertFalse(self.s.one("SELECT 1 FROM chat_feed WHERE sid=?", self.ids["甲"]))
+        self.assertFalse(self.s.one("SELECT 1 FROM chat_activity WHERE sid=? AND first_post IS NOT NULL", self.ids["甲"]))
+
     def test_direct_subscribed_and_reply_routes(self):
         for name in "乙丙":
             subscriptions.manage(self.s, self.s.agent(name), {"action": "subscribe", "kind": "group", "target": self.room})

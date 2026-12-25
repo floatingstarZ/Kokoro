@@ -20,6 +20,11 @@ def init(db):
         CREATE TABLE IF NOT EXISTS chat_feed(
             room TEXT, sid TEXT, post INTEGER, active TEXT, job TEXT, PRIMARY KEY(room,sid,post));
         CREATE INDEX IF NOT EXISTS chat_live ON chat_feed(active) WHERE active IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS chat_feed_job ON chat_feed(job) WHERE job IS NOT NULL;
+        CREATE TRIGGER IF NOT EXISTS chat_feed_claimed AFTER UPDATE OF state ON messages
+          WHEN OLD.state='queued' AND NEW.state!='queued' BEGIN
+            DELETE FROM chat_feed WHERE job=OLD.id;
+        END;
         CREATE TABLE IF NOT EXISTS chat_mixed(message TEXT PRIMARY KEY);
         CREATE TRIGGER IF NOT EXISTS chat_feed_leave AFTER DELETE ON members BEGIN
             DELETE FROM chat_feed WHERE room=OLD.room AND sid=OLD.sid;
@@ -73,17 +78,16 @@ def envelope(row):
 
 
 def track(s, room, post):
-    # Keep exact post IDs: a burst can mix direct mentions, subscriptions and ambient posts.
+    # Run before subscriptions.group consumes the one-shot ID in this transaction.
+    # Never infer a job from text, which may itself quote an unrelated post ID.
     s.db.execute("""
         INSERT OR IGNORE INTO chat_feed(room,sid,post,active,job)
-        SELECT m.room,m.sid,p.id,b.id,coalesce(i.job,j.id)
+        SELECT m.room,m.sid,p.id,b.id,coalesce(i.job,'chat-signal-'||j.id)
           FROM members m JOIN agents a ON a.sid=m.sid JOIN posts p ON p.room=m.room
           JOIN rooms r ON r.id=m.room AND r.title IS NOT NULL
           LEFT JOIN chat_activity c ON c.room=m.room AND c.sid=m.sid AND c.last_post=p.id
           LEFT JOIN inbox i ON i.post=p.id AND i.sid=m.sid
-          LEFT JOIN messages j ON j.target_sid=m.sid AND j.state='queued'
-              AND j.id GLOB 'chat-signal-*' AND j.timer_id='subscription-group-'||m.room
-              AND instr(j.body,'#'||p.id||' ')>0
+          LEFT JOIN subscriptions j ON j.sid=m.sid AND j.kind='group' AND j.target=m.room
           LEFT JOIN messages b ON b.name=a.name AND b.state='running' AND b.turn IS NOT NULL
               AND NOT coalesce(b.return_result,0) AND b.rework IS NULL
               AND coalesce(b.timer_id,'')!='native-compact' AND NOT a.worker_paused
@@ -137,8 +141,9 @@ def push(s):
             else:
                 s.db.execute("""UPDATE chat_activity SET total=total-1,
                     first_post=(SELECT min(post) FROM chat_feed WHERE room=? AND sid=? AND job IS NULL),
+                    last_post=(SELECT max(post) FROM chat_feed WHERE room=? AND sid=? AND job IS NULL),
                     interactive=CASE WHEN total=1 THEN 0 ELSE interactive END WHERE room=? AND sid=?""",
-                    (room,sid,room,sid))
+                    (room, sid, room, sid, room, sid))
 
 
 def prompt(row, posts):

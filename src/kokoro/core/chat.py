@@ -346,8 +346,8 @@ def answer(s, post, sid, body, *, automatic=False):
         chat_focus.retire_notification(s, post, sid)
     route_answer(s, target, key, sid, name, body, post)
     chat_activity.record(s, target["room"], sid, key)
-    subscriptions.group(s, target["room"], sid, key)
     chat_activity.track(s, target["room"], key)
+    subscriptions.group(s, target["room"], sid, key)
     return dict(id=key)
 
 
@@ -479,9 +479,9 @@ def send(s, room, sid, sender, data, *, listener=None):
             if listener is not None:
                 chat_activity.spoke(s, listener, post)
             chat_activity.record(s, rid, sid, post, interactive=listener is None)
+            chat_activity.track(s, rid, post)
             if listener is None:
                 subscriptions.group(s, rid, sid, post)
-            chat_activity.track(s, rid, post)
     if steering:
         steer(s, *steering)
     return dict(id=post)
