@@ -55,8 +55,12 @@ class ChatTools(unittest.TestCase):
         return output.getvalue()
 
     def test_legacy(self):
+        # The displayed time is the original post time, even across a date boundary.
+        with self.s.db:
+            self.s.db.execute("UPDATE posts SET ts=64800 WHERE id=?", (self.question,))
         self.assertEqual(self.cli("chat-history", "--limit", "1").splitlines(),
-                         [f"#{self.question} 主人 · @设计 有新方案吗？", f"更早消息  --before {self.question}"])
+                         [f"#{self.question} 1970-01-02 02:00:00 北京时间 主人 · @设计 有新方案吗？",
+                          f"更早消息  --before {self.question}"])
         self.assertEqual(json.loads(self.cli("chat-inbox"))["rooms"][0]["unread"], 2)
         self.cli("chat-inbox", "@here")
         self.assertEqual(json.loads(self.cli("chat-inbox"))["rooms"][0]["unread"], 0)
