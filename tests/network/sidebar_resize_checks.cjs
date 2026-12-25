@@ -16,15 +16,17 @@ const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewpor
 test("桌面拖宽、键盘调整、双击复位、刷新记忆、窄屏沿用抽屉并重排终端",async t=>{
   const browser=await chromium.launch();
   t.after(()=>browser.close());
-  const page=await browser.newPage({viewport:{width:1280,height:800}});
+  const context=await browser.newContext({viewport:{width:1280,height:800}});
+  const page=await context.newPage();
   const errors=[];
   page.on("pageerror",error=>errors.push(error.message));
-  await page.route("**/*",route=>{
+  const routeStatic=route=>{
     const url=new URL(route.request().url());
     if(url.pathname==="/")return route.fulfill({contentType:"text/html",body:html});
     if(url.pathname.startsWith("/vendor/"))return route.fulfill({path:path.resolve(__dirname,"../../src/kokoro/web/static",url.pathname.slice(1)),contentType:"text/javascript"});
     return serveStatic(route,url.pathname.slice(1));
-  });
+  };
+  await context.route("**/*",routeStatic);
   await page.goto("http://sidebar.test/");
   await page.evaluate(()=>{
     window.WebSocket=class {
@@ -45,17 +47,33 @@ test("桌面拖宽、键盘调整、双击复位、刷新记忆、窄屏沿用�
   const box=await handle.boundingBox();
   await page.mouse.move(box.x+box.width/2,box.y+120);
   await page.mouse.down();
-  await page.mouse.move(410,box.y+120,{steps:5});
+  await page.mouse.move(450,box.y+120,{steps:5});
   await page.mouse.up();
-  await page.waitForFunction(()=>Math.round(document.querySelector("aside").getBoundingClientRect().width)===410);
+  await page.waitForFunction(()=>Math.round(document.querySelector("aside").getBoundingClientRect().width)===450);
   await page.waitForFunction(cols=>view.term.cols<cols,colsBefore);
-  assert.equal(await page.evaluate(()=>localStorage.getItem("kokoro.sidebar-width")),"410");
+  assert.equal(await page.evaluate(()=>localStorage.getItem("kokoro.sidebar-width")),"450");
+
+  await page.setViewportSize({width:780,height:800});
+  await page.waitForFunction(()=>Math.round(document.querySelector("aside").getBoundingClientRect().width)===360);
+  assert.equal(await page.locator("aside").evaluate(node=>Math.round(node.getBoundingClientRect().width)),360);
+  assert.equal(await page.evaluate(()=>localStorage.getItem("kokoro.sidebar-width")),"450");
+  await page.setViewportSize({width:1280,height:800});
+  await page.waitForFunction(()=>Math.round(document.querySelector("aside").getBoundingClientRect().width)===450);
+  assert.equal(await page.locator("aside").evaluate(node=>Math.round(node.getBoundingClientRect().width)),450);
+
+  const sibling=await context.newPage();
+  await sibling.goto("http://sidebar.test/");
+  await sibling.evaluate(()=>localStorage.setItem("kokoro.sidebar-width","420"));
+  await page.waitForFunction(()=>Math.round(document.querySelector("aside").getBoundingClientRect().width)===420);
+  await sibling.evaluate(()=>localStorage.setItem("kokoro.sidebar-width","450"));
+  await page.waitForFunction(()=>Math.round(document.querySelector("aside").getBoundingClientRect().width)===450);
+  await sibling.close();
 
   await handle.focus();
   await page.keyboard.press("ArrowLeft");
-  assert.equal(await page.evaluate(()=>Math.round(document.querySelector("aside").getBoundingClientRect().width)),398);
-  await page.keyboard.press("Shift+ArrowRight");
   assert.equal(await page.evaluate(()=>Math.round(document.querySelector("aside").getBoundingClientRect().width)),438);
+  await page.keyboard.press("Shift+ArrowRight");
+  assert.equal(await page.evaluate(()=>Math.round(document.querySelector("aside").getBoundingClientRect().width)),478);
   await handle.dblclick();
   assert.equal(await page.evaluate(()=>Math.round(document.querySelector("aside").getBoundingClientRect().width)),270);
   assert.equal(await page.evaluate(()=>localStorage.getItem("kokoro.sidebar-width")),"270");
@@ -87,5 +105,17 @@ test("桌面拖宽、键盘调整、双击复位、刷新记忆、窄屏沿用�
   await page.evaluate(()=>document.body.classList.remove("collapsed"));
   await page.waitForFunction(()=>Math.round(document.querySelector("aside").getBoundingClientRect().width)===390);
   await page.waitForFunction(cols=>view.term.cols===cols,desktopCols);
+
+  const narrowContext=await browser.newContext({viewport:{width:390,height:800}});
+  await narrowContext.route("**/*",routeStatic);
+  const narrow=await narrowContext.newPage();
+  await narrow.goto("http://sidebar.test/");
+  await narrow.evaluate(()=>document.body.classList.add("collapsed"));
+  assert.equal(await narrow.evaluate(()=>localStorage.getItem("kokoro.sidebar-width")),null);
+  await narrow.setViewportSize({width:1280,height:800});
+  await narrow.evaluate(()=>document.body.classList.remove("collapsed"));
+  assert.equal(await narrow.locator("aside").evaluate(node=>Math.round(node.getBoundingClientRect().width)),270);
+  assert.equal(await narrow.evaluate(()=>localStorage.getItem("kokoro.sidebar-width")),null);
+  await narrowContext.close();
   assert.deepEqual(errors,[]);
 });
