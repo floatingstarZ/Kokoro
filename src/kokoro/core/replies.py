@@ -5,6 +5,8 @@ import os
 import uuid
 from datetime import datetime
 
+from kokoro.core.chat_activity import PREFIX as LISTENER_PREFIX
+
 
 class Replies:
     def __init__(self, space, root):
@@ -38,6 +40,8 @@ class Replies:
                 self.add(message, finished, answer)
 
     def add(self, message, finished, answer):
+        if message.startswith(LISTENER_PREFIX):
+            return  # A private listening turn is not an answer, including on index rebuild.
         answer = answer.strip()
         if answer:
             self.space.db.execute("""

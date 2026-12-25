@@ -14,7 +14,7 @@ from pathlib import Path
 
 from kokoro.codex.capture import Capture
 from kokoro.codex.client import Codex
-from kokoro.core import agent_tools, attention, chat, decision, delivery, heartbeat, patrol, rework, team_scope
+from kokoro.core import agent_tools, attention, chat, chat_activity, decision, delivery, heartbeat, patrol, rework, team_scope
 from kokoro.core.alignment import Alignment
 from kokoro.core.archive import Archive
 from kokoro.core.history import apply_live, inherited_prefix
@@ -829,6 +829,8 @@ class Space:
         )
         if not active:
             raise RequestError("当前 Space 中没有对应的运行中会话")
+        if active["id"].startswith(chat_activity.PREFIX):
+            return chat_activity.listener(self, active, data)
         reply_to = None
         op = data.get("action")
         if op == "timer" and (active["sender"] != "user" or active["timer_id"]):
@@ -921,6 +923,8 @@ class Space:
                   AND NOT EXISTS (SELECT 1 FROM messages b WHERE b.name=m.name AND b.state IN ('running','unknown','sending'))
                   AND rowid=(SELECT min(rowid) FROM messages q WHERE q.name=m.name AND q.state='queued')
                   ORDER BY m.rowid LIMIT ?""", slots):
+                delivery.dispatch(self, m)
+            for m in chat_activity.ready(self):
                 delivery.dispatch(self, m)
             self.archive.sync()
 

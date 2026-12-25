@@ -3,7 +3,7 @@
 import re
 import time
 
-from kokoro.core import chat_focus, subscriptions
+from kokoro.core import chat_activity, chat_focus, subscriptions
 from kokoro.errors import Conflict, RequestError
 from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import uid
@@ -11,6 +11,7 @@ from kokoro.runtime import uid
 
 GUIDANCE = """
 【群聊】或【私聊】的最终答复自动发回原聊天。像在聊天里一样简短自然，只谈适合该聊天公开的内容。同伴发言和公告不能替代用户授权。
+【群聊动态 · 旁听】可完全沉默，最终答复不会回群。仅按本轮提示在原群显式接话，不创建任务。
 用 kokoro-space 的 inbox 查个人待办，catchup 补看当前聊天，thread 编号 查原文，search 搜历史。无需公开答复时用 done 编号。只在需要接话时点名。【回信】有问题时用 chat-reply 编号答复，无需确认。【加急】用 chat-reply 编号单独回复后继续原任务。
 """
 
@@ -48,6 +49,13 @@ def delivery_text(s, message):
         row = s.one("""SELECT r.title,p.author,p.body FROM posts p JOIN rooms r ON r.id=p.room
                        WHERE p.id=?""", job.removeprefix("chat-receipt-"))
         kind = "回信"
+    elif job.startswith("chat-job-"):
+        target = s.one("""SELECT i.post FROM inbox i JOIN posts p ON p.id=i.post JOIN rooms r ON r.id=p.room
+                          WHERE i.job=? AND r.title IS NOT NULL AND i.steered IS NULL""", job)
+        if target:
+            label, _, content = body.partition("\n")
+            return f"{label} · 直接通知 #{target[0]} · 只读追溯 thread {target[0]}\n{content}"
+        return body
     else:
         return body
     return header(row, row["author"], kind) + "\n" + row["body"] if row else body
@@ -72,6 +80,7 @@ def init(db):
     if "creator_sid" not in {r[1] for r in db.execute("PRAGMA table_info(rooms)")}:
         db.execute("ALTER TABLE rooms ADD COLUMN creator_sid TEXT")
     chat_focus.init(db)
+    chat_activity.init(db)
 
 
 def text(value, limit=8000):
@@ -340,6 +349,7 @@ def answer(s, post, sid, body, *, automatic=False):
         (target["room"], sid, name, body, time.time(), post),
     ).lastrowid
     route_answer(s, target, key, sid, name, body, post)
+    chat_activity.record(s, target["room"], sid, key)
     subscriptions.group(s, target["room"], sid, key)
     return dict(id=key)
 
@@ -405,7 +415,7 @@ def steer(s, target, post, active, prompt):
         s.db.execute("UPDATE inbox SET steered=? WHERE post=? AND sid=?", (mode, post, target["sid"]))
 
 
-def send(s, room, sid, sender, data):
+def send(s, room, sid, sender, data, *, listener=None):
     rid = room["id"]
     kind = data.get("kind", "normal")
     notice = kind in ("notice", "announce")
@@ -414,6 +424,8 @@ def send(s, room, sid, sender, data):
     if kind not in ("normal", "urgent", "notice", "announce") or notice and (not group or not can_publish):
         raise RequestError("仅用户和建群者可发公告，全员通知仅限用户")
     body = text(data.get("text"), 1000 if notice else 8000)
+    if listener is not None and (kind != "normal" or "quote" in data or mentions(body) or chat_focus.QUOTE.match(body)):
+        raise RequestError("旁听接话请发普通消息，不点名、不引用")
     if "quote" in data:
         ref = chat_focus.visible(s, room, data["quote"])
         body = text(f"「引用 #{ref}」\n{body}", 1000 if notice else 8000)
@@ -461,7 +473,11 @@ def send(s, room, sid, sender, data):
             if owner and owner != sid and all(t["sid"] != owner for t in targets):
                 notify(s, rid, root, owner, post, sender, body)
         if group:
-            subscriptions.group(s, rid, sid, post)
+            if listener is not None:
+                chat_activity.spoke(s, listener, post)
+            chat_activity.record(s, rid, sid, post, interactive=listener is None)
+            if listener is None:
+                subscriptions.group(s, rid, sid, post)
     if steering:
         steer(s, *steering)
     return dict(id=post)

@@ -1,0 +1,515 @@
+"""Synthetic Space and native RPC only. Exercise the production queue and peer boundary."""
+
+import json
+import os
+import queue
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from contextlib import closing
+from http.client import HTTPConnection
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from uuid import uuid4
+
+from kokoro.codex import memory_io
+from kokoro.core import chat, chat_activity, long_memory, subscriptions
+from kokoro.core.space import Space
+from kokoro.errors import RequestError
+from kokoro.web.server import Handler, WebServer
+
+
+class Native:
+    connected = True
+
+    def __init__(self, space):
+        self.s = space
+        self.events = queue.Queue()
+        self.starts = {}
+        self.steers = []
+
+    def request(self, method, params):
+        if method == "thread/start":
+            thread = str(uuid4())
+            path = self.s.home / "sessions/2026/12/25" / f"rollout-2026-12-25T00-00-00-{thread}.jsonl"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"type": "session_meta", "payload": {"id": thread}}) + "\n")
+            return {"thread": {"id": thread}}
+        if method == "thread/resume":
+            return {"thread": {"id": params["threadId"], "name": "test"}}
+        if method == "thread/name/set":
+            return {}
+        if method == "turn/steer":
+            self.steers.append(params)
+            return {"turnId": params["expectedTurnId"]}
+        if method != "turn/start":
+            raise AssertionError(method)
+        turn = uuid4().hex
+        self.starts[turn] = params["input"][0]["text"]
+        self.events.put({"method": "turn/started", "params": {"threadId": params["threadId"], "turn": {"id": turn}}})
+        self.events.put({"method": "item/started", "params": {"threadId": params["threadId"], "turnId": turn,
+            "item": {"type": "userMessage", "id": "synthetic", "content": params["input"]}}})
+        return {"turn": {"id": turn}}
+
+    def drain(self):
+        pass
+
+    def disconnect(self):
+        self.connected = False
+
+
+class Activity(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(os.environ, clear=True, HOME=str(self.root), PATH=os.environ["PATH"],
+            KOKORO_SPACES=str(self.root / "spaces"), KOKORO_NATIVE_HOME=str(self.root / "empty")))
+        self.enterContext(patch("kokoro.core.space.Codex", side_effect=AssertionError("no live Codex")))
+        self.start()
+        self.addCleanup(lambda: self.s.close())
+        self.ids = {name: self.s.sessions.create(name)["sid"] for name in ("甲", "乙", "丙", "外")}
+        self.room = self.create("讨论组", "甲乙丙")
+
+    def start(self):
+        self.s = Space(self.root)
+        self.native = self.s.client = Native(self.s)
+
+    def restart(self):
+        self.s.close()
+        self.start()
+
+    def create(self, title, people):
+        return self.s.action({"action": "chat-create", "title": title, "members": [self.ids[n] for n in people]})["room"]
+
+    def send(self, text, sender="user", **kw):
+        room = kw.pop("room", self.room)
+        return self.s.action(dict(action="chat-send", room=room, text=text, **kw), sender=sender)["id"]
+
+    def peer(self, name, action, /, **kw):
+        return self.s.peer(self.s.agent(name)["thread"], dict(action=action, **kw))
+
+    def running(self, name):
+        return self.s.one("SELECT * FROM messages WHERE name=? AND state='running'", name)
+
+    def finish(self, name, final=""):
+        row = self.running(name)
+        self.assertTrue(row)
+        turn = {"id": row["turn"], "status": "completed", "items": [{"type": "agentMessage", "text": final}]}
+        self.native.events.put({"method": "turn/completed",
+                                    "params": {"threadId": self.s.agent(name)["thread"], "turn": turn}})
+        self.s.drain()
+
+    def tick(self):
+        self.s.tick()
+        self.s.drain()
+        self.assertFalse(self.s.rows("SELECT id,output FROM messages WHERE state='failed'"))
+
+    def listen(self, name):
+        row = self.running(name)
+        self.assertTrue(row and row["id"].startswith(chat_activity.PREFIX), name)
+        self.assertNotEqual(row["sender"], "user")
+        self.assertIsNone(row["timer_id"])
+        self.assertEqual(row["depth"], 1)
+        self.assertEqual(row["body"], self.native.starts[row["turn"]])
+        self.assertFalse(long_memory.private_input(row["body"]))
+        return row["body"]
+
+    def test_idle_owner_post_is_private_and_silent(self):
+        post = self.send("计划已经更新，私密样例勿转发", request_id="once")
+        self.assertEqual(post, self.send("计划已经更新，私密样例勿转发", request_id="once"))
+        self.assertFalse(self.s.one("SELECT 1 FROM messages"))
+        self.tick()
+        self.assertEqual(len(self.native.starts), 3)
+        self.assertIsNone(self.running("外"))
+        for name in "甲乙丙":
+            body = self.listen(name)
+            for label in ("旁听", "讨论组", "主人", f"#{post}", f"thread {post} --room {self.room}"):
+                self.assertIn(label, body)
+            self.assertNotIn("私密样例", body)
+            thread = self.peer(name, "chat-focus", mode="thread", post=post, room="@here")
+            self.assertIn("私密样例", thread["items"][0]["body"])
+            self.assertEqual(thread["counts"]["todo"], 0)
+            self.finish(name, "@外 仅作内部输出")
+        self.tick()
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 1)
+        self.assertFalse(self.s.one("SELECT 1 FROM members WHERE seen OR caught"))
+        for table in ("inbox", "chat_done", "replies", "timers", "heartbeats"):
+            self.assertFalse(self.s.one("SELECT 1 FROM " + table), table)
+        self.assertFalse(self.s.action({"action": "read", "name": "乙"}, sender="甲"))
+        self.assertEqual(len(self.native.starts), 3)
+
+    def test_busy_merge_offline_resume_and_regular_queue_priority(self):
+        self.s.action({"action": "send", "name": "甲", "text": "原任务"})
+        self.tick()
+        turn = self.running("甲")["turn"]
+        for i in range(30):
+            last = self.send(f"普通发言 {i}", "乙")
+            self.tick()
+        self.assertEqual(self.running("甲")["turn"], turn)
+        self.assertFalse(self.native.steers)
+        self.assertFalse(self.running("乙"))
+        self.assertEqual(self.s.one("SELECT total FROM chat_activity WHERE sid=?", self.ids["甲"])[0], 30)
+        self.finish("甲")
+        self.finish("丙")
+        self.s.action({"action": "send", "name": "甲", "text": "优先任务"})
+        self.restart()
+        self.tick()
+        self.assertEqual(self.running("甲")["body"], "优先任务")
+        self.assertIn("29 条", self.listen("丙"))
+        self.finish("甲")
+        self.finish("丙")
+        self.tick()
+        text = self.listen("甲")
+        self.assertIn("30 条", text)
+        self.assertIn(f"#{last} 来自同伴 乙", text)
+        self.assertEqual(len(self.peer("甲", "chat-focus", room=self.room, mode="search", since=0, limit=50)["items"]), 30)
+        self.finish("甲")
+        self.restart()
+        self.tick()
+        self.assertFalse(self.native.starts)
+
+    def test_direct_subscribed_and_reply_routes(self):
+        for name in "乙丙":
+            subscriptions.manage(self.s, self.s.agent(name), {"action": "subscribe", "kind": "group", "target": self.room})
+        post = self.send("@乙 @乙 请核对", "甲")
+        self.tick()
+        self.assertIsNone(self.running("甲"))
+        job = self.running("乙")
+        self.assertTrue(job["id"].startswith("chat-job-"))
+        self.assertIn(f"直接通知 #{post}", self.native.starts[job["turn"]])
+        self.assertTrue(self.running("丙")["id"].startswith("chat-signal-"))
+        self.assertIn("同伴 甲", self.running("丙")["body"])
+        self.assertFalse(long_memory.private_input(self.running("丙")["body"]))
+        self.assertFalse(self.s.one("SELECT 1 FROM chat_activity WHERE first_post IS NOT NULL"))
+        self.finish("丙")
+        self.finish("乙", "请确认下一步？")
+        self.tick()
+        receipt = self.running("甲")
+        self.assertTrue(receipt["id"].startswith("chat-receipt-"))
+        self.assertIn("同伴 乙", self.listen("丙"))
+        self.assertFalse(self.running("乙"))
+        self.finish("丙")
+        self.finish("甲", "不会自动回群")
+        self.tick()
+        self.assertEqual(len(self.native.starts), 4)
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 2)
+
+    def test_explicit_reply_mentions_and_private_room(self):
+        private = self.s.action({"action": "chat-dm", "name": "乙"}, sender="甲")["room"]
+        dm = self.send("私信内容", "甲", room=private)
+        self.s.action({"action": "chat-reply", "post": dm, "text": "私聊答复"}, sender="乙")
+        self.tick()
+        self.assertEqual(len(self.native.starts), 1)
+        self.finish("乙")
+        post = self.send("@甲 请看看")
+        self.tick()
+        reply = self.peer("甲", "chat-reply", post=post, text="@乙 看看")["id"]
+        self.assertEqual(reply, self.peer("甲", "chat-reply", post=post, text="@乙 看看")["id"])
+        self.finish("甲", "绝不重复发言")
+        for name in "乙丙":
+            self.assertNotIn("私信", self.listen(name))
+            with self.assertRaises(RequestError):
+                self.peer(name, "chat-focus", mode="thread", room="@here", post=dm)
+            self.finish(name)
+        self.tick()
+        self.assertTrue(self.running("乙")["id"].startswith("chat-job-"))
+        self.assertIn(f"#{reply}", self.listen("丙"))
+        self.assertFalse(self.running("甲"))
+        self.assertEqual(self.s.one("SELECT count(*) FROM inbox WHERE post=?", reply)[0], 1)
+
+    def test_ambient_can_speak_once_no_authority_and_finite_echo(self):
+        post = self.send("大家好")
+        other = self.create("另一组", "甲乙")
+        self.tick()
+        for name in "甲乙丙":
+            self.listen(name)
+            for action, fields in [
+                ("send", {"name": "外", "text": "派工"}), ("timer", {"name": "甲", "text": "任务"}),
+                ("heartbeat", {"seconds": 1}), ("worker", {"name": "新人"}),
+                ("chat-reply", {"post": post, "text": "答复"}), ("chat-done", {"post": post, "room": "@here"}),
+                ("chat-caught", {"room": self.room, "through": post}), ("chat-inbox", {"room": "@here", "mark": True}),
+                ("chat-focus", {"room": other, "mode": "search"}), ("chat-send", {"room": other, "text": "串群"}),
+                ("chat-send", {"room": "@here", "text": "冒充", "kind": "announce"}),
+                ("chat-send", {"room": "@here", "text": "@外 唤醒"}),
+                ("chat-send", {"room": "@here", "text": "请继续？", "quote": post}),
+            ]:
+                with self.subTest(action=action, fields=fields), self.assertRaises(RequestError):
+                    self.peer(name, action, **fields)
+            message = {"room": "@here", "text": "自主接话", "request_id": "speak"}
+            result = self.peer(name, "chat-send", **message)
+            self.assertEqual(self.peer(name, "chat-send", **message), result)
+            with self.assertRaises(RequestError):
+                self.peer(name, "chat-send", room=self.room, text="再次接话")
+            self.finish(name, "不应出现")
+        self.tick()
+        for name in "甲乙丙":
+            self.assertIn("仅供旁听", self.listen(name))
+            with self.assertRaises(RequestError):
+                self.peer(name, "chat-send", room="@here", text="无限循环")
+            self.finish(name, "@甲 接力")
+        for _ in range(4):
+            self.tick()
+        self.assertEqual(len(self.native.starts), 6)
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 4)
+        self.assertFalse(self.s.one("SELECT 1 FROM inbox"))
+        self.assertFalse(self.s.one("SELECT 1 FROM members WHERE seen OR caught"))
+
+    def test_leave_rejoin_clears_pending_and_revokes_running_listener(self):
+        def rejoin(name):
+            for op in ("chat-remove", "chat-add"):
+                self.s.action({"action": op, "members": [self.ids[name]], "room": self.room})
+        old = self.send("退群前的敏感内容")
+        rejoin("丙")
+        self.tick()
+        self.assertFalse(self.running("丙"))
+        self.listen("甲")
+        rejoin("甲")
+        with self.assertRaises(RequestError):
+            self.peer("甲", "chat-send", room="@here", text="过期的接话权")
+        new = self.send("重新入群后")
+        with self.assertRaises(RequestError):
+            self.peer("甲", "chat-focus", room=self.room, mode="thread", post=new)
+        self.finish("甲")
+        self.tick()
+        for name in "甲丙":
+            self.assertIn(f"#{new}", self.listen(name))
+            self.assertNotIn(f"#{old} ", self.listen(name))
+            with self.assertRaises(RequestError):
+                self.peer(name, "chat-focus", room=self.room, mode="thread", post=old)
+            seen = self.peer(name, "chat-focus", room="@here", mode="search", since=0)
+            self.assertNotIn("退群前", str(seen))
+
+    def test_migration_does_not_replay_old_posts_and_does_not_move_read_cursors(self):
+        old = self.send("迁移前")
+        with self.s.db:
+            self.s.db.execute("DROP TRIGGER chat_leave")
+            self.s.db.execute("DROP TABLE chat_activity")
+            self.s.db.execute("UPDATE members SET seen=?,caught=?", (old, old))
+        self.restart()
+        chat.init(self.s.db)
+        self.tick()
+        self.assertFalse(self.native.starts)
+        new = self.send("迁移后")
+        self.restart()
+        self.tick()
+        self.assertIn("1 条", self.listen("乙"))
+        self.assertIn(f"#{new}", self.listen("乙"))
+        self.assertFalse(self.s.one("SELECT 1 FROM members WHERE seen!=? OR caught!=?", old, old))
+
+    def test_paused_busy_closed_and_scoped_members(self):
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET worker_paused=1 WHERE name='甲'")
+            self.s.db.execute("UPDATE agents SET closed_at=1 WHERE name='乙'")
+            self.s.db.execute("UPDATE agents SET patrol_sid=? WHERE name='丙'", (self.ids["甲"],))
+        self.send("第一轮")
+        self.tick()
+        self.assertFalse(self.native.starts)
+        self.s.scope = (self.ids["甲"], self.ids["外"])
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET worker_paused=0,closed_at=NULL,patrol_sid=NULL")
+            self.s.db.execute("UPDATE agents SET owner_sid=? WHERE name='乙'", (self.ids["甲"],))
+        self.tick()
+        self.listen("甲")
+        self.assertFalse(self.running("乙"))
+        self.assertFalse(self.running("丙"))
+        self.send("第二轮")
+        self.tick()
+        self.assertIn("1 条", self.listen("丙"))
+        self.assertFalse(self.running("乙"))
+        self.assertEqual(len(self.native.starts), 2)
+
+    def test_urgent_steer_and_everyone_announcements_are_not_duplicated(self):
+        self.s.action({"action": "send", "name": "乙", "text": "正在执行"})
+        self.tick()
+        turn = self.running("乙")["turn"]
+        post = self.send("@乙 请核对", kind="urgent")
+        self.assertEqual(len(self.native.steers), 1)
+        self.assertIn(f"#{post}", self.native.steers[0]["input"][0]["text"])
+        self.assertEqual(self.running("乙")["turn"], turn)
+        self.finish("乙")
+        self.tick()
+        self.assertFalse(self.running("乙"))
+        for name in "甲丙":
+            self.listen(name)
+            self.finish(name)
+        self.send("全员通知", kind="announce")
+        self.tick()
+        for name in "甲乙丙":
+            self.assertTrue(self.running(name)["id"].startswith("chat-job-"))
+            self.finish(name)
+        self.tick()
+        self.assertEqual(len(self.native.starts), 6)
+        self.assertFalse(self.s.one("SELECT 1 FROM chat_activity WHERE first_post IS NOT NULL"))
+
+    def test_idle_waits_for_uncertain_job_then_respects_slot_limit_and_room_order(self):
+        self.s.agent_limit = 1
+        other = self.create("单独讨论", "甲")
+        with self.s.db:
+            self.s.enqueue("unknown", "甲", "user", "等待核实", None, 0)
+            self.s.db.execute("UPDATE messages SET state='unknown' WHERE id='unknown'")
+        self.send("较早")
+        self.send("较晚", room=other)
+        self.tick()
+        self.assertFalse(self.running("甲"))
+        self.assertEqual(self.s.running_count(), 1)
+        for name in "乙丙":
+            if self.running(name):
+                self.finish(name)
+        with self.s.db:
+            self.s.db.execute("UPDATE messages SET state='unconfirmed' WHERE id='unknown'")
+        turns = []
+        for _ in range(3):
+            self.tick()
+            self.assertEqual(self.s.running_count(), 1)
+            name = self.s.one("SELECT name FROM messages WHERE state='running'")[0]
+            if name == "甲":
+                turns.append(self.listen(name))
+            self.finish(name)
+        self.assertIn(self.room, turns[0])
+        self.assertIn(other, turns[1])
+
+    def test_deletion_name_reuse_and_one_shot_agent_subscription(self):
+        subscriptions.manage(self.s, self.s.agent("外"),
+                             {"action": "subscribe", "kind": "agent", "target": "甲", "event": "turn.completed"})
+        self.send("不应暴露")
+        self.s.action({"action": "delete", "name": "乙", "sid": self.ids["乙"], "direct": True})
+        new = self.s.sessions.create("乙")
+        self.assertNotEqual(new["sid"], self.ids["乙"])
+        self.tick()
+        self.assertFalse(self.running("乙"))
+        self.finish("甲", "静默")
+        self.tick()
+        self.assertFalse(self.running("外"))
+        self.assertTrue(self.s.one("SELECT 1 FROM subscriptions WHERE target=?", self.ids["甲"]))
+        self.assertFalse(self.s.one("SELECT 1 FROM chat_activity WHERE sid=?", self.ids["乙"]))
+
+    def test_claim_survives_crash_before_dispatch_and_leave_cancels_claim(self):
+        self.send("已入队")
+        claimed = list(chat_activity.ready(self.s))
+        self.assertEqual(len(claimed), 3)
+        self.s.action({"action": "chat-remove", "room": self.room, "members": [self.ids["乙"]]})
+        self.s.action({"action": "chat-add", "room": self.room, "members": [self.ids["乙"]]})
+        self.restart()
+        self.tick()
+        self.assertEqual(len(self.native.starts), 2)
+        self.assertFalse(self.running("乙"))
+        for name in "甲丙":
+            self.listen(name)
+            self.finish(name)
+        self.tick()
+        self.assertEqual(len(self.native.starts), 2)
+
+    def test_restart_rechecks_staged_claims_after_normal_work_and_permissions(self):
+        self.send("中断前")
+        self.assertEqual(len(list(chat_activity.ready(self.s))), 3)
+        self.restart()
+        self.s.scope = (self.ids["甲"], self.ids["外"])
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET owner_sid=? WHERE name='乙'", (self.ids["甲"],))
+            self.s.db.execute("UPDATE agents SET patrol_sid=? WHERE name='丙'", (self.ids["甲"],))
+        self.s.action({"action": "send", "name": "甲", "text": "优先任务"})
+        self.send("中断后")
+        self.tick()
+        self.assertEqual(self.running("甲")["body"], "优先任务")
+        self.finish("甲")
+        self.tick()
+        self.assertIn("2 条", self.listen("甲"))
+        self.assertEqual(len(self.native.starts), 2)
+
+    def test_restart_after_sending_never_replays_an_uncertain_start(self):
+        self.send("确认丢失")
+        for row in chat_activity.ready(self.s):
+            with self.s.db:
+                self.s.db.execute("UPDATE messages SET state='sending' WHERE id=?", (row["id"],))
+                chat_activity.sending(self.s, row["id"])
+        self.restart()
+        with self.s.db:
+            self.s.db.execute("UPDATE messages SET state='unconfirmed' WHERE state='unknown'")
+        self.tick()
+        self.assertFalse(self.native.starts)
+        self.assertFalse(self.s.one("SELECT 1 FROM chat_activity WHERE first_post IS NOT NULL"))
+
+    def test_rejected_start_no_spin_then_recover_without_replaying_other_members(self):
+        self.send("离线期间")
+        load = self.s.load
+
+        def offline(name):
+            if name == "甲":
+                raise RequestError("offline")
+            return load(name)
+
+        with patch.object(self.s, "load", side_effect=offline):
+            for _ in range(4):
+                self.s.tick()
+        self.assertEqual(self.s.one("SELECT count(*) FROM messages WHERE state='failed'")[0], 1)
+        for name in "乙丙":
+            self.finish(name)
+        self.restart()
+        self.s.tick()  # Keep the first, failed attempt in the audit history.
+        self.s.drain()
+        self.listen("甲")
+        self.assertEqual(len(self.native.starts), 1)
+
+    def test_real_skill_http_and_no_delegation_in_flow(self):
+        post = self.send("合成群聊正文")
+        self.tick()
+        http = self.enterContext(WebServer(("127.0.0.1", 0), Handler))
+        self.addCleanup(http.terminal.shutdown)
+        http.space = self.s
+        http.stats = SimpleNamespace(latest=None)
+        http.stopping = threading.Event()
+        threading.Thread(target=http.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(http.shutdown)
+        cli = Path(__file__).resolve().parents[1] / "shared/skills/kokoro-space/scripts/peers.py"
+
+        def command(*args):
+            return subprocess.check_output([sys.executable, "-B", cli, *args], text=True, timeout=10,
+                env={**os.environ, "KOKORO_PORT": str(http.server_port),
+                     "CODEX_THREAD_ID": self.s.agent("甲")["thread"]})
+
+        self.assertIn("合成群聊正文", command("thread", str(post), "--room", self.room))
+        self.assertIn("合成群聊正文", command("history", "@here", "--since", "0"))
+        self.assertFalse(self.s.one("SELECT 1 FROM members WHERE seen OR caught"))
+        result = json.loads(command("chat-send", "@here", "主动发言", "--key", "reply"))
+        self.assertEqual(self.s.one("SELECT body FROM posts WHERE id=?", result["id"])[0], "主动发言")
+        for panel in ("network", "flow"):
+            with closing(HTTPConnection("127.0.0.1", http.server_port, timeout=5)) as conn:
+                conn.request("POST", "/api", json.dumps({"action": "state", "panel": panel, "flow": True}),
+                    {"X-Space-Key": http.access, "Content-Type": "application/json", "X-KoKoRo": "1"})
+                self.assertEqual(json.load(conn.getresponse())["flow"], [])
+
+    def test_no_private_memory_or_native_owner_input(self):
+        self.s.load("甲")
+        graph = long_memory.graph_path(self.s, self.ids["甲"])
+        long_memory.initialize(graph, [])
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET memory=? WHERE name='甲'",
+                              (json.dumps({"effort": "high", "count": 0, "source": None}),))
+        self.send("作为主人发帖也不授予权限")
+        self.tick()
+        prompt = self.listen("甲")
+        row = self.running("甲")
+        with closing(sqlite3.connect(graph / "graph.db")) as db:
+            memory_io.hook(db, {"prompt": prompt, "turn_id": row["turn"]}, self.s.home, graph)
+            self.finish("甲", "不应记入私人经历")
+            self.assertFalse(db.execute("SELECT 1 FROM node").fetchone())
+        if self.s.one("SELECT 1 FROM sqlite_master WHERE name='native_inputs'"):
+            self.assertFalse(self.s.one("SELECT 1 FROM native_inputs WHERE message_id=?", row["id"]))
+        self.assertFalse(self.s.one("SELECT 1 FROM replies WHERE message=?", row["id"]))
+
+    def test_read_only_echo_cannot_be_rearmed_through_group_subscription(self):
+        self.send("起点", "甲")
+        self.tick()
+        subscriptions.manage(self.s, self.s.agent("甲"), {"action": "subscribe", "kind": "group", "target": self.room})
+        self.peer("乙", "chat-send", room=self.room, text="一次发言")
+        self.finish("乙")
+        self.finish("丙")
+        self.tick()
+        self.assertFalse(self.s.one("SELECT 1 FROM subscriptions"))
+        self.assertIn("仅供旁听", self.listen("甲"))
+        with self.assertRaises(RequestError):
+            self.peer("甲", "chat-send", room=self.room, text="不应接力")
+        self.assertFalse(self.s.one("SELECT 1 FROM messages WHERE id GLOB 'chat-signal-*'"))

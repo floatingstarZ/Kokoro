@@ -5,7 +5,7 @@ import sqlite3
 import time
 import traceback
 
-from kokoro.core import chat, decision, heartbeat, long_memory, patrol, subscriptions
+from kokoro.core import chat, chat_activity, decision, heartbeat, long_memory, patrol, subscriptions
 from kokoro.errors import RequestError
 from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import uid
@@ -61,12 +61,14 @@ def dispatch(space, m):
                 text = "[KoKoRo 会将本轮最终答复回传给委托方，无需调用 reply]\n" + text
         agent = space.agent(m["name"])
         goal = agent["goal"]
-        if goal and m["body"] != decision.NAMING:
+        if goal and m["body"] != decision.NAMING and not m["id"].startswith(chat_activity.PREFIX):
             text += "\n\n" + decision.guidance(json.loads(goal))
         if m["rework"] and not m["return_result"]:
             text = f"[KoKoRo 返工 id={m['rework']} decision={m['id']}，用 rework-status 查看额度]\n" + text
         with space.db:
             space.db.execute("UPDATE messages SET state='sending' WHERE id=?", (m["id"],))
+            if m["id"].startswith(chat_activity.PREFIX):
+                chat_activity.sending(space, m["id"])
         state = "unknown"
         if m["timer_id"] == "native-compact":
             # The RPC has no turn ID. Bind its subsequent turn/started event below.
@@ -97,7 +99,7 @@ def dispatch(space, m):
         )
         if state == "failed":
             worker_alert(space, m)
-            if not m["timer_id"]:
+            if not m["timer_id"] and not m["id"].startswith(chat_activity.PREFIX):
                 subscriptions.agent(space, space.agent(m["name"])["sid"], m["name"], "turn.failed", m["id"])
 
 
@@ -267,7 +269,8 @@ def handle_event(space, event):
 
                 if turn["status"] == "failed" and row["state"] == "running":
                     worker_alert(space, row)
-                if turn["status"] in ("completed", "failed") and not row["timer_id"]:
+                if (turn["status"] in ("completed", "failed") and not row["timer_id"]
+                        and not row["id"].startswith(chat_activity.PREFIX)):
                     subscriptions.agent(space, space.agent(row["name"])["sid"], row["name"],
                                         "turn." + turn["status"], row["id"])
                 if row["retire"] and turn["status"] == "completed" and row["state"] == "running":
