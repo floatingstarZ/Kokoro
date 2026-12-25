@@ -224,6 +224,7 @@ function values(fields){
 }
 async function manage(a,action){
   const req={action,sid:a.sid,name:a.name,id:a.active_id,pinned:!a.pinned};
+  if(action==="incarnate")return incarnate(a);
   if(action==="fork")return forkAgent(a);
   if(action==="compare")return compareForks(a);
   if(action==="worker")return create(a);
@@ -275,11 +276,14 @@ function openMenu(el){
   const a=data.bySid.get(el.dataset.menu);
   if(!a)return;
   const canDelegate=!a.closed_at&&!a.patrol_sid;
+  // parent_sid records provenance. An independent incarnation can create another.
+  const canIncarnate=data.session_actions&&canDelegate&&a.memory&&!a.owner_sid&&!a.decision_sid&&!a.goal;
   const options=[
     ["tab","openTab","在新标签页打开"],
     ["rename","pencil","重命名"],
     canDelegate&&data.supports_decisions&&["decision","decisionIcon","创建 Goal 代理"],
     canDelegate&&data.supports_workers&&["worker","workerIcon","新建 Worker"],
+    canIncarnate&&["incarnate","memoryIcon","分身"],
     data.session_actions&&a.thread&&["fork","forkIcon","分叉 Fork"],
     data.supports_compare&&a.thread&&(a.parent_sid||forkPeers(a,data.agents).length)&&["compare","listIcon","Fork 方案对照"],
     ["pin","pin",a.pinned?"取消置顶":"置顶"],
@@ -352,6 +356,19 @@ function create(owner){
     m.source.onchange=()=>{$("inheritNote").hidden=!m.source.value};
     m.withHeartbeat.onchange=()=>{$("heartField").hidden=m.interval.disabled=!m.withHeartbeat.checked};
   }
+}
+function incarnate(a){
+  show("创建分身 · "+a.name,`<label>分身名称<input id="incarnateName" name="new_name" maxlength="32" required autofocus autocomplete="off"></label>
+    <p>分身与本体平级，保留来源链接。原生上下文继承到最近已完成的一轮。</p>
+    <p class="hint">分身用已完成的直接对话建立独立的私有记忆。对话可能含私人资料。不会复制私人笔记、定时任务、权限或 Worker。</p>`,"创建分身",async v=>{
+    const name=v.new_name.trim();
+    if(!name)throw Error("请输入分身名称");
+    if(data.agents.some(x=>x.name===name))throw Error("此名称已存在");
+    const child=await api({action:"incarnate",sid:a.sid,name:a.name,new_name:name});
+    if(!child?.sid||child.sid===a.sid)throw Error("未收到独立的分身编号，请刷新会话列表核对");
+    $("search").value="";
+    selectAgent(child.sid,true);
+  });
 }
 async function forkAgent(a){
   show("从「"+a.name+"」分叉",'<div id="forkLoading" class="hint">正在读取已完成的轮次…</div>',"");

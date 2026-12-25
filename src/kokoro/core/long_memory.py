@@ -4,6 +4,7 @@ import json
 import math
 import re
 import shlex
+import shutil
 import sqlite3
 import sys
 from collections import Counter
@@ -71,8 +72,9 @@ def private_input(text):
 def initialize(path, turns):
     """Snapshot completed dialogue only. User text may itself contain private data."""
     path.mkdir(mode=0o700, parents=True, exist_ok=False)
-    db = sqlite3.connect(path / "graph.db")
+    db = None
     try:
+        db = sqlite3.connect(path / "graph.db")
         with db:
             db.executescript("""
                 CREATE TABLE node(id INTEGER PRIMARY KEY, op TEXT UNIQUE, kind TEXT, body TEXT,
@@ -97,8 +99,15 @@ def initialize(path, turns):
                 "INSERT INTO meta VALUES('ack',?)", (db.execute("SELECT count(*) FROM node").fetchone()[0],)
             )
             return count
+    except Exception:
+        if db is not None:
+            db.close()
+            db = None
+        shutil.rmtree(path, ignore_errors=True)
+        raise
     finally:
-        db.close()
+        if db is not None:
+            db.close()
 
 
 def add(db, op, kind, body, source, ref=None):

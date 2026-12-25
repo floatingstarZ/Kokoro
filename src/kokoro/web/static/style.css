@@ -953,6 +953,8 @@ main:has(#historyPane:not([hidden])) #goalBar{display:none}
 #memoryFields select,#memoryFields textarea{width:100%;max-width:100%;min-width:0}
 #memoryFields .hint{margin:0;line-height:1.5}
 #memoryFields label:has(textarea),#memoryFields label:has(select){display:grid;gap:5px}
+#modal:has(#incarnateName){overflow-wrap:anywhere}
+#modal:has(#incarnateName) .hint{padding:0;line-height:1.6}
 
 /* Read-only memory relation. Its identity stays outside the session list. */
 :root{--memory:#72d7ff}

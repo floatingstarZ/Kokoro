@@ -124,6 +124,7 @@ class Space:
                            worker_model="TEXT", worker_effort="TEXT", memory="TEXT"),
             "messages": dict(retire="INTEGER", rework="TEXT", decision="TEXT", started="REAL", sender_sid="TEXT",
                              target_sid="TEXT", reply_to="TEXT", return_result="INTEGER DEFAULT 0"),
+            "heartbeats": dict(expires_at="REAL"),
             "definitions": dict(baseline="TEXT", last_run="TEXT"),
         }
         for table, columns in migrations.items():
@@ -210,8 +211,8 @@ class Space:
             raise SessionMissing("此 Space 中没有该会话")
         return row
 
-    def thread_options(self, name):
-        row = self.one("SELECT * FROM agents WHERE name=?", name)
+    def thread_options(self, name, agent=None):
+        row = agent if agent is not None else self.one("SELECT * FROM agents WHERE name=?", name)
         role = decision.ROLE if row and row["decision_sid"] else None
         config = {"agents.enabled": False}
         if self.scope and row and row["owner_sid"]:
@@ -619,6 +620,13 @@ class Space:
             if op == "fork":
                 return self.sessions.fork(source, data.get("new_name"), data.get("last_turn_id"))
             return self.sessions.delete(source, direct=data.get("direct") is True, active_id=data.get("id"))
+        if op == "incarnate":
+            if sender != "user" or self.scope:
+                raise RequestError("仅主人可创建记忆分身")
+            source = self.by_sid(data.get("sid"))
+            if source["name"] != name:
+                raise Conflict("会话名称已变化，请重新选择")
+            return self.sessions.incarnate(source, data.get("new_name"))
         if op == "rename" and sender == "user":
             row = self.by_sid(data.get("sid"))
             if row["name"] != name:

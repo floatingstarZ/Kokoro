@@ -153,7 +153,7 @@ class Sessions:
             for m in reversed(inherited) if m["state"] == "completed"
         ]
 
-    def fork(self, source, new, turn, *, owner_sid=None):
+    def fork(self, source, new, turn, *, owner_sid=None, memory=None, memory_turns=None):
         space = self.space
         space.validate_name(new)
         name, parent = source["name"], source["thread"]
@@ -167,37 +167,130 @@ class Sessions:
             turn = points[0]["turn"]
         if not parent or not any(p["turn"] == turn for p in points):
             raise RequestError("请选择本会话已完成的轮次")
-        space.connect()
-        reply = space.client.request("thread/fork", {
-            **space.thread_options(new), "threadId": parent, "lastTurnId": turn, "excludeTurns": True,
-        })
-        tid = reply["thread"]["id"]
-        if tid == parent or space.one("SELECT 1 FROM agents WHERE thread=?", tid):
-            raise RequestError("分叉未返回独立的原生会话")
-        space.client.request("thread/name/set", {"threadId": tid, "name": new})
-        # Forked history can still contain the source's initial identity.
-        note = (
-            f"Your current KoKoRo agent name is {new}. This is a new fork. "
-            "Treat inherited tasks as context. Use kokoro-space list to confirm your current identity."
-        )
-        space.client.request("thread/inject_items", {
-            "threadId": tid,
-            "items": [{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": note}]}],
-        })
-        with space.db:
-            space.db.execute(
-                "INSERT INTO agents(name,sid,thread,parent_sid,owner_sid) VALUES(?,?,?,?,?)",
-                (new, uid(), tid, source["sid"], owner_sid),
+        sid = uid()
+        graph = long_memory.graph_path(space, sid) if memory else None
+        graph_ready = False
+        created_folder = False
+        try:
+            if memory:
+                if graph.exists():
+                    raise Conflict("新分身的记忆目录已存在")
+                if memory_turns is None:
+                    raise RequestError("分身记忆快照缺少已核实的轮次前缀")
+                memory["count"] = long_memory.initialize(graph, memory_turns)
+                graph_ready = True
+            space.connect()
+            draft = dict(name=new, sid=sid, thread=None, memory=json.dumps(memory) if memory else None,
+                         owner_sid=owner_sid, decision_sid=None, patrol_sid=None,
+                         worker_model=None, worker_effort=None)
+            options = space.thread_options(new, agent=draft)
+            reply = space.client.request("thread/fork", {
+                **options, "threadId": parent, "lastTurnId": turn, "excludeTurns": True,
+            })
+            tid = reply["thread"]["id"]
+            if tid == parent or space.one("SELECT 1 FROM agents WHERE thread=?", tid):
+                raise RequestError("分叉未返回独立的原生会话")
+            space.client.request("thread/name/set", {"threadId": tid, "name": new})
+            # Forked history can still contain the source's initial identity.
+            note = (
+                f"Your current KoKoRo agent name is {new}. This is a new fork. "
+                "Treat inherited tasks as context. Use kokoro-space list to confirm your current identity."
             )
-            if owner_sid == source["sid"] and source["memory"]:
-                space.db.execute("UPDATE agents SET worker_model=?,worker_effort=? WHERE name=?",
-                                 (long_memory.MODEL, json.loads(source["memory"])["effort"], new))
-            agent = dict(space.agent(new))
-            space.archive.bind(agent)
+            space.client.request("thread/inject_items", {
+                "threadId": tid,
+                "items": [{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": note}]}],
+            })
+            with space.db:
+                space.db.execute(
+                    "INSERT INTO agents(name,sid,thread,parent_sid,owner_sid,memory) VALUES(?,?,?,?,?,?)",
+                    (new, sid, tid, source["sid"], owner_sid, json.dumps(memory) if memory else None),
+                )
+                if owner_sid == source["sid"] and source["memory"]:
+                    space.db.execute("UPDATE agents SET worker_model=?,worker_effort=? WHERE name=?",
+                                     (long_memory.MODEL, json.loads(source["memory"])["effort"], new))
+                agent = dict(space.agent(new))
+                path.mkdir(mode=0o700, exist_ok=False)
+                created_folder = True
+                space.archive.bind(agent)
+        except Exception:
+            if graph and graph_ready:
+                shutil.rmtree(graph, ignore_errors=True)
+            if created_folder:
+                shutil.rmtree(path, ignore_errors=True)
+            raise
         space.loaded.add(tid)
         space.archive.emit("agent.forked", new, previous=name, turn_id=turn)
         space.archive.next_sync = 0
         return agent
+
+    @staticmethod
+    def _memory_source(source):
+        if (not source["memory"] or source["owner_sid"] or source["decision_sid"]
+                or source["patrol_sid"] or source["goal"] or source["closed_at"]):
+            raise RequestError("来源必须是开启中的独立记忆本体或分身")
+
+    def _turns_through(self, agent, turn):
+        turns = self.space.archive.comparison_turns(agent)
+        point = next((i for i, item in enumerate(turns) if item["turn"] == turn), None)
+        if point is None:
+            raise RequestError("无法核实所选分叉轮次的完整历史前缀")
+        return turns[:point + 1]
+
+    def incarnate(self, source, new):
+        """Fork the latest completed turn with a fresh, independent memory graph."""
+        self._memory_source(source)
+        profile = json.loads(source["memory"])
+        memory = dict(source=source["sid"], effort=profile["effort"], identity="", heartbeat=0, worker=False)
+        points = self.fork_points(source["name"])
+        if not points:
+            raise RequestError("本体还没有已完成轮次")
+        turn = points[0]["turn"]
+        turns = self._turns_through(source, turn)
+        return self.fork(source, new, turn, memory=memory, memory_turns=turns)
+
+    def add_fork_memory(self, source, branch):
+        """Safely attach isolated memory to an idle ordinary fork from its root."""
+        space = self.space
+        self._memory_source(source)
+        if branch["parent_sid"] != source["sid"] or branch["owner_sid"] or branch["memory"]:
+            raise RequestError("目标必须是该本体的普通无记忆分支")
+        if branch["decision_sid"] or branch["patrol_sid"] or branch["goal"] or branch["closed_at"]:
+            raise RequestError("目标不是可补记忆的普通分支")
+        if not branch["thread"] or space.one(
+            "SELECT 1 FROM messages WHERE target_sid=? AND state IN ('queued','sending','running','unknown')",
+            branch["sid"],
+        ):
+            raise Conflict("目标分支必须处于空闲状态")
+        if long_memory.graph_path(space, branch["sid"]).exists():
+            raise Conflict("目标已有记忆文件，请先核对")
+        profile = json.loads(source["memory"])
+        memory = dict(source=source["sid"], effort=profile["effort"], identity="", heartbeat=0, worker=False)
+        points = self.fork_points(branch["name"])
+        if not points:
+            raise RequestError("目标分支还没有可核实的已完成轮次")
+        turns = self._turns_through(branch, points[0]["turn"])
+        graph = long_memory.graph_path(space, branch["sid"])
+        memory["count"] = long_memory.initialize(graph, turns)
+        was_loaded = branch["thread"] in space.loaded
+        try:
+            with space.db:
+                changed = space.db.execute(
+                    "UPDATE agents SET memory=? WHERE sid=? AND memory IS NULL AND parent_sid=? AND owner_sid IS NULL",
+                    (json.dumps(memory), branch["sid"], source["sid"]),
+                ).rowcount
+                if changed != 1:
+                    raise Conflict("目标分支已变化，请重新核对")
+            space.loaded.discard(branch["thread"])
+            space.archive.bind(space.agent(branch["name"]))
+        except Exception:
+            with space.db:
+                space.db.execute("UPDATE agents SET memory=NULL WHERE sid=? AND memory=?",
+                                 (branch["sid"], json.dumps(memory)))
+            shutil.rmtree(graph, ignore_errors=True)
+            if was_loaded:
+                space.loaded.add(branch["thread"])
+            raise
+        return dict(space.agent(branch["name"]))
 
     def reset_worker(self, sid):
         """Drop owner controls without cancelling ordinary tasks or self-compaction."""

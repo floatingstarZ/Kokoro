@@ -303,6 +303,7 @@ def main():
     change = pulse.add_mutually_exclusive_group()
     change.add_argument("--every", type=interval, dest="seconds", help="例如 15m")
     change.add_argument("--off", action="store_true")
+    pulse.add_argument("--until", help="带时区的 ISO 8601 截止时间，配合 --every")
     pulse.add_argument("text", nargs="?", help="每次唤醒的提醒，省略时保留原文")
     commands.add_parser("retire", help="本轮成功后停止自己的心跳并关闭会话，保留历史")
     timer = commands.add_parser("timer", help="定时发送消息")
