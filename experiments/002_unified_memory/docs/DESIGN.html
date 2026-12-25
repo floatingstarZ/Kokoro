@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>橙标校对室 · KoKoRo 记忆实验 002</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182f30;background:#f6f4ec;font:16px/1.65 system-ui,"PingFang SC",sans-serif}
+main{max-width:1000px;margin:auto;padding:32px 26px 56px}header,section,article,.stat{border-top:1px solid #bec7bf}
+header{display:flex;justify-content:space-between;gap:10px;padding-top:13px;letter-spacing:1px;color:#28665b;font:bold 13px/1.6 ui-monospace,monospace}
+h1{font:600 clamp(30px,5vw,47px)/1.3 "Songti SC",serif;letter-spacing:-1px;margin:36px 0 10px}
+h2{font-size:20px;margin:0 0 12px}p{margin:0 0 16px}.small,small{font-size:14px;color:#536462}
+nav{display:flex;gap:8px;margin:23px 0 15px;flex-wrap:wrap}
+button{border-radius:32px;padding:10px 18px;border:1px solid #aab6ac;font:inherit;background:transparent;color:inherit;cursor:pointer}
+button[aria-pressed=true]{color:#fff;background:#185a50;border-color:#185a50}button:focus-visible{outline:3px solid #d47332}
+.quote{padding:17px 20px;background:#fae4cd;border-left:4px solid #b55620;border-radius:3px;font-weight:600}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}
+article{padding:20px;border-radius:7px;background:#fffefa;border:1px solid #d4dbd4}
+article h2{display:flex;align-items:center;justify-content:space-between}article small{font-weight:400}
+.pair{display:flex;gap:12px;margin:18px 0 10px}.book{flex:1;padding:10px 8px;background:#f3f4ec;border-radius:6px;text-align:center}
+.book b{display:block;font-size:23px;color:#20675a}.book.changed{background:#fbecdc}.book.changed b{color:#a94717}
+#finding{background:#e0ece5;padding:15px 20px;border-radius:7px;margin:0 0 23px}
+section{padding:20px 0 0;margin-top:24px}
+.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:14px}
+.step{border-top:2px solid #26695e;padding:10px 1px 0}.step b{font-size:15px;display:block;margin-bottom:2px}
+.step span{color:#536462;font-size:14px}.step i{color:#8d451e;font:600 13px monospace;margin-right:6px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.stat{padding:12px 0;border-color:#cfd5cd}.stat b{font-size:25px;display:block;color:#17594f}
+@media(max-width:680px){main{padding:20px 15px}.grid,.flow{grid-template-columns:1fr}.flow{gap:9px}.step{border:0;border-left:2px solid #26695e;padding:0 10px}button{padding:8px 12px;font-size:14px}.stats{gap:6px}.stat b{font-size:19px}.stat small,header{font-size:12px}h1{margin-top:24px}article{padding:13px}}
+</style>
+<main>
+<header><span>KoKoRo / 002 &nbsp; 橙标校对室</span><span>2026.12.25</span></header>
+<h1>换个 Agent，哪条规则还在？</h1>
+<p>橙标书稿默认先查插图。《潮汐》和《山风》都是橙标。切换第二天的决定，看看第三天两个身份各能查到什么。</p>
+<nav aria-label="第二天的决定">
+<button aria-pressed="true">只改一本</button><button aria-pressed="false">以后全部改</button><button aria-pressed="false">交接单册例外</button>
+</nav>
+<div aria-live="polite">
+<div class="quote" id="quote"></div>
+<div class="grid">
+<article><h2>原 Agent <small>私有经历 ＋ 共享摘要</small></h2><div class="pair" id="owner"></div><div class="small" id="oe"></div></article>
+<article><h2>接手 Agent <small>仅凭共享摘要</small></h2><div class="pair" id="reader"></div><div class="small" id="re"></div></article>
+</div>
+<div id="finding"></div></div>
+<section><h2>同一个问题，一次取证</h2>
+<div class="flow">
+<div class="step"><b><i>01</i>收到提问</b><span>Codex 原生输入钩子将用户消息记在本人私库。</span></div>
+<div class="step"><b><i>02</i>本地查候选</b><span>同时匹配原话与有效摘要，钩子只交付编号。</span></div>
+<div class="step"><b><i>03</i>按需 recall</b><span>一次 MCP 调用取回两类依据，无需再查偏好文件。</span></div>
+<div class="step"><b><i>04</i>主模型判断</b><span>结合范围作答。成功终答由现有完成事件记录。</span></div>
+</div>
+<p class="small">回放选择了主动取证，所以每次提问有两次主模型请求，一次发起工具调用，一次拿到结果。输入钩子本身不调用模型。普通短答可直接结束。</p>
+</section>
+<section><h2>本地实验记录</h2>
+<div class="stats"><div class="stat"><b>13 / 13</b><small>两平台存储用例</small></div><div class="stat"><b>2 / 2</b><small>原生链路回放</small></div><div class="stat"><b>29.49 ms</b><small>macOS 钩子 P95</small></div></div>
+<p class="small">采用虚构数据。前两项情景通过 macOS Codex 0.180.0 与本地模拟模型回放，独立分身根据四份证据答题。第三项由存储测试验证，可见结果据此推演。时间来自 100 次小库采样，包含 Python 启动，不含模型推理。Linux ARM64 容器中未预编译时为 107.11 ms，预编译后为 24.38 ms。</p>
+</section>
+</main>
+<script>
+const cases=[
+['「只这本《潮汐》先查页码，别改默认。」','页码','插图','插图','插图','S1 默认插图，#4 仅《潮汐》改为页码。','S1 默认插图。没有收到单册例外。','交接有缺口。新身份按手里的信息作答，会漏掉《潮汐》的私有例外。'],
+['「从今天起，所有橙标书稿都先查页码。」','页码','页码','页码','页码','S2 更新后的规则，#4 原话说明适用范围。','S2 所有橙标书稿先查页码。','两边一致。旧共享摘要已退出检索，原身份仍能按 #1 追溯最初的说法。'],
+['只改《潮汐》，再明确分享一条单册要求。','页码','插图','页码','插图','原话仍归本人，另发一条仅限《潮汐》的摘要。','S1 默认插图，S2 仅《潮汐》改为页码。','共享两条足够完成任务的结论。对方无须读取私有代号或对话原文。']
+];
+const el=id=>document.getElementById(id),buttons=Array.from(document.querySelectorAll('button'));
+const book=(title,value)=>'<div class="book '+(value==='页码'?'changed':'')+'">《'+title+'》<b>'+value+'</b></div>';
+function render(i){
+ const [quote,a,b,c,d,oe,re,finding]=cases[i];
+ buttons.forEach((node,k)=>node.setAttribute('aria-pressed',k===i));
+ el('owner').innerHTML=book('潮汐',a)+book('山风',b);
+ el('reader').innerHTML=book('潮汐',c)+book('山风',d);
+ for(const [k,v] of Object.entries({quote,oe,re,finding}))el(k).textContent=v;
+}
+buttons.forEach((node,i)=>node.onclick=()=>render(i));render(0);
+</script>
+</html>
