@@ -240,6 +240,49 @@ class Activity(unittest.TestCase):
         self.assertEqual(len(self.native.starts), 4)
         self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 2)
 
+    def test_first_reply_does_not_hide_the_second_members_reply_route(self):
+        post = self.send("@所有人 请各自回复")
+        self.tick()
+        turn = self.running("乙")["turn"]
+        self.finish("甲", "先到")
+        self.tick()
+        steer = next(x for x in self.native.steers if x["expectedTurnId"] == turn)
+        text = steer["input"][0]["text"]
+        self.assertIn("先到", text)
+        self.assertIn(f"chat-reply {post}", self.native.starts[turn])
+        self.assertIn(f"原帖请用 chat-reply {post}", text)
+        self.assertIn("不会自动", text)
+        reply = self.peer("乙", "chat-reply", post=post, text="后到")["id"]
+        self.finish("乙", "这句不公开")
+        self.finish("丙", "沉默者的私有终答")
+        posts = self.s.rows("SELECT id,body FROM posts WHERE reply=? ORDER BY id", post)
+        self.assertEqual([row["body"] for row in posts], ["先到", "后到"])
+        self.assertEqual(posts[-1]["id"], reply)
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 3)
+
+    def test_private_primary_and_incoming_group_keep_separate_reply_ids(self):
+        dm = self.s.action({"action": "chat-dm", "sid": self.ids["甲"]})["room"]
+        original = self.send("私聊原文", room=dm)
+        self.tick()
+        follow = self.send("@甲 群里也有个问题", "乙")
+        self.tick()
+        text = self.native.steers[0]["input"][0]["text"]
+        self.assertIn(f"原帖请用 chat-reply {original}", text)
+        self.assertIn(f"chat-reply {follow}", text)
+        self.assertNotIn("私聊原文", text)
+        self.peer("甲", "chat-reply", post=follow, text="仅给群里")
+        self.peer("甲", "chat-reply", post=original, text="仅给私聊")
+        self.send("又一条群消息", "乙")
+        self.tick()
+        steers = [x["input"][0]["text"] for x in self.native.steers
+                  if x["threadId"] == self.s.agent("甲")["thread"]]
+        self.assertIn("又一条群消息", steers[-1])
+        self.assertNotIn("chat-reply", steers[-1])
+        self.finish("甲", "混合终答不得转发")
+        self.assertEqual(self.s.one("SELECT body FROM posts WHERE room=? AND reply=?", dm, original)[0], "仅给私聊")
+        self.assertEqual(self.s.one("SELECT body FROM posts WHERE room=? AND reply=?", self.room, follow)[0], "仅给群里")
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 5)
+
     def test_group_handled_while_busy_stays_handled_after_restart(self):
         post = self.send("@甲 @乙 @丙 留一个意见")
         self.s.action({"action": "chat-reply", "post": post, "text": "同意"}, sender="甲")
@@ -274,6 +317,54 @@ class Activity(unittest.TestCase):
         self.assertIn(f"#{reply}", self.listen("丙"))
         self.assertFalse(self.running("甲"))
         self.assertEqual(self.s.one("SELECT count(*) FROM inbox WHERE post=?", reply)[0], 1)
+
+    def test_live_invitation_during_listener_can_only_answer_that_post(self):
+        early = self.send("先旁听", "乙")
+        self.tick()
+        self.listen("甲")
+        turn = self.running("甲")["turn"]
+        post = self.send("@所有人 需要明确回帖")
+        self.tick()
+        text = next(x["input"][0]["text"] for x in self.native.steers if x["expectedTurnId"] == turn)
+        self.assertIn(f"chat-reply {post}", text)
+        for params in (dict(post=early), dict(post=post, room="other"), dict(post=post, quote=early),
+                       dict(post=post, text="@乙 跨人"), dict(post=post, as_sid=self.ids["丙"])):
+            with self.subTest(params=params), self.assertRaises(RequestError):
+                self.peer("甲", "chat-reply", **{"text": "测试", **params})
+        answer = self.peer("甲", "chat-reply", post=post, text="我能回了？")
+        self.assertEqual(answer, self.peer("甲", "chat-reply", post=post, text="我能回了？"))
+        self.assertFalse(self.s.one("SELECT 1 FROM inbox WHERE post=?", answer["id"]))
+        with self.assertRaises(RequestError):
+            self.peer("甲", "chat-reply", post=post, text="不能重复")
+        self.finish("甲", "旁听终答不公开")
+        self.tick()
+        self.assertFalse(self.running("甲"))
+        self.assertEqual(self.s.one("SELECT body FROM posts WHERE reply=?", post)[0], "我能回了？")
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 3)
+
+    def test_other_room_invitation_keeps_its_reply_capable_turn(self):
+        other = self.create("另外一组", "甲乙")
+        self.send("先旁听", "乙")
+        self.tick()
+        self.listen("甲")
+        turn = self.running("甲")["turn"]
+        post = self.send("@甲 需要明确回帖", room=other)
+        self.tick()
+        text = next(x["input"][0]["text"] for x in self.native.steers if x["expectedTurnId"] == turn)
+        self.assertIn("已排队", text)
+        with self.assertRaises(RequestError):
+            self.peer("甲", "chat-reply", post=post, text="不能在旁听轮代答")
+        queued = self.s.one("SELECT m.state FROM inbox i JOIN messages m ON m.id=i.job WHERE i.post=?", post)
+        self.assertEqual(queued["state"], "queued")
+        self.assertNotIn("chat-reply", text)
+        self.finish("甲", "旁听终答不公开")
+        self.tick()
+        self.assertTrue(self.running("甲")["id"].startswith("chat-job-"))
+        self.finish("甲", "我能回了")
+        self.tick()
+        self.assertFalse(self.running("甲"))
+        self.assertEqual(self.s.one("SELECT body FROM posts WHERE reply=?", post)[0], "我能回了")
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 3)
 
     def test_ambient_can_speak_once_no_authority_and_finite_echo(self):
         post = self.send("大家好")
