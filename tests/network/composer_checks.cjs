@@ -165,6 +165,8 @@ test("桌面原路径、截图和终端粘贴都不自动发送",async t=>{
     term.open($("terminal"));
     await new Promise(done=>term.write("\x1b[?2004h",done));
     term.onData(text=>captured.push(text));
+    // This fixture bypasses NativeView.open but still receives ResizeObserver callbacks.
+    cli.addon={fit(){}};
     cli.agent={sid:selected};cli.ready=true;
     term.focus();
     kokoroPasteFiles(["/tmp/one.txt","/tmp/two.png"],"");

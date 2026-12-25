@@ -68,6 +68,39 @@ class NativeView {
       return false;
     });
   }
+  enableIME(term) {
+    let keySent = false, finishing = false;
+    term.element.addEventListener("keydown", event => {
+      if (event.target !== term.textarea) return;
+      keySent = false;
+      // Some IMEs consume Slash entirely. Keep Shift alone out of xterm
+      // so it still accepts the following native insertText.
+      if (event.key === "Shift" && event.keyCode !== 229) event.stopPropagation();
+    }, true);
+    // A keypress may already have sent the character through xterm.
+    term.onKey(() => { keySent = true; });
+    const clearKey = () => { keySent = false; };
+    term.textarea.addEventListener("keyup", clearKey);
+    term.textarea.addEventListener("blur", clearKey);
+
+    // xterm 6 reads the textarea on the next turn after compositionend.
+    term.textarea.addEventListener("compositionend", () => {
+      finishing = true;
+      setTimeout(() => { finishing = false; }, 0);
+    });
+    term.textarea.addEventListener("beforeinput", event => {
+      if (keySent || event.isComposing || event.inputType !== "insertText" ||
+          event.data !== "？" || !event.cancelable || event.defaultPrevented) return;
+      // A 229 keydown makes xterm ignore input and sample the textarea once,
+      // possibly before the IME commits. Consume this commit exactly once,
+      // keeping it out of both textarea reads and behind any pending word.
+      event.preventDefault();
+      if (finishing) setTimeout(() => {
+        if (this.term === term) term.input(event.data);
+      }, 0);
+      else term.input(event.data);
+    });
+  }
   open(agent, endpoint, force=false) {
     if (!force && this.agent?.sid === agent.sid && this.endpoint?.token === endpoint.token && this.socket) return;
     this.close();
@@ -84,13 +117,7 @@ class NativeView {
     const addon = this.addon = new FitAddon.FitAddon();
     term.loadAddon(addon);
     term.open(this.host);
-    // An IME can consume Slash and commit ？ via insertText while Shift is down.
-    // xterm 6 ignores that input if it saw a keydown. Skip only the modifier
-    // itself, leaving the browser default and all actual key combinations intact.
-    term.element.addEventListener("keydown", event => {
-      if (event.target===term.textarea && event.key==="Shift" && event.keyCode!==229)
-        event.stopPropagation();
-    }, true);
+    this.enableIME(term);
     this.enableScroll(term);
     addon.fit();
     const socket = this.socket = new WebSocket(endpoint.url);
