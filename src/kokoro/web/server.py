@@ -35,7 +35,7 @@ ASSETS = HERE / "vendor"
 WEB_FILES = {
     "/": HERE / "index.html",
     **{"/" + name: HERE / name for name in (
-        "app.js", "api.js", "attachments.js", "reader.js", "sessions.js", "attention.js", "goals.js",
+        "app.js", "api.js", "attachments.js", "sidebar-resize.js", "reader.js", "sessions.js", "attention.js", "goals.js",
         "collaboration.js", "network.js", "trace.js", "templates.js",
         "chat.js", "chat-usage.js", "chat-focus.js", "chat.css", "guide.js", "guide.css", "marks.js", "marks.css", "watch.js", "watch.css",
         "alignment.js", "compare.js", "terminal.js", "history-search.js", "style.css",

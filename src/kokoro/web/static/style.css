@@ -11,7 +11,10 @@ svg:not([viewBox]){width:18px;height:18px;stroke:currentColor;stroke-linecap:rou
 .icon{width:32px;height:32px;padding:0;color:#a2a6b5}
 .primary{background:#7462e5;color:#fff;font-weight:550;padding:10px 17px}
 .primary:hover{background:#8774fb}
-aside{width:270px;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line);padding:0 14px;flex-shrink:0}
+aside{position:relative;width:var(--sidebar-width,270px);display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line);padding:0 14px;flex-shrink:0}
+#sidebarSizer{position:absolute;z-index:12;right:-5px;top:0;bottom:0;width:10px;padding:0;border:0;border-radius:0;background:transparent;cursor:col-resize;touch-action:none}
+#sidebarSizer:hover,#sidebarSizer:focus-visible{background:linear-gradient(90deg,transparent 4px,#8c7bf1 4px,#8c7bf1 6px,transparent 6px)}
+body.resizing-sidebar,body.resizing-sidebar *{cursor:col-resize!important;user-select:none!important}
 .brand,header,.path,.label,footer,.tools,#current,.agent,.meta,.actions{display:flex;align-items:center;gap:10px}
 .brand{height:64px;font-weight:730;font-size:21px;letter-spacing:-.7px;padding:0 10px}
 #runningCount{margin-left:auto;font-weight:500;letter-spacing:0;font-variant-numeric:tabular-nums}
@@ -129,6 +132,7 @@ dl{overflow-wrap:anywhere}dt{color:var(--muted);font-size:12px;margin-top:12px}d
 body.collapsed aside{display:none}
 @media(max-width:740px){
 aside{position:absolute;inset:0 auto 0 0;z-index:10;box-shadow:0 0 0 100vw #03040a80;display:none;width:min(282px,83vw)}
+#sidebarSizer{display:none}
 body.collapsed aside{display:flex}
 header{padding:0 12px}
 #messages,#bottom{padding:14px}
