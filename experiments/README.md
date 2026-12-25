@@ -3,6 +3,7 @@
 | 编号 | 想回答的问题 | 入口 |
 | --- | --- | --- |
 | 001 | 一个持续负责决策的 Master，能否和同一个 Servant 做出可用的新功能，同时让 Steward 独立判断风险？ | [自主研发](001_autonomous_research/) · [设计](001_autonomous_research/docs/DESIGN.html) · [复现](001_autonomous_research/docs/RUNBOOK.md) |
+| 002 | 主 Agent 能否一次查到私有例外和共享默认值，接手者能否只拿到必要摘要？ | [统一记忆](002_unified_memory/) · [交互回放](002_unified_memory/docs/DESIGN.html) · [复现](002_unified_memory/docs/RUNBOOK.md) |
 
 每个实验单独建目录。README 说明问题和起点，`docs/` 保存设计、变更记录与验证方法，`scripts/` 保存启动及检查工具，`tests/` 保存可复跑测试。只提交脱敏后的源码、配置模板和验证记录。运行目录放在本地 `.kokoro/experiments/` 或仓库外。
 

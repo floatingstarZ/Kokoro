@@ -33,6 +33,29 @@ async function fixture(t,prepare){
   return {page,data,task,requests,errors};
 }
 
+test("继承上下文的独立本体与来源平级，保留分叉记录和各自的子会话",async t=>{
+  const {page,errors}=await fixture(t,data=>{
+    data.agents.push(
+      {sid:"5",name:"新本体",state:"idle",parent_sid:"1",parent_name:"开发",memory:{source:"1"},pinned:1},
+      {sid:"6",name:"执行",state:"idle",owner_sid:"5",parent_sid:"1"}
+    );
+  });
+  assert.equal(await page.locator('#orbits .fork[data-from="1"][data-to="5"]').count(),1);
+  assert.equal(await page.locator('.star.hub[data-star="5"]').count(),1);
+  await page.goto("http://map.test/#agent=5&view=log");
+  const roots=page.locator("#agents > .node > .agent-row > .agent[data-sid]");
+  await roots.first().waitFor();
+  const ids=()=>roots.evaluateAll(rows=>rows.map(row=>row.dataset.sid));
+  assert.deepEqual(await ids(),["5","1"]);
+  assert.equal(await page.locator('#agents [data-sid="5"] .origin').textContent(),"分叉自 开发");
+  await page.locator('#agents [data-fold="1"]').click();
+  assert.deepEqual(await ids(),["5","1"]);
+  assert.equal(await page.locator('#agents [data-sid="3"]').count(),0);
+  assert.equal(await page.locator('#agents [data-sid="6"]').count(),1);
+  assert.equal(await page.locator('#agents [data-memory="5"]').count(),1);
+  assert.deepEqual(errors,[]);
+});
+
 test("星图只读，区分归属、分叉、待回信和提前回信",async t=>{
   const {page,data,task,requests,errors}=await fixture(t);
   const count=selector=>page.locator(selector).count();

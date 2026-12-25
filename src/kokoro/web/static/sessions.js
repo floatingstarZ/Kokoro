@@ -11,8 +11,13 @@ const roles={
 };
 const treeRoles=[roles.decision,roles.patrol,roles.ownership,roles.fork];
 const roleOf=a=>treeRoles.find(r=>a[r.key+"_sid"]);
-function sourceSid(a){
+function treeRoleOf(a){
   const role=roleOf(a);
+  // A KoKoRo with its own memory keeps fork provenance without nesting under its source.
+  return role===roles.fork&&a.memory?undefined:role;
+}
+function sourceSid(a){
+  const role=treeRoleOf(a);
   return role&&a[role.key+"_sid"];
 }
 function parentLink(a){
