@@ -391,6 +391,10 @@ def notify(s, room, original, sid, key, sender, body):
 def completed(s, msg, final):
     if not msg["id"].startswith("chat-job-") or not final.strip():
         return
+    # An owner can steer the native terminal privately during a chat turn.
+    # Its final may now answer that private input. Only explicit replies are safe.
+    if s.one("SELECT 1 FROM native_inputs WHERE message_id=? AND primary_input=0", msg["id"]):
+        return
     # A steered post shares an unrelated turn. Only explicit chat-reply can answer it.
     item = s.one("SELECT post,sid FROM inbox WHERE job=? AND steered IS NULL", msg["id"])
     if not item or s.one("SELECT 1 FROM chat_done WHERE post=? AND sid=?", item["post"], item["sid"]):

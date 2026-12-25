@@ -9,7 +9,7 @@ import sqlite3
 import threading
 import time
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from kokoro.codex.capture import Capture
@@ -99,6 +99,10 @@ class Space:
                 quota INTEGER, used INTEGER DEFAULT 0, stopped INTEGER DEFAULT 0, UNIQUE(sponsor,token));
             CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, name TEXT, sender TEXT, body TEXT, ts REAL,
                 state TEXT, turn TEXT UNIQUE, output TEXT DEFAULT '', timer_id TEXT, depth INTEGER);
+            CREATE TABLE IF NOT EXISTS native_inputs(
+                id TEXT PRIMARY KEY,message_id TEXT NOT NULL,item_id TEXT NOT NULL,body TEXT NOT NULL,ts REAL,
+                primary_input INTEGER NOT NULL DEFAULT 0,UNIQUE(message_id,item_id));
+            CREATE INDEX IF NOT EXISTS native_inputs_by_message ON native_inputs(message_id);
             CREATE INDEX IF NOT EXISTS by_agent ON messages(name,ts);
             CREATE INDEX IF NOT EXISTS by_name ON messages(name);
             CREATE INDEX IF NOT EXISTS by_state ON messages(state);
@@ -277,10 +281,49 @@ class Space:
 
     def index_native(self, thread, turn):
         self.db.execute(
-            """INSERT OR IGNORE INTO messages(id,name,sender,body,ts,state,turn,depth)
-            SELECT ?,name,'user','',?,'running',?,0 FROM agents WHERE thread=?""",
+            """INSERT OR IGNORE INTO messages(id,name,sender,body,ts,state,turn,depth,target_sid)
+            SELECT ?,name,'user','',?,'running',?,0,sid FROM agents WHERE thread=?""",
             (uid(), time.time(), turn, thread),
         )
+
+    @staticmethod
+    def native_input_owner(row):
+        if (row["timer_id"] is not None or row["reply_to"] is not None or row["return_result"]
+                or row["rework"] or row["decision"]):
+            return False
+        if row["sender"] == "user" and row["depth"] == 0 and row["sender_sid"] is None:
+            # Older native_start rows have neither route SID; thread + turn + client ID
+            # still prove the local terminal source for this exact UserMessage.
+            return row["target_sid"] is None or row["target_sid"] == row["sid"]
+        # Chat turns carry a serialized envelope. Only a later typed UserMessage with
+        # an explicit client ID may be treated as a local addition to these turns.
+        return row["depth"] == 1 and (row["body"] or "").startswith(("【群聊", "【私聊", "【回信", "【聊天回信"))
+
+    def capture_native_input(self, thread, turn, item, ts=None):
+        if item.get("type") != "userMessage":
+            return
+        body = "\n".join(i.get("text") or "[" + i.get("type", "item") + "]"
+                         for i in item.get("content", []))
+        with (nullcontext() if self.db.in_transaction else self.db):
+            row = self.one("SELECT m.*,a.sid FROM messages m JOIN agents a ON a.name=m.name "
+                           "WHERE a.thread=? AND m.turn=?", thread, turn)
+            if not row:
+                return
+            if not row["body"]:
+                self.db.execute("UPDATE messages SET body=? WHERE id=? AND body=''", (body, row["id"]))
+                row = self.one("SELECT m.*,a.sid FROM messages m JOIN agents a ON a.name=m.name WHERE m.id=?", row["id"])
+            item_id = item.get("id")
+            client_id = item.get("client_id") or item.get("clientId")
+            if (not isinstance(item_id, str) or not item_id or not isinstance(client_id, str) or not client_id
+                    or not long_memory.private_input(body) or not self.native_input_owner(row)):
+                return
+            primary = int(body == row["body"] and not self.one(
+                "SELECT 1 FROM native_inputs WHERE message_id=? AND primary_input=1", row["id"]
+            ))
+            self.db.execute(
+                "INSERT OR IGNORE INTO native_inputs(id,message_id,item_id,body,ts,primary_input) VALUES(?,?,?,?,?,?)",
+                (uid(), row["id"], item_id, body, ts or time.time(), primary),
+            )
 
     def native_start(self, client, params):
         with self.lock:
@@ -392,15 +435,72 @@ class Space:
     def history(self, name, limit=100):
         return self._history(self.agent(name), limit)
 
-    def _history(self, agent, limit):
+    def _history(self, agent, limit, *, include_inputs=True):
         name = agent["name"]
-        rows = self.rows("SELECT * FROM messages WHERE name=? ORDER BY rowid DESC LIMIT ?", name, limit)
+        # A final can quote a private addition even when the original was public.
+        # Peers only need the flag, never the text of the local addition.
+        fields = "*" if include_inputs else """*, EXISTS(
+            SELECT 1 FROM native_inputs WHERE message_id=messages.id AND primary_input=0
+        ) AS native_split"""
+        rows = self.rows(f"SELECT {fields} FROM messages WHERE name=? ORDER BY rowid DESC LIMIT ?", name, limit)
+        missing = max(0, limit - len(rows))
+        rows.reverse()
         if self.live:
             for row in rows:
                 apply_live(row, self.live)
-        if len(rows) < limit and (base := inherited_prefix(self, agent)):
-            return [dict(m, name=name) for m in base[len(rows)-limit:]] + rows[::-1]
-        return rows[::-1]
+        if include_inputs:
+            rows = self.expand_native_inputs(rows)
+        if missing and (base := inherited_prefix(self, agent)):
+            return [dict(m, name=name) for m in base[-missing:]] + rows
+        return rows
+
+    def expand_native_inputs(self, rows):
+        """Expand safely captured native user additions without duplicating a turn final."""
+        ids = [row["id"] for row in rows if row.get("id") and not row.get("inherited")]
+        if not ids:
+            return rows
+        additions = {}
+        marks = ",".join("?" for _ in ids)
+        for item in self.rows(f"""SELECT message_id,id,body,ts FROM native_inputs
+                                  WHERE message_id IN ({marks}) AND primary_input=0 ORDER BY rowid""", *ids):
+            additions.setdefault(item.pop("message_id"), []).append(item)
+        expanded = []
+        for raw in rows:
+            row = dict(raw)
+            if row.get("inherited") or not row.get("id"):
+                expanded.append(row)
+                continue
+            inputs = additions.get(row["id"])
+            if not inputs:
+                expanded.append(row)
+                continue
+            final_output = row.get("output") or ""
+            final_answer = row.get("answer")
+            row["output"] = ""
+            row["native_split"] = True
+            row["answer"] = None
+            expanded.append(row)
+            for i, input_row in enumerate(inputs):
+                item = dict(row)
+                item.update(
+                    id="native-input-" + input_row["id"],
+                    body=input_row["body"],
+                    ts=input_row["ts"] or row["ts"],
+                    native_input=True,
+                    native_final=i == len(inputs) - 1,
+                    parent_message_id=row["id"],
+                    record=f"input:{row['id']}:{input_row['id']}",
+                    sender="user",
+                    sender_sid=None,
+                    depth=0,
+                    timer_id=None,
+                    reply_to=None,
+                    return_result=0,
+                    output=final_output if i == len(inputs) - 1 else "",
+                    answer=final_answer if i == len(inputs) - 1 else None,
+                )
+                expanded.append(item)
+        return expanded
 
     def snapshot(self, name, *, panel=None, history_version=None, reply=None):
         with self.state_view(name, panel=panel, history_version=history_version, reply=reply) as result:
@@ -504,7 +604,11 @@ class Space:
         turn_id = row["turn"]
         log = self.archive.rollouts.get((agent or self.agent(row["name"]))["thread"])
         turn = log.conversation.turns.get(turn_id) if log else None
-        if row["state"] == "running":
+        if (row.get("native_split") and not row.get("native_input")) or (
+            row.get("native_input") and not row.get("native_final")
+        ):
+            row["output"] = ""
+        elif row["state"] == "running":
             row["output"] = ""
         elif turn and turn["status"] == "completed":
             row["output"] = turn["final"] or turn["legacy_final"] or ""
@@ -637,7 +741,9 @@ class Space:
             name = target["name"]
         if op == "read":
             target = target or self.agent(name)
-            rows = self._history(target, max(1, min(100, int(data.get("limit", 5)))))
+            # Local additions have independent IDs, so filtering chat-* after
+            # expansion would expose them in a peer's view of a private turn.
+            rows = self._history(target, max(1, min(100, int(data.get("limit", 5)))), include_inputs=sender == "user")
             # Peer transcript access must not expose another member's private inbox.
             return [self.brief(row, target) for row in rows
                     if sender == "user" or not str(row.get("id")).startswith("chat-")]
@@ -664,6 +770,10 @@ class Space:
             msg = self.one("SELECT * FROM messages WHERE id=?", data.get("id"))
             if not msg or (sender != "user" and msg["id"].startswith("chat-")):
                 raise RequestError("找不到消息，请核对当前 Space 和消息 ID")
+            if sender != "user" and self.one(
+                "SELECT 1 FROM native_inputs WHERE message_id=? AND primary_input=0", msg["id"]
+            ):
+                msg = dict(msg, native_split=True)
             row = self.brief(dict(msg))
             row["replies"] = [
                 r["id"]

@@ -360,6 +360,7 @@ class Sessions:
                 space.db.execute("UPDATE messages SET state='cancelled' WHERE id=? AND state='queued'",
                                 (current["naming_id"],))
                 space.replies.remove(name)
+                space.db.execute("DELETE FROM native_inputs WHERE message_id IN (SELECT id FROM messages WHERE name=?)", (name,))
                 space.db.execute("DELETE FROM messages WHERE name=?", (name,))
                 # A newly created agent with this name must not receive an old reply.
                 space.db.execute("""UPDATE messages SET return_result=0, sender=sender||'（已移除）'

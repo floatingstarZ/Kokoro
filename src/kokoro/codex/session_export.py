@@ -81,10 +81,12 @@ class Conversation:
             self.turns[identity] = old
         return self.turn(identity)
 
-    def user(self, turn, text, timestamp, item_id=None, weak=False):
+    def user(self, turn, text, timestamp, item_id=None, client_id=None, weak=False):
         if text is None:
             return
-        row = {"user": text, "user_timestamp": timestamp, "_sequence": self.sequence}
+        row = {"user": text, "user_timestamp": timestamp, "item_id": item_id if isinstance(item_id, str) else None,
+               "client_id": client_id if isinstance(client_id, str) else None,
+               "_sequence": self.sequence}
         if weak:
             turn["weak_users"].append(row)
             return
@@ -98,7 +100,8 @@ class Conversation:
         text = _text(item)
         if kind == "usermessage":
             # Typed user items represent actual submitted messages, not injected context.
-            self.user(turn, text if text is not None else "", timestamp, item.get("id"))
+            self.user(turn, text if text is not None else "", timestamp, item.get("id"),
+                      item.get("client_id") or item.get("clientId"))
         elif kind in {"agentmessage", "assistantmessage"} and text is not None:
             if item.get("phase") == "final_answer":
                 turn["final"] = text
@@ -134,7 +137,8 @@ class Conversation:
             elif kind in {"user_message", "user_msg"}:
                 message = payload.get("message", payload.get("text"))
                 if isinstance(message, str):
-                    self.user(self.turn(explicit), message, stamp, payload.get("id"))
+                    self.user(self.turn(explicit), message, stamp, payload.get("id"),
+                              payload.get("client_id") or payload.get("clientId"))
             elif kind == "agent_message":
                 text = payload.get("message", payload.get("text"))
                 if isinstance(text, str):
@@ -161,7 +165,8 @@ class Conversation:
         elif row_type == "response_item" and payload.get("type") == "message":
             role = payload.get("role")
             if role == "user":
-                self.user(self.turn(explicit), _text(payload), stamp, weak=True)
+                self.user(self.turn(explicit), _text(payload), stamp, payload.get("id"),
+                          payload.get("client_id") or payload.get("clientId"), weak=True)
             elif role == "assistant":
                 text = _text(payload)
                 if text is not None:

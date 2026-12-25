@@ -42,6 +42,22 @@ class Chats(watch_checks.Watch):
         with self.assertRaises(RequestError):
             read(include_other="false")
 
+    def test_owner_steer_does_not_publish_a_mixed_turn_final(self):
+        post = self.post("@向导 想听听你的意见")
+        job = self.s.one("SELECT job FROM inbox WHERE post=?", post)[0]
+        with self.s.db:
+            self.s.db.execute("UPDATE messages SET turn='steered-chat',state='running' WHERE id=?", (job,))
+        self.s.capture_native_input("thread-a", "steered-chat", {
+            "type": "userMessage", "id": "steer", "clientId": "owner-terminal",
+            "content": [{"type": "inputText", "text": "只私下说"}],
+        })
+        row = self.s.one("SELECT * FROM messages WHERE id=?", job)
+        with self.s.db:
+            chat.completed(self.s, row, "不对群公开的答复")
+            self.assertFalse(self.s.one("SELECT 1 FROM posts WHERE reply=?", post))
+            chat.answer(self.s, post, "a", "单独回复到群里的话")
+        self.assertEqual(self.s.one("SELECT body FROM posts WHERE reply=?", post)[0], "单独回复到群里的话")
+
     def test_personal_inbox(self):
         self.post("随便聊聊")
         self.post("群里的 <说明>", kind="notice")

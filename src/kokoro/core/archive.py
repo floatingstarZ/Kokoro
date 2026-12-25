@@ -133,6 +133,8 @@ class Rollout:
                 "time": row["user_timestamp"],
                 "from": match[1] if match else "user",
                 "user": msg[match.end() :] if match else msg,
+                "item_id": row.get("item_id"),
+                "client_id": row.get("client_id"),
                 "assistant": row["assistant"],
                 "turn_id": row["turn_id"],
                 "status": row["status"],
@@ -148,6 +150,7 @@ class Archive:
         folder(root / "workspace")
         self.recent = deque(maxlen=50)
         self.rollouts = {}
+        self.native_recovered = {}
         self.inherited = {}
         self.paths = {}
         self.errors = {}
@@ -239,8 +242,7 @@ class Archive:
                             status = "unknown" if r["status"] == "running" else r["status"]
                             self.s.db.execute(
                                 """INSERT INTO messages(id,name,sender,body,ts,state,turn,output,depth)
-                            VALUES(?,?,?,?,?,?,?,?,0) ON CONFLICT(turn) DO UPDATE SET body=messages.body||char(10)||excluded.body
-                            WHERE messages.name=excluded.name""",
+                            VALUES(?,?,?,?,?,?,?,?,0) ON CONFLICT(turn) DO NOTHING""",
                                 (
                                     os.urandom(16).hex(),
                                     name,
@@ -409,6 +411,30 @@ class Archive:
         )
         self.errors.pop(name, None)
         self.summary(name, tid)
+        self.recover_native_inputs(a)
+
+    def recover_native_inputs(self, agent):
+        """Read native userMessage IDs back only when the local route proves owner origin."""
+        tid = agent["thread"]
+        log = self.rollouts.get(tid)
+        if not log or agent["name"] in self.errors:
+            return
+        if self.native_recovered.get(tid) == log.position:
+            return
+        for row in log.rows():
+            if row["from"] != "user" or not row.get("item_id"):
+                continue
+            timestamp = row.get("time")
+            try:
+                ts = datetime.fromisoformat(timestamp.replace("Z", "+00:00")).timestamp() if timestamp else None
+            except (ValueError, TypeError, AttributeError):
+                ts = None
+            self.s.capture_native_input(
+                tid, row["turn_id"],
+                {"type": "userMessage", "id": row["item_id"], "clientId": row.get("client_id"),
+                 "content": [{"type": "inputText", "text": row["user"]}]}, ts,
+            )
+        self.native_recovered[tid] = log.position
 
     def summary(self, name, tid):
         log = self.rollouts.get(tid)

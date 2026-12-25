@@ -168,9 +168,7 @@ def handle_event(space, event):
             except AppServerRpcError as exc:
                 space.warning = f"关闭会话时未能中断任务 · {exc}"
     elif method == "item/started" and p["item"]["type"] == "userMessage":
-        body = "\n".join(i.get("text") or "[" + i["type"] + "]" for i in p["item"]["content"])
-        with space.db:
-            space.db.execute("UPDATE messages SET body=? WHERE turn=? AND body=''", (body, tid))
+        space.capture_native_input(p.get("threadId"), tid, p["item"])
     view = space.live.setdefault(tid, dict(output="", activity=""))
     if method == "item/agentMessage/delta":
         view["output"] += p["delta"]
@@ -230,7 +228,11 @@ def handle_event(space, event):
                     if row["sender"] == "user" and row["timer_id"] is None and row["depth"] == 0:
                         try:
                             agent = space.agent(row["name"])
-                            if agent["memory"] and long_memory.private_input(row["body"]):
+                            if (agent["memory"] and long_memory.private_input(row["body"])
+                                    and not space.one(
+                                        "SELECT 1 FROM native_inputs WHERE message_id=? AND primary_input=0",
+                                        row["id"],
+                                    )):
                                 from contextlib import closing
                                 from kokoro.codex.memory_io import record_final
 

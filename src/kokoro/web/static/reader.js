@@ -13,13 +13,13 @@ function chatText(m){
   return m.body;
 }
 function renderMessage(m,name,focused,early) {
-  const src=messageSource(m);
-  const actions=m.inherited?"":m.state==="running"?button("interrupt","中断",m.id):m.state==="queued"?button("drop","撤回",m.id):m.state==="unknown"?reviewButton(m.id):"";
+  const src=m.native_input?"你 · 同轮追加":messageSource(m);
+  const actions=m.inherited||m.native_input?"":m.state==="running"?button("interrupt","中断",m.id):m.state==="queued"?button("drop","撤回",m.id):m.state==="unknown"?reviewButton(m.id):"";
   const brief=m.depth===1&&m.sender==="user"&&m.body.startsWith("【KoKoRo · 首次对齐】");
   const body=brief?'<details><summary>首次对齐 · 查看带入的记录</summary>'+esc(m.body)+'</details>':esc(chatText(m));
   const key=m.record;
   let html='<article data-record="'+esc(key)+'"'+(focused?' class="located"':'')+'><div class="question"><div class="bubble">'+body+'</div><div class="meta">'+(m.inherited?'继承 · ':'')+esc(src)+' · '+time(m.ts)+' · '+esc(states[m.state]||m.state)+actions+markStar(m)+'</div></div>';
-  if(m.output || m.state==="running" || m.state==="unknown"){
+  if(m.output || ((!m.native_split||m.native_final)&&(m.state==="running" || m.state==="unknown"))){
     const fallback=m.state==="unknown"?unknownResult:"正在处理…";
     html+='<div class="response">'+avatar(name)+'<div><b>'+esc(name)+'</b>'+(focused&&m.focus?' <small>已定位 · 最终回复</small>':'')+'<p>'+esc(m.output||fallback)+'</p><small>'+esc(m.activity)+'</small></div></div>';
   }
@@ -34,7 +34,7 @@ function recordWindow(messages,sid){
   let distance=0;
   for(let i=messages.length-1;i>=0;i--){
     const m=messages[i];
-    m.record=m.inherited?"base:"+sid+":"+(++distance):"msg:"+m.id;
+    m.record=m.record||(m.inherited?"base:"+sid+":"+(++distance):"msg:"+m.id);
   }
   return messages.filter(m=>!m.earlier);
 }

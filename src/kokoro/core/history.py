@@ -3,6 +3,7 @@
 import re
 import sqlite3
 from contextlib import closing
+from itertools import groupby
 
 from kokoro.errors import Conflict, RequestError
 
@@ -28,6 +29,17 @@ def _anchor(db, agent, base, record):
     """Return the local rowid (if any) and the end of the preceding prefix."""
     if not isinstance(record, str) or re.search(r"[\ud800-\udfff]", record):
         raise RequestError("记录位置无效")
+    if record.startswith("input:"):
+        parts = record.split(":", 2)
+        if len(parts) != 3:
+            raise RequestError("记录位置无效")
+        row = db.execute(
+            "SELECT m.rowid FROM messages m JOIN native_inputs i ON i.message_id=m.id "
+            "WHERE m.name=? AND m.id=? AND i.id=?", (agent["name"], parts[1], parts[2]),
+        ).fetchone()
+        if not row:
+            raise Conflict("当前会话中找不到起始记录")
+        return row[0], len(base)
     if record.startswith("msg:"):
         row = db.execute("SELECT rowid FROM messages WHERE name=? AND id=?", (agent["name"], record[4:])).fetchone()
         if not row:
@@ -91,8 +103,10 @@ def history_page(space, sid, before, limit=100, *, around=None, after=None):
         if not row.get("inherited"):
             if row.get("answer") is None:
                 row.pop("answer", None)
-            row["record"] = "msg:" + row["id"]
+            if not row.get("record"):
+                row["record"] = "msg:" + row["id"]
             apply_live(row, space.live)
+    page["messages"] = space.expand_native_inputs(page["messages"])
     return page
 
 
@@ -126,13 +140,33 @@ def _records(db, agent, base, live, start):
     if start is not None and rowid is None:
         end += 1
     else:
-        sql = "SELECT id,turn,ts,body,output FROM messages WHERE name=?"
+        sql = """SELECT m.id,m.turn,m.ts,m.body,m.output,i.id AS input_id,
+                        i.body AS input_body,i.ts AS input_ts
+                 FROM messages m LEFT JOIN native_inputs i
+                   ON i.message_id=m.id AND i.primary_input=0
+                 WHERE m.name=?"""
         args = [agent["name"]]
         if rowid is not None:
-            sql += " AND rowid<=?"
+            sql += " AND m.rowid<=?"
             args.append(rowid)
-        for row in db.execute(sql + " ORDER BY rowid DESC", args):
-            yield "msg:" + row["id"], row, live.get(row["turn"], row["output"])
+        rows = db.execute(sql + " ORDER BY m.rowid DESC,i.rowid DESC", args)
+        # The cursor can land on any addition or on the original itself. Only
+        # the newest visible input in a turn carries its output, even on resume.
+        cursor = start
+        for parent_id, group in groupby(rows, key=lambda r: r["id"]):
+            for index, row in enumerate(group):
+                if row["input_id"] is None:
+                    break
+                key = f"input:{parent_id}:{row['input_id']}"
+                if cursor and cursor != key:
+                    continue
+                cursor = None
+                item = dict(id="native-input-" + row["input_id"], turn=row["turn"],
+                            ts=row["input_ts"] or row["ts"], body=row["input_body"])
+                yield key, item, live.get(row["turn"], row["output"]) if index == 0 else ""
+            cursor = None
+            output = live.get(row["turn"], row["output"]) if row["input_id"] is None else ""
+            yield "msg:" + parent_id, row, output
     for i in range(end - 1, -1, -1):
         yield f'base:{agent["sid"]}:{len(base)-i}', base[i], base[i]["output"]
 
