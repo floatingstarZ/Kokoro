@@ -395,7 +395,7 @@ function drawStars(agents,links,chosen){
   });
   const dots=agents.map(a=>{
     const n=map.get(a.sid),hub=n.children.length>0,busy=a.state==="running",r=n.r;
-    const tone=roleOf(a)?.tone||(hub?"hub":"single");
+    const tone=treeRoleOf(a)?.tone||(hub?"hub":"single");
     const state=starStatus(a),label=a.name+" · "+state;
     const dim=(chosen||linkKind)&&!lit.has(a.sid);
     return `<g class="star ${tone}${busy?" busy":""}${dim?" faded":""}" transform="translate(${n.x} ${n.y})" data-star="${esc(a.sid)}" tabindex="0" role="button" aria-pressed="${a===chosen}" aria-label="${esc(label)}">
