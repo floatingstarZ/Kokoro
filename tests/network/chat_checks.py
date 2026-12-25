@@ -351,6 +351,9 @@ class Chats(watch_checks.Watch):
             id="intro", status="completed", items=[dict(type="agentMessage", text="大家好！@安装检查 请看")]
         )
         delivery.handle_event(self.s, dict(method="turn/completed", params=dict(threadId="thread-a", turn=turn)))
+        quiet = self.post("@向导 可以不回")
+        with self.s.db:
+            self.s.db.execute("UPDATE messages SET state='completed' WHERE id=(SELECT job FROM inbox WHERE post=?)", (quiet,))
         self.post("聊一聊今天的进展", kind="notice")
         self.post("你好，今天轮到我了。", sender="安装检查")
         self.run_browser("chat")

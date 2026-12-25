@@ -3,7 +3,8 @@
   const box=$("chat");
   if(!box)return;
   const compact=matchMedia("(max-width:700px)"), shortScreen=matchMedia("(height < 640px)");
-  const receipts={...states,accepted:"已插入",answered:"已回复",unanswered:"未单独回复",removed:"已移除"};
+  // Only an actual reply linked to this post earns an answered receipt.
+  const receipts={...states,completed:"已结束，未单独回复",accepted:"已插入",answered:"已回复",unanswered:"未单独回复",removed:"已移除"};
   const drafts=new Map(), sending=new Map(), failures=new Map();
   let viewer="user", contacts=false, rooms=[], room=null, trace=false;
   let view, timer, markTimer, loadingIndex=true, pendingContact;

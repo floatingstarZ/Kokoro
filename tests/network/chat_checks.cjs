@@ -40,6 +40,9 @@ async function exercise(browser,width){
   assert(await p.locator("#chNotice").textContent().then(t=>t.includes("进展")));
   const intro=p.locator(".ch-post").filter({hasText:"大家好"});
   assert.match(await intro.innerText(),/安装检查 · 排队中/);
+  const receipt=text=>p.locator(".ch-post.mine").filter({hasText:text}).locator(".ch-status").innerText();
+  assert.match(await receipt("介绍一下"),/向导 · 已回复/);
+  assert.match(await receipt("可以不回"),/向导 · 已结束，未单独回复/);
   if(width===320){
     await intro.locator(".ch-reply").tap();
     await p.tap("#chAt");
