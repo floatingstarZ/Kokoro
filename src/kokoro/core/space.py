@@ -441,7 +441,7 @@ class Space:
         # Peers only need the flag, never the text of the local addition.
         fields = "*" if include_inputs else """*, EXISTS(
             SELECT 1 FROM native_inputs WHERE message_id=messages.id AND primary_input=0
-        ) AS native_split"""
+        ) OR EXISTS(SELECT 1 FROM chat_mixed WHERE message=messages.id) AS native_split"""
         rows = self.rows(f"SELECT {fields} FROM messages WHERE name=? ORDER BY rowid DESC LIMIT ?", name, limit)
         missing = max(0, limit - len(rows))
         rows.reverse()
@@ -771,7 +771,7 @@ class Space:
             if not msg or (sender != "user" and msg["id"].startswith("chat-")):
                 raise RequestError("找不到消息，请核对当前 Space 和消息 ID")
             if sender != "user" and self.one(
-                "SELECT 1 FROM native_inputs WHERE message_id=? AND primary_input=0", msg["id"]
+                "SELECT 1 FROM native_inputs WHERE message_id=? AND primary_input=0 UNION ALL SELECT 1 FROM chat_mixed WHERE message=?", msg["id"], msg["id"]
             ):
                 msg = dict(msg, native_split=True)
             row = self.brief(dict(msg))
@@ -1027,6 +1027,7 @@ class Space:
             self.triggers.poll()
             self.triggers.fire()
             delivery.timers(self)
+            chat_activity.push(self)
             slots = max(0, self.agent_limit - self.running_count())
             for m in self.rows("""SELECT * FROM messages m WHERE state='queued'
                   AND EXISTS (SELECT 1 FROM agents a WHERE a.name=m.name AND a.closed_at IS NULL AND NOT a.worker_paused)

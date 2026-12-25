@@ -128,7 +128,8 @@ class Activity(unittest.TestCase):
             body = self.listen(name)
             for label in ("旁听", "讨论组", "主人", f"#{post}", f"thread {post} --room {self.room}"):
                 self.assertIn(label, body)
-            self.assertNotIn("私密样例", body)
+            self.assertIn("私密样例", body)
+            self.assertIn("北京时间", body)
             thread = self.peer(name, "chat-focus", mode="thread", post=post, room="@here")
             self.assertIn("私密样例", thread["items"][0]["body"])
             self.assertEqual(thread["counts"]["todo"], 0)
@@ -141,12 +142,39 @@ class Activity(unittest.TestCase):
         self.assertFalse(self.s.action({"action": "read", "name": "乙"}, sender="甲"))
         self.assertEqual(len(self.native.starts), 3)
 
+    def test_running_member_receives_text_and_time_without_an_extra_turn(self):
+        self.s.action({"action": "send", "name": "甲", "text": "原任务"})
+        self.tick()
+        turn = self.running("甲")["turn"]
+        ids = [self.send(body, "乙") for body in ("普通消息", "@甲 第二条")]
+        self.tick()
+        self.assertEqual(self.running("甲")["turn"], turn)
+        self.assertEqual(len(self.native.steers), 2)
+        for rpc, post in zip(self.native.steers, ids):
+            self.assertEqual(rpc["expectedTurnId"], turn)
+            text = rpc["input"][0]["text"]
+            item = self.s.one("SELECT body,ts FROM posts WHERE id=?", post)
+            self.assertIn(f"#{post} · {chat_activity.stamp(item['ts'])}", text)
+            self.assertIn(item["body"], text)
+            self.assertFalse(long_memory.private_input(text))
+        self.assertIn("普通消息", self.listen("丙"))
+        self.assertIn("第二条", self.listen("丙"))
+        self.finish("甲", "只回答原工作")
+        self.finish("丙")
+        self.tick()
+        self.assertFalse(self.running("甲"))
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 2)
+        self.assertFalse(self.s.action({"action":"read","name":"甲"},sender="外")[0]["output"])
+
     def test_busy_merge_offline_resume_and_regular_queue_priority(self):
         self.s.action({"action": "send", "name": "甲", "text": "原任务"})
         self.tick()
         turn = self.running("甲")["turn"]
+        # Unavailable native routes must still deliver all posts on resume.
+        self.s.loaded.clear()
         for i in range(30):
             last = self.send(f"普通发言 {i}", "乙")
+            self.s.loaded.clear()
             self.tick()
         self.assertEqual(self.running("甲")["turn"], turn)
         self.assertFalse(self.native.steers)

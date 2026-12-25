@@ -229,6 +229,7 @@ def handle_event(space, event):
                         try:
                             agent = space.agent(row["name"])
                             if (agent["memory"] and long_memory.private_input(row["body"])
+                                    and not space.one("SELECT 1 FROM chat_mixed WHERE message=?", row["id"])
                                     and not space.one(
                                         "SELECT 1 FROM native_inputs WHERE message_id=? AND primary_input=0",
                                         row["id"],

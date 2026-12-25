@@ -82,7 +82,7 @@ def agent(s, sid, name, event, job=None):
 
 def group(s, room, sender, post):
     for row in s.rows(
-        """SELECT sub.id,a.name,a.sid,r.title,p.author FROM subscriptions sub JOIN agents a ON a.sid=sub.sid
+        """SELECT sub.id,a.name,a.sid,r.title,p.author,p.ts,p.body FROM subscriptions sub JOIN agents a ON a.sid=sub.sid
                          JOIN members m ON m.room=target AND m.sid=sub.sid
                          JOIN rooms r ON r.id=m.room AND r.title IS NOT NULL
                          JOIN posts p ON p.room=r.id AND p.id=? AND p.id>m.joined_after
@@ -98,7 +98,8 @@ def group(s, room, sender, post):
         else:
             title = " ".join(row["title"].split())
             author = "主人" if row["author"] == "user" else "同伴 " + row["author"]
-            notify(s, row, f"群「{title}」#{post} 来自{author}，只读追溯 thread {post} --room {room}。无需回复。", room=room)
+            from kokoro.core.chat_activity import stamp
+            notify(s, row, f"群「{title}」#{post} 来自{author} · {stamp(row['ts'])}，只读追溯 thread {post} --room {room}。无需回复。\n{row['body']}", room=room)
 
 
 def files(s, fingerprint):

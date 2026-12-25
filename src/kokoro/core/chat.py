@@ -40,25 +40,19 @@ def header(room, sender, kind=None):
 def delivery_text(s, message):
     """Old queued jobs still carry the envelope. Read the original post without rewriting history."""
     body, job = message["body"], message["id"]
-    if job.startswith("chat-job-") and body.startswith("【聊天 #"):
-        row = s.one("""SELECT r.title,p.author,p.body FROM inbox i
-                       JOIN posts p ON p.id=i.post JOIN rooms r ON r.id=p.room
-                       WHERE i.job=? AND i.steered IS NULL""", job)
-        kind = None
-    elif job.startswith("chat-receipt-") and body.startswith("【聊天回信 #"):
-        row = s.one("""SELECT r.title,p.author,p.body FROM posts p JOIN rooms r ON r.id=p.room
-                       WHERE p.id=?""", job.removeprefix("chat-receipt-"))
-        kind = "回信"
-    elif job.startswith("chat-job-"):
-        target = s.one("""SELECT i.post FROM inbox i JOIN posts p ON p.id=i.post JOIN rooms r ON r.id=p.room
-                          WHERE i.job=? AND r.title IS NOT NULL AND i.steered IS NULL""", job)
-        if target:
-            label, _, content = body.partition("\n")
-            return f"{label} · 直接通知 #{target[0]} · 只读追溯 thread {target[0]}\n{content}"
+    if not job.startswith(("chat-job-", "chat-receipt-")):
         return body
-    else:
+    row = s.one("""SELECT r.title,p.author,p.body,p.ts,i.post FROM inbox i
+                   JOIN posts p ON p.id=i.post JOIN rooms r ON r.id=p.room
+                   WHERE i.job=? AND i.steered IS NULL""", job)
+    if not row:
         return body
-    return header(row, row["author"], kind) + "\n" + row["body"] if row else body
+    receipt = job.startswith("chat-receipt-")
+    label = header(row, row["author"], "回信" if receipt else None)
+    if row["title"]:
+        kind = "回信" if receipt else "直接通知"
+        label += f" · {kind} #{row['post']} · {chat_activity.stamp(row['ts'])} · 只读追溯 thread {row['post']}"
+    return label + "\n" + row["body"]
 
 
 def init(db):
@@ -318,7 +312,7 @@ def deliver(s, room, post, sender, body, targets, kind):
         job = active["id"] if active else "chat-job-" + uid()
         s.db.execute("INSERT INTO inbox VALUES(?,?,?,?)", (post, t["sid"], job, "unknown" if active else None))
         if active:
-            urgent = header(room, sender, "加急") + f" · #{post}\n" + body
+            urgent = header(room, sender, "加急") + f" · #{post} · {chat_activity.stamp(s.one('SELECT ts FROM posts WHERE id=?',post)[0])}\n" + body
             steering = (t, post, active, urgent)
         else:
             s.enqueue(job, t["name"], sender, prompt, None, 1)
@@ -353,6 +347,7 @@ def answer(s, post, sid, body, *, automatic=False):
     route_answer(s, target, key, sid, name, body, post)
     chat_activity.record(s, target["room"], sid, key)
     subscriptions.group(s, target["room"], sid, key)
+    chat_activity.track(s, target["room"], key)
     return dict(id=key)
 
 
@@ -395,6 +390,8 @@ def completed(s, msg, final):
         return
     # An owner can steer the native terminal privately during a chat turn.
     # Its final may now answer that private input. Only explicit replies are safe.
+    if s.one("SELECT 1 FROM chat_mixed WHERE message=?", msg["id"]):
+        return
     if s.one("SELECT 1 FROM native_inputs WHERE message_id=? AND primary_input=0", msg["id"]):
         return
     # A steered post shares an unrelated turn. Only explicit chat-reply can answer it.
@@ -484,6 +481,7 @@ def send(s, room, sid, sender, data, *, listener=None):
             chat_activity.record(s, rid, sid, post, interactive=listener is None)
             if listener is None:
                 subscriptions.group(s, rid, sid, post)
+            chat_activity.track(s, rid, post)
     if steering:
         steer(s, *steering)
     return dict(id=post)
