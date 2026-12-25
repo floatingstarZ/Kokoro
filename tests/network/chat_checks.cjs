@@ -793,7 +793,7 @@ async function composer(browser){
   const quote='[data-quote="'+source.id+'"]',preview="主人 · ＠所有人 ＠不存在 ＠向导 明天复查 引用 #"+source.id;
   await p.click(quote);
   assert.equal(await p.textContent("#chQuoteOpen"),preview);
-  assert.match(await p.innerText("#chHint"),/引用不通知/);
+  assert.match(await p.innerText("#chHint"),/全群可见 · 引用不点名/);
   await p.click("#chCancelQuote");
   assert(!await p.isVisible("#chQuote"));
   await p.click(quote);await type("我已读过");await press("Enter");await sent();
@@ -804,7 +804,7 @@ async function composer(browser){
   await press("Enter");
   assert.equal(sends().length,previous);
   assert.equal(await value(),"@安装检查 ");
-  assert.match(await p.innerText("#chHint"),/将通知 1 人/);
+  assert.match(await p.innerText("#chHint"),/全群可见 · 点名 1 人/);
   await shot("quote");
   await p.keyboard.insertText("一起核对");await press("Enter");await sent();
   const [plain,directed]=(await posts()).slice(-2);

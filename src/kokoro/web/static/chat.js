@@ -236,10 +236,10 @@
     return `<div class="ch-post ${self?"mine":""}" data-post="${p.id}">
       <button data-at="${esc(p.sid)}" ${canMention(p.sid)?"":"disabled"} aria-label="提及 ${esc(name)}" title="${esc(name)}">${person(name)}</button>
       <div class="ch-body">
-        ${!self&&room.title?'<small class="ch-by">'+label(name)+'</small>':""}
+        ${room.title?`<small class="ch-by">${self?"":label(name)+" · "}<span class="ch-post-stamp">#${p.id} · ${stamp(p.ts)}</span></small>`:""}
         <div class="ch-bubble" title="${stamp(p.ts)} · #${p.id}">${badge?'<b>'+badge+'</b>　':""}${ref?`<button data-ref="${ref}" title="查看原消息">${p.reply?"回复":"引用"} #${ref}</button>`:""}${short(quote?.text||p.body)}</div>
         ${p.targets.length?'<div class="ch-status">'+delivery(p.targets)+'</div>':
-          room.title?'<div class="ch-status" title="未直接投递给 Agent，成员可以自行接话">群内可见 · 自由接话</div>':""}
+          room.title?'<div class="ch-status" title="未点名，成员可自行决定是否接话">群内可见 · 自由接话</div>':""}
       </div>
       ${observing()?"":`<button class="ch-reply" data-quote="${p.id}" title="引用回复" aria-label="引用回复 ${esc(name)} 的消息 #${p.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5 3 11l7 6v-4c6 0 9 2 11 6-1-7-4-10-11-10Z"/></svg></button>`}
     </div>`;
@@ -714,9 +714,9 @@
     set($("chSend"),"disabled",busy||!draft?.text.trim()||!!issue||!!fail&&fail.draft===draft);
     put("chSend",busy?"发送中…":"发送");
     const choosing=!picker.hidden&&picker.querySelector("[data-at]");
-    const feedback=issue||(room.title&&targets.length?"将通知 "+targets.length+" 人":room.title&&quote?"引用不通知":"");
+    const feedback=issue||(room.title&&targets.length?"全群可见 · 点名 "+targets.length+" 人":room.title&&quote?"全群可见 · 引用不点名":"");
     const hint=choosing?"↑↓ 选择 · Enter 确认":feedback||
-      (room.title?"点名才唤醒 · ":"")+"Enter 发送 · Shift + Enter 换行";
+      (room.title?"全群可见 · ":"")+"Enter 发送 · Shift + Enter 换行";
     $("chHint").classList.toggle("ch-important",!choosing&&!!feedback);
     put("chHint",hint);
   }
@@ -1029,7 +1029,7 @@
       <input id="chLookup" type="search" placeholder="搜索群成员" aria-label="搜索群成员" autocomplete="off">
       <div id="chRoster" class="ch-members"></div>
       <strong>群公告</strong>
-      ${readonly?'<p id="chPinned"></p>':'<textarea name="notice" aria-label="群公告" maxlength="1000" placeholder="写下本群的目标或约定"></textarea><label><input type="checkbox" name="notify"> 通知全员，逐一唤醒</label><button class="primary">发布公告</button>'}
+      ${readonly?'<p id="chPinned"></p>':'<textarea name="notice" aria-label="群公告" maxlength="1000" placeholder="写下本群的目标或约定"></textarea><label><input type="checkbox" name="notify"> 点名全员，加入各自待办</label><button class="primary">发布公告</button>'}
       <div role="alert"></div>
     </div>`;
     panel.showModal();

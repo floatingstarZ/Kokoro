@@ -5,8 +5,13 @@ import argparse
 import json
 import os
 import re
+from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
+
+
+def post_stamp(post):
+    return datetime.fromtimestamp(post["ts"], timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S 北京时间")
 
 
 def call(action, **fields):
@@ -106,7 +111,7 @@ def print_focus(mode, page):
         print(f"{labels[room]} {title} · {room}" if len(rooms) > 1 else f"{title} · {room}")
     for post in items:
         author = "主人" if post["sid"] == "user" else post["author"]
-        parts = [f'#{post["id"]}']
+        parts = [f'#{post["id"]}', post_stamp(post)]
         if len(rooms) > 1:
             parts.append(labels[post["room"]])
         if summary:
@@ -341,7 +346,7 @@ def main():
         for post in posts:
             author = "主人" if post["sid"] == "user" else post["author"]
             reply = f' ↩#{post["reply"]}' if post["reply"] else ""
-            print(f'#{post["id"]} {author}{reply} · {post["body"]}')
+            print(f'#{post["id"]} {post_stamp(post)} {author}{reply} · {post["body"]}')
         if posts and (page["more"] or len(page["posts"]) > limit):
             print(f'更早消息  --before {posts[0]["id"]}')
         return
