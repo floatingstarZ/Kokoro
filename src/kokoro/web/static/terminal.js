@@ -84,6 +84,13 @@ class NativeView {
     const addon = this.addon = new FitAddon.FitAddon();
     term.loadAddon(addon);
     term.open(this.host);
+    // An IME can consume Slash and commit ？ via insertText while Shift is down.
+    // xterm 6 ignores that input if it saw a keydown. Skip only the modifier
+    // itself, leaving the browser default and all actual key combinations intact.
+    term.element.addEventListener("keydown", event => {
+      if (event.target===term.textarea && event.key==="Shift" && event.keyCode!==229)
+        event.stopPropagation();
+    }, true);
     this.enableScroll(term);
     addon.fit();
     const socket = this.socket = new WebSocket(endpoint.url);
