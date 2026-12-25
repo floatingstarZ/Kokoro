@@ -26,3 +26,22 @@ docker run -i --rm --pull=never --network none -w /work python:3.12-slim sh -ec 
   python -B experiments/002_unified_memory/scripts/bench.py
 '
 ```
+
+## 追加 · 真实模型复测
+
+下面的 --real 命令使用本机 Codex 登录，消耗模型额度。脚本在临时 CODEX_HOME 中引用已有登录，使用虚构资料，不载入日常历史。只在有授权且本机支持两种实验模型时执行。五题原生测试只允许实验 MCP 的 recall。输出目录每次新建，保留在仓库忽略的本地区域。
+
+```sh
+lab=experiments/002_unified_memory
+py=nightly/.venv/bin/python
+mkdir -p .kokoro/experiments
+out=$(mktemp -d "$PWD/.kokoro/experiments/luna-XXXXXX")
+"$py" -Bu "$lab/scripts/luna_trial.py" --real "$out/base"
+"$py" -Bu "$lab/scripts/luna_trial.py" --real --feedback "$out/refined"
+"$py" -Bu "$lab/scripts/rescue.py" --real "$out/refined/refined.json"
+"$py" -Bu "$lab/scripts/native_paraphrase.py" --real "$out/plain"
+"$py" -Bu "$lab/scripts/native_paraphrase.py" --real --aliases "$out/refined/aliases.json" "$out/enriched"
+"$py" -B "$lab/scripts/paired.py" "$out/refined/aliases.json" "$out/plain" "$out/enriched"
+```
+
+最后一行离线重放两批查询。普通 unittest 也完全离线。每次输出、时延及命中可能不同。不要向以上脚本传入真实用户记录。批量对照用临时别名表合并候选，原生补测只修改实验副本内的私有 FTS 索引，避免将新内容发布到共享库。
