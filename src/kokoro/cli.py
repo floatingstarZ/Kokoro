@@ -14,6 +14,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="KoKoRo · web, tui and the proactive-agent harness", epilog="Workspace: kokoro web --help, kokoro tui --help")
     commands = parser.add_subparsers(dest="command", required=True)
 
+    research = commands.add_parser("research", help="compare memory selectors on synthetic evidence")
+    research.add_argument("--write-methods", action="store_true",
+                          help="let Codex agents propose text policies and editing methods (requires --agents)")
+    research.add_argument("--out", type=Path, help="new run directory")
+    research.add_argument("--rounds", type=int, choices=range(1, 5), default=2)
+    research.add_argument("--agents", type=int, choices=range(9), default=0,
+                          help="also request N parallel Codex proposals per round (default offline)")
+    research.add_argument("--model", default="gpt-6-luna")
+
     replay_parser = commands.add_parser("replay", help="score a labeled intervention JSONL stream")
     replay_parser.add_argument("path", type=Path)
     replay_parser.add_argument("--json", action="store_true")
@@ -252,6 +261,9 @@ def main(argv: list[str] | None = None) -> int:
         web(argv[1:] if argv[0] == "web" else ["tui", *argv[1:]])
         return 0
     args = build_parser().parse_args(argv)
+    if args.command == "research":
+        from .core.research import main as research_main
+        return research_main(args)
     if args.command == "replay":
         return _replay(args)
     if args.command == "llm" and args.llm_command == "readiness":
