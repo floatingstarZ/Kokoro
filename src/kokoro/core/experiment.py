@@ -90,14 +90,18 @@ def start(space, agent):
             (folder(home / "skills") / skill).symlink_to(path.resolve(), target_is_directory=True)
         client.flags = flags(profile, allowed)
         client.connect()
-        client.experiment_skills = [] if profile_options.isolated(profile) else restrict_skills(client, allowed)
+        client.experiment_skills = (
+            []
+            if profile_options.isolated(profile)
+            else restrict_skills(client, allowed, builtin=profile["builtin_skills"])
+        )
         return client
     except Exception:
         client.disconnect()
         raise
 
 
-def restrict_skills(client, allowed):
+def restrict_skills(client, allowed, *, builtin=False):
     def active():
         result = client.request("skills/list", {"cwds": [str(client.cwd)], "forceReload": True})
         return [s for s in result["data"][0]["skills"] if s["enabled"]]
@@ -106,8 +110,13 @@ def restrict_skills(client, allowed):
     # throwaway server and verify the result before the first model request.
     expected = {(path / "SKILL.md").resolve() for path in allowed.values()}
     for skill in active():
-        if Path(skill["path"]).resolve() not in expected:
-            client.request("skills/config/write", {"path": skill["path"], "enabled": False})
+        path = Path(skill["path"]).resolve()
+        if builtin and skill.get("scope") == "system":
+            expected.add(path)
+        if path not in expected:
+            client.request(
+                "skills/config/write", {"path": skill["path"], "enabled": False}
+            )
     actual = active()
     if {Path(s["path"]).resolve() for s in actual} != expected:
         raise RequestError("Experiment stopped. The skills loaded by Codex differ from the profile.")
@@ -144,6 +153,11 @@ def options(space, agent, client):
         if not p["memory_guidance"]:
             args["developerInstructions"] = original
         args["model"] = p["model"]
+    # Omission lets Codex build the model prompt. Empty strings deliberately clear it.
+    if p["prompt_role"] == "native":
+        del args["baseInstructions"]
+        if not args["developerInstructions"]:
+            del args["developerInstructions"]
     config = args["config"]
     config["model_reasoning_effort"] = p["effort"]
     config["web_search"] = p["web_search_mode"] if p["web_search"] else "disabled"
@@ -220,8 +234,8 @@ def manifest(agent, args, result, client):
         "model": result.get("model"),
         "effort": result.get("reasoningEffort"),
         "sandbox": result.get("sandbox"),
-        "base": args["baseInstructions"],
-        "developer": args["developerInstructions"],
+        "base": args.get("baseInstructions"),
+        "developer": args.get("developerInstructions"),
         "skills": client.experiment_skills,
         "memory": bool(agent["memory"]),
         "mcp": sorted(k.split(".", 1)[1] for k in args["config"] if k.startswith("mcp_servers.")),

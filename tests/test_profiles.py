@@ -76,17 +76,104 @@ class ProfileTests(unittest.TestCase):
             self.s.terminal(a["sid"], 80, 24)
         with self.assertRaises(RequestError):
             self.s.sessions.fork(a, "Branch", None)
+        transient = self.create("Transient", profiles.TOOL_FREE)
         with self.assertRaises(RequestError):
-            agent_tools.handle(self.s, a, {"action": "compact"})
+            agent_tools.handle(self.s, transient, {"action": "compact"})
         with self.assertRaises(Conflict):
             chat.eligible(self.s, a["sid"])
         self.assertIsNone(self.s.client)
 
-    def test_clean_dispatch_and_transcript(self):
+    def test_clean_native_defaults(self):
+        a = self.create()
+        client = Mock(cwd=self.root, experiment_skills=[])
+        params = experiment.options(self.s, a, client)
+        self.assertFalse(profiles.transient(a) or profiles.peer_envelope(a))
+        self.assertIsNone(a["memory"])
+        self.assertEqual(params["model"], "gpt-6.3-astra")
+        self.assertEqual(params["sandbox"], "danger-full-access")
+        self.assertEqual(params["approvalPolicy"], "never")
+        self.assertEqual(
+            params["config"],
+            {
+                "model_reasoning_effort": "high",
+                "web_search": "live",
+                "agents.enabled": True,
+            },
+        )
+        for field in (
+            "baseInstructions",
+            "developerInstructions",
+            "isolatedDynamicTools",
+            "environments",
+        ):
+            self.assertNotIn(field, params)
+        flags = experiment.flags(profiles.CLEAN, {})
+        for key in ("shell_tool", "unified_exec"):
+            self.assertEqual(flags[flags.index(key) - 1], "--enable")
+        for key in (
+            "hooks",
+            "memories",
+            "external_agent_memory_import",
+            "plugins",
+            "apps",
+        ):
+            self.assertEqual(flags[flags.index(key) - 1], "--disable")
+        log = experiment.manifest(a, params, {"thread": {"id": "native"}}, client)
+        self.assertIsNone(log["base"])
+        self.assertIsNone(log["developer"])
+
+    def test_native_prompt_with_explicit_instructions(self):
+        a = self.create(
+            profile=dict(
+                profiles.CLEAN, prompt="audit", developer_instructions="be brief"
+            )
+        )
+        params = experiment.options(self.s, a, Mock(cwd=self.root))
+        self.assertNotIn("baseInstructions", params)
+        self.assertEqual(params["developerInstructions"], "audit\nbe brief")
+
+    def test_builtin_skills_keep_only_enabled_system_and_selected(self):
+        c = Mock(cwd=self.root)
+        system = {"name": "builtin", "path": "/system/SKILL.md", "scope": "system", "enabled": True}
+        allowed = {"name": "selected", "path": "/selected/SKILL.md", "scope": "user", "enabled": True}
+        foreign = {"name": "extra", "path": "/repo/SKILL.md", "scope": "repo", "enabled": True}
+        inventory = [system, allowed, foreign]
+
+        def request(method, params):
+            if method == "skills/list":
+                return {"data": [{"skills": inventory}]}
+            self.assertEqual(method, "skills/config/write")
+            self.assertEqual(params, {"path": foreign["path"], "enabled": False})
+            foreign["enabled"] = False
+
+        c.request.side_effect = request
+        names = experiment.restrict_skills(
+            c, {"selected": Path("/selected")}, builtin=True
+        )
+        self.assertEqual(names, ["builtin", "selected"])
+
+    def test_legacy_snapshot_remains_tool_free(self):
+        old = dict(profiles.TOOL_FREE, name="Clean")
+        del old["builtin_skills"]
+        row = {"profile": json.dumps(old), "memory": None}
+        p = profiles.config(row)
+        self.assertFalse(p["builtin_skills"])
+        self.assertTrue(profiles.transient(row))
+        args = experiment.options(self.s, row, Mock(cwd=self.root))
+        self.assertEqual(args["sandbox"], "read-only")
+        self.assertEqual(args["baseInstructions"], "")
+        self.assertTrue(args["isolatedDynamicTools"])
+
+    def test_tool_free_dispatch_and_transcript(self):
         s = self.s
         self.create("Owner", None)
         a = s.action(
-            {"action": "worker", "owner_sid": s.agent("Owner")["sid"], "name": "Trial", "profile": "Clean"}
+            {
+                "action": "worker",
+                "owner_sid": s.agent("Owner")["sid"],
+                "name": "Trial",
+                "profile": profiles.TOOL_FREE,
+            }
         )
         (self.root / "AGENTS.md").write_text("must not load")
         seen = []
@@ -133,7 +220,7 @@ class ProfileTests(unittest.TestCase):
         self.assertIsNone(s.client)
 
     def test_unsupported_server_stops_before_turn(self):
-        self.create()
+        self.create(profile=profiles.TOOL_FREE)
         c = Mock(cwd=self.root, events=queue.SimpleQueue())
         c.request.return_value = {"thread": {"id": "x"}}
         with patch.object(experiment, "start", return_value=c):
@@ -203,8 +290,11 @@ class ProfileTests(unittest.TestCase):
 
     def test_schema_backward_compatibility_and_validation(self):
         schema = self.s.snapshot(None)["profile_schema"]
-        old = {k: v for k, v in profiles.CLEAN.items() if k not in schema["fields"]}
-        self.assertEqual(json.loads(self.create(profile=old)["profile"]), profiles.CLEAN)
+        old = {k: v for k, v in profiles.TOOL_FREE.items() if k not in schema["fields"]}
+        self.assertEqual(
+            json.loads(self.create(profile=old)["profile"]),
+            dict(profiles.TOOL_FREE, name="Custom"),
+        )
         self.assertIn("kokoro-space", schema["skills"])
         for change in (
             dict(history="bogus"),

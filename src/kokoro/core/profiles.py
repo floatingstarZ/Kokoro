@@ -8,9 +8,9 @@ from functools import lru_cache
 from kokoro.core import profile_options as options
 from kokoro.errors import Conflict, RequestError
 
-CLEAN = {
+TOOL_FREE = {
     **options.DEFAULTS,
-    "name": "Clean",
+    "name": "Control",
     "prompt": "",
     "model": "gpt-6-luna",
     "effort": "high",
@@ -21,7 +21,36 @@ CLEAN = {
     "chat": False,
     "web_search": False,
 }
-RESEARCH = dict(CLEAN, name="Researcher", web_search=True)
+# Keep the historical defaults for stored profiles and for Researcher.
+RESEARCH = dict(TOOL_FREE, name="Researcher", web_search=True)
+CLEAN = dict(
+    TOOL_FREE,
+    name="Clean",
+    model="gpt-6.3-astra",
+    history="retain",
+    tools="native",
+    prompt_role="native",
+    default_prompt="",
+    builtin_skills=True,
+    peer_envelope="off",
+    preference_guidance=False,
+    chat_guidance=False,
+    memory_guidance=False,
+    sandbox="danger-full-access",
+    web_search=True,
+    shell_tool="on",
+    unified_exec="on",
+    agents_enabled=True,
+    multi_agent=True,
+    goals=True,
+    sleep_tool=True,
+    image_generation=True,
+    view_image=True,
+    browser_use=True,
+    computer_use=True,
+    shell_snapshot=True,
+    tool_suggest=True,
+)
 BUILTINS = (CLEAN, RESEARCH)
 REQUIRED = CLEAN.keys() - options.DEFAULTS.keys()
 

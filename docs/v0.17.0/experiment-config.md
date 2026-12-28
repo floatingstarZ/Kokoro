@@ -80,3 +80,20 @@
 Agent 和 Worker 的实验面板现名为 **Experiment Profile**。选择预设后用 **Edit JSON** 编辑，点 **Apply JSON** 应用。勾选 **Save as New Preset** 可另存。打开会话详情里的 **View Profile** 查看英文标签及对应的 Profile JSON 键，使用 **Copy JSON** 复制。
 
 **KoKoRo Private Memory** 对应 `memory`，控制 KoKoRo 的独立记忆库。**Codex Feature Flags** 下的 `memories` 是 Codex 原生开关。该组 17 项沿用原始 flag 名称。已有预设、键名、默认值和可选值都保持不变。
+
+<a id="clean-native"></a>
+## 2026-12-28 · 内置 Clean 与原生配置
+
+新版覆盖前文对内置 Clean 的描述。只影响按名称新建的 Clean。日常路径、Researcher、旧实验快照和显式传入的旧 JSON 均保留旧行为。
+
+| 位置 | 新建 Clean 的有效设置 |
+| --- | --- |
+| Profile | `gpt-6.3-astra`、`high`、`history=retain`、`tools=native`。不同实验请分开创建。 |
+| App Server | `shell_tool=on`、`unified_exec=on`，保留启用中的系统技能。自选技能和 MCP 为空。偏好、聊天、私有记忆、原生记忆、插件、项目说明和 Hook 默认关闭。 |
+| thread/start | `prompt_role=native` 省略 `baseInstructions`。只有额外内容才发送 `developerInstructions`。显式选择旧的 `developer` 仍会传空基础指令。 |
+| 权限 | `danger-full-access`、`approvalPolicy=never`。临时工作目录用于避免带入实验上下文，命令仍可读写目录外的文件。 |
+| 搜索 | `config.web_search=live`。Codex 0.180.0 在完全访问下可能把 cached 升为 live。禁用搜索工具请关闭 Web Search。Shell 联网权限另计。 |
+
+[配置入口](../../src/kokoro/core/profiles.py) · [请求构造](../../src/kokoro/core/experiment.py) · [协议测试](../../tests/network/profile_native_checks.py)
+
+使用真实 App Server 连接本机模拟 Responses 服务，核验 Astra 的原生指令、命令工具、同会话历史和新线程隔离。在 gpt-5.4 请求中验证搜索工具允许外部访问。Astra 样本未见独立搜索工具声明，未验证真实联网搜索。

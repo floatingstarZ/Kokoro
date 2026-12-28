@@ -415,6 +415,7 @@ function profileEditor(presets,schema){
     ${presets.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join("")}
   </select></label>
   <div id="profileFields" hidden>
+    <p id="profileAccess" class="hint" hidden>Full Access allows commands to read and modify files outside the experiment directory.</p>
     <div class="profileBar"><button type="button" id="profileReset">Reset to Preset</button>
       <button type="button" id="profileEdit">Edit JSON</button><button type="button" id="profileCopy">Copy JSON</button></div>
     <div id="profileImport" hidden>
@@ -450,6 +451,10 @@ function bindProfileEditor(presets,schema){
   const names=k=>control(k).value.split(/[,，]/).map(x=>x.trim()).filter(Boolean);
   const chips=fields.querySelectorAll("[data-list]");
   let draftName;
+  function syncAccess(){
+    $("profileAccess").hidden=control("sandbox")?.value!=="danger-full-access";
+  }
+  control("sandbox")?.addEventListener("change",syncAccess);
   function syncNames(){
     for(const b of chips)b.setAttribute("aria-pressed",names(b.dataset.list).includes(b.textContent));
   }
@@ -477,7 +482,7 @@ function bindProfileEditor(presets,schema){
       else if(typeof v==="boolean")el.checked=v;
       else el.value=Array.isArray(v)?v.join(", "):v;
     }
-    syncNames();
+    syncNames();syncAccess();
   }
   function edit(on){
     $("error").textContent="";

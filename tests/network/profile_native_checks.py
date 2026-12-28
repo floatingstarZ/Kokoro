@@ -80,8 +80,46 @@ trust_level = "trusted"
             time.sleep(0.05)
         self.fail("local Codex turn did not complete")
 
-    def test_clean_payload(self):
-        self.s.action({"action": "create", "name": "CleanTrial", "profile": "Clean"})
+    def test_clean_native_request_and_retained_context(self):
+        self.s.action({"action": "create", "name": "Native", "profile": "Clean"})
+        body = self.send("Native", "native-first")
+        tid = self.s.agent("Native")["thread"]
+        self.assertEqual(body["model"], "gpt-6.3-astra")
+        self.assertEqual(body["reasoning"]["effort"], "high")
+        text = json.dumps(body, ensure_ascii=False)
+        self.assertIn("You are Codex", text)
+        self.assertIn("tools.exec_command", text)
+        self.assertIn("danger-full-access", text)
+        self.assertIn("<skills_instructions>", text)
+        for marker in (
+            "project-marker",
+            "personal-marker",
+            "kokoro_memory",
+            "kokoro-space",
+            "kokoro-preferences",
+        ):
+            self.assertNotIn(marker, text)
+        followup = self.send("Native", "native-next")
+        self.assertEqual(tid, self.s.agent("Native")["thread"])
+        self.assertIn("native-first", json.dumps(followup))
+        self.s.action({"action": "create", "name": "Separate", "profile": "Clean"})
+        self.assertNotIn(
+            "native-first", json.dumps(self.send("Separate", "independent"))
+        )
+
+    def test_clean_live_search_with_hosted_search_model(self):
+        profile = dict(profiles.CLEAN, model="gpt-5.4")
+        self.s.action({"action": "create", "name": "Live", "profile": profile})
+        body = self.send("Live", "search-enabled")
+        search = next(
+            tool for tool in body["tools"] if tool["type"].startswith("web_search")
+        )
+        self.assertTrue(search["external_web_access"])
+
+    def test_tool_free_payload(self):
+        self.s.action(
+            {"action": "create", "name": "CleanTrial", "profile": profiles.TOOL_FREE}
+        )
         for text in ("first-only", "second-only"):
             body = self.send("CleanTrial", text)
             self.assertFalse(body.get("tools"))
@@ -117,7 +155,7 @@ trust_level = "trusted"
 
     def test_retain_without_tools(self):
         profile = dict(
-            profiles.CLEAN,
+            profiles.TOOL_FREE,
             history="retain",
             tools="none",
             replay_limit=1,

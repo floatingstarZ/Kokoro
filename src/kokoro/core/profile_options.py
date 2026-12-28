@@ -81,9 +81,19 @@ FIELDS = {
         "auto",
         "base",
         "developer",
-        help="auto uses developerInstructions without tools and baseInstructions in native mode.",
+        "native",
+        help="native keeps the Codex base prompt and appends any custom prompt to developerInstructions. "
+        "auto uses developerInstructions without tools and baseInstructions with tools.",
     ),
-    "default_prompt": field("Instructions", "Default Base Instructions", "Answer the user's request."),
+    "builtin_skills": field(
+        "Context",
+        "Codex Built-in Skills",
+        False,
+        help="Keep enabled system skills in addition to explicitly selected skills.",
+    ),
+    "default_prompt": field(
+        "Instructions", "Default Base Instructions", "Answer the user's request."
+    ),
     "developer_instructions": field("Instructions", "Developer Instructions", ""),
     "preference_guidance": field("Instructions", "Preferences Guidance", True),
     "chat_guidance": field("Instructions", "Chat Guidance", True),
@@ -193,8 +203,20 @@ def validate(p):
 
 
 def native_options(p):
-    switches = ("preferences", "skills", "mcp", "web_search", "chat", "memory", "agents_enabled", *FEATURES)
-    return [k for k in switches if p[k]] + [k for k in ("hooks", "shell_tool", "unified_exec") if p[k] == "on"]
+    switches = (
+        "preferences",
+        "skills",
+        "mcp",
+        "web_search",
+        "chat",
+        "memory",
+        "builtin_skills",
+        "agents_enabled",
+        *FEATURES,
+    )
+    return [k for k in switches if p[k]] + [
+        k for k in ("hooks", "shell_tool", "unified_exec") if p[k] == "on"
+    ]
 
 
 def isolated(p):

@@ -363,3 +363,7 @@ macOS 上使用 Codex CLI 0.180.0 和回环模拟 Responses 服务检查实际�
 ### 实验配置可编辑 · 386c143
 
 [配置清单、两组对照与源码入口](experiment-config.md) 记录了本版 59 个 Profile 键。新建 Agent 和 Worker 可以独立选择工具与历史，复制、导入 JSON 并另存预设。旧预设保留 auto 的联动语义。只读沙箱与临时工作目录现在是实验默认值，可显式更改。Daily 保持原有路径。
+
+### 2026-12-28 · Clean 对齐原生 Codex
+
+新建时选择内置 Clean 会使用 Astra High 和 Full Access，保留原生指令、系统技能、Shell 和多轮上下文，明确请求实时搜索。旧会话保持创建时的权限和配置。参见[实验配置补充](experiment-config.md#clean-native)。
