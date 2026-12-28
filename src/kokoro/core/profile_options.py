@@ -14,128 +14,157 @@ def field(group, label, default, *choices, help="", **limits):
     return entry
 
 
-FEATURES = {
-    "apps": "应用连接",
-    "plugins": "插件",
-    "memories": "Codex 原生记忆",
-    "external_agent_memory_import": "外部 Agent 记忆导入",
-    "multi_agent": "多智能体",
-    "multi_agent_v2": "多智能体 v2",
-    "goals": "目标",
-    "sleep_tool": "等待工具",
-    "image_generation": "图片生成",
-    "view_image": "查看图片",
-    "skill_mcp_dependency_install": "技能依赖安装",
-    "browser_use": "浏览器",
-    "computer_use": "电脑操作",
-    "shell_snapshot": "Shell 快照",
-    "statsig_gates": "远程功能门控",
-    "daemon_auto_start": "自动启动守护程序",
-    "tool_suggest": "工具建议",
-}
+FEATURES = (
+    "apps",
+    "plugins",
+    "memories",
+    "external_agent_memory_import",
+    "multi_agent",
+    "multi_agent_v2",
+    "goals",
+    "sleep_tool",
+    "image_generation",
+    "view_image",
+    "skill_mcp_dependency_install",
+    "browser_use",
+    "computer_use",
+    "shell_snapshot",
+    "statsig_gates",
+    "daemon_auto_start",
+    "tool_suggest",
+)
 TRISTATE = ("auto", "on", "off")
 FIELDS = {
     "history": field(
-        "上下文",
-        "历史",
+        "Context",
+        "Conversation History",
         "auto",
         "auto",
         "fresh",
         "retain",
-        help="fresh 每轮重开，retain 保留。auto 仅在使用原生工具时续接。",
+        help="fresh starts a new conversation each turn. retain keeps prior turns. auto keeps them in native mode.",
     ),
     "tools": field(
-        "上下文",
-        "工具环境",
+        "Context",
+        "Tool Mode",
         "auto",
         "auto",
         "none",
         "native",
-        help="none 严格零工具，native 使用原生环境。auto 随所选能力切换。",
+        help="none disables all tools. native uses Codex tools. auto follows the capabilities you select.",
     ),
     "replay_limit": field(
-        "上下文", "零工具回放轮数", 0, min=0, max=10000, help="仅 retain + 零工具有效，0 回放全部已完成对话。"
+        "Context",
+        "Replay Limit (turns)",
+        0,
+        min=0,
+        max=10000,
+        help="Applies to retain without tools. Set 0 to replay all completed turns.",
     ),
     "memory": field(
-        "上下文", "KoKoRo 私有记忆", False, help="新建独立空库，挂载记忆工具和 Hook。即使每轮重开，记忆仍可跨轮。"
+        "Context",
+        "KoKoRo Private Memory",
+        False,
+        help="Starts with an empty store and enables memory tools and hooks. Memory persists even with fresh history.",
     ),
     "peer_envelope": field(
-        "上下文", "委托来源提示", "auto", *TRISTATE, help="auto 仅在原生环境添加发件人和回传提示。"
+        "Context",
+        "Peer Message Prefix",
+        "auto",
+        *TRISTATE,
+        help="auto adds the sender and reply instructions in native mode only.",
     ),
     "prompt_role": field(
-        "提示与注入",
-        "提示词位置",
+        "Instructions",
+        "Prompt Role",
         "auto",
         "auto",
         "base",
         "developer",
-        help="auto 在零工具时用 developer，在原生环境用 base。",
+        help="auto uses developerInstructions without tools and baseInstructions in native mode.",
     ),
-    "default_prompt": field("提示与注入", "base 为空时的默认提示", "Answer the user's request."),
-    "developer_instructions": field("提示与注入", "附加开发者指令", ""),
-    "preference_guidance": field("提示与注入", "加载偏好技能时提示查阅", True),
-    "chat_guidance": field("提示与注入", "聊天和协作技能启用时附加说明", True),
-    "memory_guidance": field("提示与注入", "启用私有记忆时附加说明", True),
-    "project_doc_max_bytes": field("提示与注入", "项目文档上限（字节）", 32768, min=1, max=1048576),
-    "allow_provider_model_fallback": field("推理与输出", "允许提供方在启动时替换不可用模型", False),
-    "summary": field("推理与输出", "推理摘要", "default", "default", "auto", "concise", "detailed", "none"),
-    "model_verbosity": field("推理与输出", "回答详略", "default", "default", "low", "medium", "high"),
-    "service_tier": field("推理与输出", "服务档位", "default", "default", "fast", "flex"),
+    "default_prompt": field("Instructions", "Default Base Instructions", "Answer the user's request."),
+    "developer_instructions": field("Instructions", "Developer Instructions", ""),
+    "preference_guidance": field("Instructions", "Preferences Guidance", True),
+    "chat_guidance": field("Instructions", "Chat Guidance", True),
+    "memory_guidance": field("Instructions", "Memory Guidance", True),
+    "project_doc_max_bytes": field("Instructions", "AGENTS.md Size Limit (bytes)", 32768, min=1, max=1048576),
+    "allow_provider_model_fallback": field("Reasoning & Output", "Allow Provider Model Fallback", False),
+    "summary": field(
+        "Reasoning & Output", "Reasoning Summary", "default", "default", "auto", "concise", "detailed", "none"
+    ),
+    "model_verbosity": field(
+        "Reasoning & Output", "Model Verbosity", "default", "default", "low", "medium", "high"
+    ),
+    "service_tier": field("Reasoning & Output", "Service Tier", "default", "default", "fast", "flex"),
     **{
-        k: field("推理与输出", label, 0, min=0, max=100000000, help="0 沿用原生默认值。")
+        k: field("Reasoning & Output", label, 0, min=0, max=100000000, help="Set 0 to use the Codex default.")
         for k, label in (
-            ("model_context_window", "上下文窗口（token）"),
-            ("model_auto_compact_token_limit", "自动压缩阈值（token）"),
-            ("tool_output_token_limit", "工具输出上限（token）"),
+            ("model_context_window", "Context Window (tokens)"),
+            ("model_auto_compact_token_limit", "Auto-Compact Token Limit"),
+            ("tool_output_token_limit", "Tool Output Token Limit"),
         )
     },
-    "output_schema": field("推理与输出", "输出 JSON Schema", "", help="留空不约束。模型和服务须支持所选参数。"),
-    "web_search_mode": field("工具与权限", "开启网页搜索后的模式", "live", "live", "cached"),
-    "search_mcp": field(
-        "工具与权限", "使用 MCP 路由搜索", "auto", *TRISTATE, help="仅作用于已启用的搜索，可用路径由服务端决定。"
+    "output_schema": field(
+        "Reasoning & Output",
+        "Output Schema",
+        "",
+        help="Enter a JSON Schema or leave blank for free-form output. Requires model support.",
     ),
-    "shell_tool": field("工具与权限", "Shell 工具", "auto", *TRISTATE, help="auto 随技能启用。"),
-    "unified_exec": field("工具与权限", "统一执行", "auto", *TRISTATE),
-    "hooks": field("工具与权限", "Hooks", "auto", *TRISTATE, help="auto 随私有记忆启用。"),
-    "agents_enabled": field("工具与权限", "原生 agents.enabled", False),
+    "web_search_mode": field("Tools & Permissions", "Web Search Mode", "live", "live", "cached"),
+    "search_mcp": field(
+        "Tools & Permissions",
+        "Use Search MCP",
+        "auto",
+        *TRISTATE,
+        help="Only applies when Web Search is enabled. The server determines the available routes.",
+    ),
+    "shell_tool": field(
+        "Tools & Permissions", "Shell Tool", "auto", *TRISTATE, help="auto follows the selected skills."
+    ),
+    "unified_exec": field("Tools & Permissions", "Unified Exec", "auto", *TRISTATE),
+    "hooks": field("Tools & Permissions", "Hooks", "auto", *TRISTATE, help="auto follows KoKoRo Private Memory."),
+    "agents_enabled": field("Tools & Permissions", "agents.enabled", False),
     "sandbox": field(
-        "工具与权限",
-        "文件沙箱",
+        "Tools & Permissions",
+        "Sandbox Mode",
         "read-only",
         "read-only",
         "workspace-write",
         "danger-full-access",
-        help="完全访问可修改主机文件。临时目录无法隔离主机。",
+        help="danger-full-access allows changes to host files, even in a temporary workspace.",
     ),
-    "approval_policy": field("工具与权限", "操作审批", "never", "never", "on-request", "untrusted"),
+    "approval_policy": field(
+        "Tools & Permissions", "Approval Policy", "never", "never", "on-request", "untrusted"
+    ),
     "workspace": field(
-        "启动环境",
-        "工作目录",
+        "Runtime",
+        "Workspace",
         "temporary",
         "temporary",
         "persistent",
-        help="persistent 按会话独立留存文件，fresh 不清空文件。",
+        help="persistent keeps files for this session, even with fresh history.",
     ),
     "auth": field(
-        "启动环境",
-        "凭据来源",
+        "Runtime",
+        "Authentication",
         "auto",
         "auto",
         "file",
         "key",
         "none",
-        help="auto 沿用可用的 auth.json 和 API Key。仅保存来源，不保存凭据。",
+        help="auto uses available auth.json and API key credentials. Profiles store only the source.",
     ),
-    "inherit_proxy": field("启动环境", "继承代理环境变量", True),
-    "check_for_update_on_startup": field("启动环境", "启动时检查更新", False),
-    **{k: field("Codex 功能", label + " · " + k, False) for k, label in FEATURES.items()},
+    "inherit_proxy": field("Runtime", "Inherit Proxy Variables", True),
+    "check_for_update_on_startup": field("Runtime", "Check for Updates on Startup", False),
+    **{key: field("Codex Feature Flags", key, False) for key in FEATURES},
 }
 DEFAULTS = {key: spec["default"] for key, spec in FIELDS.items()}
 FIXED = {
-    "会话": "创建时冻结，沿用旧预设的缺省值。每次独立启动 Codex，HOME 与 CODEX_HOME 临时生成。",
-    "凭据": "不导出连接参数、密钥、路径和 Hook 命令。请勿把秘密写入提示词。",
-    "隔离": "零工具使用临时线程。原生功能依赖安装版本、账号和服务，开启选项不保证可用。",
-    "项目": "关闭原生文档发现，仅按开关加载项目根 AGENTS.md。实验不自动启用心跳或创建 Worker。",
+    "Session": "Profiles are fixed at creation. Older presets use defaults for missing fields. Each Codex process gets a temporary HOME and CODEX_HOME.",
+    "Credentials": "Exports exclude server credentials, paths and hook commands. Keep secrets out of prompts.",
+    "Isolation": "Tool-free sessions use ephemeral threads. Native features depend on the Codex version, account and provider.",
+    "Project": "Only the project root AGENTS.md can be loaded, and only when selected. Experiments start without heartbeats or automatic Workers.",
 }
 
 
@@ -143,24 +172,24 @@ def validate(p):
     for key, spec in FIELDS.items():
         value = p[key]
         if "choices" in spec and value not in spec["choices"]:
-            raise RequestError(f"{key} 选项无效")
+            raise RequestError(f"Invalid option for {key}.")
         if "min" in spec and not spec["min"] <= value <= spec["max"]:
-            raise RequestError(f"{key} 超出范围")
+            raise RequestError(f"{key} is out of range.")
         if isinstance(value, str) and len(value) > 8000:
-            raise RequestError(f"{key} 最多 8000 字")
+            raise RequestError(f"{key} is limited to 8,000 characters.")
     if p["output_schema"]:
         try:
             schema = json.loads(p["output_schema"])
         except (ValueError, RecursionError):
-            raise RequestError("输出 JSON Schema 无效") from None
+            raise RequestError("Invalid JSON in Output Schema.") from None
         if not isinstance(schema, dict):
-            raise RequestError("输出 JSON Schema 须为对象")
+            raise RequestError("Output Schema must be a JSON object.")
     if p["replay_limit"] and (p["history"] != "retain" or not isolated(p)):
-        raise RequestError("回放轮数仅适用于保留历史的零工具模式")
+        raise RequestError("Replay Limit requires retain history with tools disabled.")
     if p["memory"] and p["hooks"] == "off":
-        raise RequestError("KoKoRo 私有记忆需要 Hooks")
+        raise RequestError("KoKoRo Private Memory requires Hooks.")
     if p["tools"] == "none" and (conflicts := native_options(p)):
-        raise RequestError("零工具与 " + "、".join(conflicts) + " 冲突，请关闭这些选项或改用 auto / native")
+        raise RequestError("Disable " + ", ".join(conflicts) + " or set Tool Mode to auto or native.")
 
 
 def native_options(p):

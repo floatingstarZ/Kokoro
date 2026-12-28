@@ -99,7 +99,7 @@ function status(a,header=false){
     a.memory?'<span class="workerBadge">♡ KoKoRo</span>':
     a.patrol_sid?'<span class="patrolBadge">'+icon("clock")+'巡检</span>':
     a.owner_sid&&!header?'<span class="workerBadge">Worker</span>':"";
-  const profile=a.profile?`<span class="profileBadge" title="实验配置：${esc(a.profile.name||"自定义")}">实验 · ${esc(a.profile.name||"自定义")}</span>`:"";
+  const profile=a.profile?`<span class="profileBadge" title="Experiment Profile · ${esc(a.profile.name||"Custom")}">Profile · ${esc(a.profile.name||"Custom")}</span>`:"";
   // Ticks edit text in place. A new start must invalidate replace() even at the same displayed age.
   const clock=a.started?` data-running="${esc(a.sid)}" data-started="${esc(a.started)}"`:"";
   return `<small${clock}>${profile}${badge}<i class="dot ${esc(a.state)}"></i>${esc(statusLabel(a,header))}</small>`;

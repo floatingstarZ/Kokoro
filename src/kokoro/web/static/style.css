@@ -985,9 +985,10 @@ main:has(#historyPane:not([hidden])) #goalBar{display:none}
 .profileGrid,.profileChecks,.profilePair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
 .profileGrid>div:has(textarea){grid-column:1/-1}
 #profileJSON{font:12px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
+.profileKey{display:block;margin-top:2px;font:11px/1.4 ui-monospace,monospace;color:var(--muted);overflow-wrap:anywhere}
 .profileSummary .profileBar{color:var(--accent)}
 .profileSummary h3{margin:12px 0 0;cursor:default;border-top:1px solid var(--line)}
-.profileSummary dl,.profileGroup dl{display:grid;grid-template-columns:minmax(76px,.35fr) minmax(0,1fr);gap:6px 10px;margin:10px 0}
+.profileSummary dl,.profileGroup dl{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px 10px;margin:10px 0}
 :is(.profileSummary,.profileGroup) :is(dt,dd){margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:440px){
   .profileGrid,.profilePair{grid-template-columns:minmax(0,1fr)}

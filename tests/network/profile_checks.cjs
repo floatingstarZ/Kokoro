@@ -8,12 +8,12 @@ const clean={name:"Clean",prompt:"Clean baseline",preferences:false,skills:[],mc
 const researcher={name:"Researcher",prompt:"Research carefully",preferences:true,skills:["kokoro"],mcp:["browser"],project_docs:true,chat:true,web_search:true,model:"gpt-6-luna",effort:"high"};
 const schema={
   fields:{
-    cap:{label:"最多轮数",group:"限额",default:4,min:0,max:12},
-    note:{label:"附加指令",group:"限额",default:"原始值",help:"每行一条"},
-    history:{label:"历史",group:"上下文",default:"auto",choices:["auto","fresh","retain"]},
-    tools:{label:"工具",group:"上下文",default:"auto",choices:["auto","none","native"]},
-    memory:{label:"实验记忆",group:"上下文",default:false,help:"空白记忆"},
-    extra:{label:"附加开关",group:"限额",default:true},
+    cap:{label:"Turn Limit",group:"Limits",default:4,min:0,max:12},
+    note:{label:"附加指令",group:"Limits",default:"原始值",help:"每行一条"},
+    history:{label:"历史",group:"Context",default:"auto",choices:["auto","fresh","retain"]},
+    tools:{label:"工具",group:"Context",default:"auto",choices:["auto","none","native"]},
+    memory:{label:"KoKoRo Private Memory",group:"Context",default:false,help:"空白记忆"},
+    extra:{label:"附加开关",group:"Limits",default:true},
   },
   skills:["kokoro-space","local-skill"],mcp:["local-mcp","m".repeat(76)],
   fixed:{"执行目录":"独立目录","权限上限":"read-only","凭据策略":"仅限名称 <隔离>"}
@@ -92,10 +92,10 @@ test("edited Researcher config is sent in full and saved under a new name",async
 
 test("existing experimental Agent has a visible badge and profile inspection entry",async t=>{
   const {page}=await fixture(t);
-  assert.match(await page.locator('#agents [data-sid="root"]').innerText(),/实验 · Researcher/);
+  assert.match(await page.locator('#agents [data-sid="root"]').innerText(),/Profile · Researcher/);
   await page.locator('[data-menu="root"]').click();await page.locator('#menu [data-op="details"]').click();
-  await page.getByRole("button",{name:/查看实验配置 · Researcher/}).click();
-  assert.match(await page.locator("#fields").innerText(),/Research carefully.*网页搜索/s);
+  await page.getByRole("button",{name:/View Profile · Researcher/}).click();
+  assert.match(await page.locator("#fields").innerText(),/Research carefully.*Web Search/s);
 });
 
 test("worker profile starts without an inherited memory or a terminal",async t=>{
@@ -150,7 +150,7 @@ test("schema groups preserve false, zero and empty overrides, reset and submit t
   assert.ok(!await page.isVisible('[name="withMemory"]'));
   assert.ok(!await page.isVisible('#memoryFields'));
   assert.deepEqual(await page.locator("#profileForm details").evaluateAll(ds=>ds.map(d=>[d.firstElementChild.textContent,d.open])),
-    [["上下文",true],["限额",false],["固定边界",false]]);
+    [["Context",true],["Limits",false],["Runtime Constraints",false]]);
   assert.equal(await page.inputValue('[name="profile_history"]'),"fresh");
   assert.equal(await page.inputValue('[name="profile_tools"]'),"none");
   assert.equal(await page.inputValue('[name="profile_note"]'),"");
@@ -164,7 +164,7 @@ test("schema groups preserve false, zero and empty overrides, reset and submit t
   await page.check('[name="profile_memory"]');
   await page.selectOption('[name="profile_history"]',"retain");
   await page.selectOption('[name="profile_tools"]',"native");
-  await page.locator("summary",{hasText:"限额"}).click();
+  await page.locator("summary",{hasText:"Limits"}).click();
   await page.fill('[name="profile_cap"]',"13");
   await page.click("#confirm");assert.equal(calls.length,0);
   await page.fill('[name="profile_cap"]',"6");
@@ -213,18 +213,19 @@ test("schema JSON only contains known profile fields, validates imports and save
 test("schema detail and narrow editor show fixed boundaries without horizontal overflow",async t=>{
   const {page}=await fixture(t,true);
   await page.locator('[data-menu="root"]').click();await page.locator('#menu [data-op="details"]').click();
-  await page.getByRole("button",{name:/查看实验配置/}).click();
+  await page.getByRole("button",{name:/View Profile/}).click();
   await page.setViewportSize({width:340,height:620});
   const text=await page.locator(".profileSummary").innerText();
-  for(const v of ["retain","实验记忆","开启","原始值","最多轮数","固定边界","read-only","仅限名称 <隔离>"])assert.ok(text.includes(v),v);
+  for(const v of ["retain","KoKoRo Private Memory","true","原始值","Turn Limit","Runtime Constraints","read-only","仅限名称 <隔离>"])assert.ok(text.includes(v),v);
+  assert.ok((await page.locator(".profileKey").allTextContents()).includes("history"));
   assert.deepEqual(await copied(page),{...defaults,...modernResearch});
   await checkWidth(page);
   await page.click("#cancel");
   await page.setViewportSize({width:1100,height:760});await openCreate(page);
   await page.selectOption('[name="profile_choice"]',"1");
   await page.setViewportSize({width:340,height:620});
-  await page.locator("summary",{hasText:"限额"}).click();
-  await page.locator("summary",{hasText:"固定边界"}).click();
+  await page.locator("summary",{hasText:"Limits"}).click();
+  await page.locator("summary",{hasText:"Runtime Constraints"}).click();
   await checkWidth(page);
   await page.click("#profileEdit");await checkWidth(page);
 });

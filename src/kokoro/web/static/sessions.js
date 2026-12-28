@@ -205,8 +205,8 @@ function details(a){
     fields["原生终端"]="实验仅用记录模式";
     fields["工作目录"]=a.profile.workspace==="persistent"?"会话持久目录":"独立临时目录";
     fields["实验记录"]=data.shared+"/agents/"+a.name+"/experiment.jsonl";
-    fields["实验配置"]=a.profile.name||"自定义";
-    links.push(`<button type="button" data-profile="${esc(a.sid)}">查看实验配置 · ${esc(a.profile.name||"自定义")}</button>`);
+    fields["Experiment Profile"]=a.profile.name||"Custom";
+    links.push(`<button type="button" data-profile="${esc(a.sid)}">View Profile · ${esc(a.profile.name||"Custom")}</button>`);
   }
   if(data.shared)fields["会话目录"]=data.shared+"/agents/"+a.name;
   if(a.patrol_sid)fields["下次巡检"]=a.patrol_due?stamp(a.patrol_due):"已停止";
@@ -229,6 +229,11 @@ function details(a){
   };
 }
 // Only profile fields cross the JSON boundary. Never serialize state or service definitions.
+const profileLabels={prompt:"Prompt",preferences:"User Preferences",skills:"Skills",mcp:"MCP Servers",
+  project_docs:"Project AGENTS.md",chat:"Receive Chat Messages",web_search:"Web Search",model:"Model",effort:"Reasoning Effort"};
+function profileLabel(key,label){
+  return key&&key!==label?`${esc(label)}<code class="profileKey">${esc(key)}</code>`:esc(label);
+}
 const profileBase={name:"",prompt:"",preferences:false,skills:[],mcp:[],project_docs:false,chat:false,web_search:false,model:"",effort:"high"};
 function profileDefaults(schema){
   return {...profileBase,...Object.fromEntries(Object.entries(schema?.fields||{}).map(([key,f])=>[key,f.default]))};
@@ -245,40 +250,41 @@ function profileGroups(schema){
     if(!groups.has(f.group))groups.set(f.group,[]);
     groups.get(f.group).push([key,f]);
   }
-  return [...groups].sort(([a],[b])=>Number(b==="上下文")-Number(a==="上下文"));
+  const first=schema?.fields?.history?.group;
+  return [...groups].sort(([a],[b])=>Number(b===first)-Number(a===first));
 }
 function profileTable(entries){
-  const format=v=>typeof v==="boolean"?(v?"开启":"关闭"):v===""?"（空）":v;
-  return "<dl>"+entries.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(format(v))}</dd>`).join("")+"</dl>";
+  const format=v=>typeof v==="boolean"?String(v):v===""?"(empty)":v;
+  return "<dl>"+entries.map(([k,v,key])=>`<dt>${profileLabel(key,k)}</dt><dd>${esc(format(v))}</dd>`).join("")+"</dl>";
 }
 function profileFixed(schema,open=false){
   const fixed=Object.entries(schema?.fixed||{});
-  return fixed.length?`<details class="profileGroup" ${open?"open":""}><summary>固定边界</summary>${profileTable(fixed)}</details>`:"";
+  return fixed.length?`<details class="profileGroup" ${open?"open":""}><summary>Runtime Constraints</summary>${profileTable(fixed)}</details>`:"";
 }
 async function copyProfile(text,button,showEditor){
   try{
     await navigator.clipboard.writeText(text);
-    button.textContent="已复制";
-    setTimeout(()=>button.textContent="复制 JSON",1600);
+    button.textContent="Copied";
+    setTimeout(()=>button.textContent="Copy JSON",1600);
   }catch{
     if(!button.isConnected)return;
     if(showEditor)showEditor();
     const fallback=$("profileJSON");
     fallback.hidden=false;fallback.value=text;fallback.focus();fallback.select();
-    $("error").textContent="请手动复制选中的 JSON。";
+    $("error").textContent="Copy the selected JSON manually.";
   }
 }
 function profileView(a){
   const schema=data.profile_schema,p=profileSnapshot(a.profile,schema,a.memory);
-  const fields={提示词:p.prompt,偏好:p.preferences,技能:p.skills.join("、")||"无",MCP:p.mcp.join("、")||"无",
-    项目文档:p.project_docs,聊天:p.chat,网页搜索:p.web_search,模型:p.model||"默认",推理强度:p.effort};
-  if(!schema?.fields?.memory)fields["长期记忆"]=!!a.memory;
+  const fields=Object.entries(profileBase).filter(([k])=>k!=="name").map(([key])=>[
+    profileLabels[key],Array.isArray(p[key])?p[key].join(", ")||"None":p[key],key]);
+  if(!schema?.fields?.memory)fields.push(["KoKoRo Private Memory",!!a.memory]);
   const groups=profileGroups(schema).map(([group,entries])=>`<h3>${esc(group)}</h3>${
-    profileTable(entries.map(([key,f])=>[f.label,p[key]]))}`).join("");
-  show("实验配置 · "+a.name,`<div class="profileSummary"><div class="profileBar"><b>${esc(p.name||"自定义")}</b>
-    <button type="button" id="profileCopy">复制 JSON</button></div>
-    <textarea id="profileJSON" aria-label="配置 JSON" readonly hidden></textarea>
-    ${profileTable(Object.entries(fields))}${groups}${profileFixed(schema,true)}</div>`,"");
+    profileTable(entries.map(([key,f])=>[f.label,p[key],key]))}`).join("");
+  show("Experiment Profile · "+a.name,`<div class="profileSummary"><div class="profileBar"><b>${esc(p.name||"Custom")}</b>
+    <button type="button" id="profileCopy">Copy JSON</button></div>
+    <textarea id="profileJSON" aria-label="Profile JSON" readonly hidden></textarea>
+    ${profileTable(fields)}${groups}${profileFixed(schema,true)}</div>`,"");
   $("profileCopy").onclick=e=>copyProfile(JSON.stringify(p,null,2),e.currentTarget);
 }
 function values(fields){
@@ -385,55 +391,54 @@ $("details").onclick=()=>details(current());
 
 function profileField(key,f){
   const name=`name="profile_${esc(key)}"`;
+  const label=`<span title="${esc(key)}">${esc(f.label)}</span>`;
   const help=f.help?`<p class="hint">${esc(f.help)}</p>`:"";
   let control;
   if(f.choices)control=`<select ${name}>${f.choices.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join("")}</select>`;
-  else if(typeof f.default==="boolean")return `<div><label><input type="checkbox" ${name}>${esc(f.label)}</label>${help}</div>`;
+  else if(typeof f.default==="boolean")return `<div><label><input type="checkbox" ${name}>${label}</label>${help}</div>`;
   else if(typeof f.default==="number")control=`<input type="number" step="1" required ${name}
     ${f.min!=null?`min="${esc(f.min)}"`:""} ${f.max!=null?`max="${esc(f.max)}"`:""}>`;
   else control=`<textarea rows="2" ${name}></textarea>`;
-  return `<div><label>${esc(f.label)}${control}</label>${help}</div>`;
+  return `<div><label>${label}${control}</label>${help}</div>`;
 }
 function profileNames(key,label,names){
   const choices=Array.isArray(names)?names.filter(n=>typeof n==="string"):[];
-  return `<div><label>${label}（逗号分隔）<input name="profile_${key}" autocomplete="off" placeholder="输入名称"></label>
+  return `<div><label>${label}<input name="profile_${key}" autocomplete="off" placeholder="Comma-separated names"></label>
     <div class="profileNames">${choices.map(n=>`<button type="button" data-list="${key}" aria-pressed="false">${esc(n)}</button>`).join("")}</div></div>`;
 }
 function profileEditor(presets,schema){
   const groups=profileGroups(schema).map(([group,entries],i)=>`
     <details class="profileGroup" ${i===0?"open":""}><summary>${esc(group)}</summary>
       <div class="profileGrid">${entries.map(([k,f])=>profileField(k,f)).join("")}</div></details>`).join("");
-  return `<section class="profileOptions"><label>实验配置<select name="profile_choice">
-    <option value="daily">Daily · 使用 Space 默认配置</option>
+  return `<section class="profileOptions"><label>Experiment Profile<select name="profile_choice">
+    <option value="daily">Daily · Space defaults</option>
     ${presets.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join("")}
   </select></label>
   <div id="profileFields" hidden>
-    <div class="profileBar"><button type="button" id="profileReset">还原预设</button>
-      <button type="button" id="profileEdit">编辑 JSON</button><button type="button" id="profileCopy">复制 JSON</button></div>
+    <div class="profileBar"><button type="button" id="profileReset">Reset to Preset</button>
+      <button type="button" id="profileEdit">Edit JSON</button><button type="button" id="profileCopy">Copy JSON</button></div>
     <div id="profileImport" hidden>
-      <label>配置 JSON<textarea id="profileJSON" rows="11" spellcheck="false"></textarea></label>
-      <p class="hint">只填写配置和服务名，请勿粘贴凭证。</p>
-      <div class="profileBar"><button type="button" id="profileApply">应用 JSON</button>
-        <button type="button" id="profileCancel">取消编辑</button></div>
+      <label>Profile JSON<textarea id="profileJSON" rows="11" spellcheck="false"></textarea></label>
+      <p class="hint">Use server names only. Keep credentials out of the profile.</p>
+      <div class="profileBar"><button type="button" id="profileApply">Apply JSON</button>
+        <button type="button" id="profileCancel">Cancel</button></div>
     </div>
     <fieldset id="profileForm">
     ${groups}
-    <label>提示词<textarea name="profile_prompt" rows="4" maxlength="8000"></textarea></label>
+    <label>${profileLabels.prompt}<textarea name="profile_prompt" rows="4" maxlength="8000"></textarea></label>
     <div class="profileChecks">
-      <label><input type="checkbox" name="profile_preferences">偏好</label>
-      <label><input type="checkbox" name="profile_project_docs">项目文档</label>
-      <label><input type="checkbox" name="profile_chat">接收聊天</label>
-      <label><input type="checkbox" name="profile_web_search">允许网页搜索</label>
+      ${["preferences","project_docs","chat","web_search"].map(k=>
+        `<label><input type="checkbox" name="profile_${k}">${profileLabels[k]}</label>`).join("")}
     </div>
-    ${profileNames("skills","技能",schema?.skills||["kokoro","kokoro-space"])}
-    ${profileNames("mcp","MCP",schema?.mcp||data.mcp_servers)}
-    <p class="hint">点击名称可切换选择，也可手动输入。技能或 MCP 可能访问外部数据。</p>
-    <div class="profilePair"><label>模型<input name="profile_model" maxlength="100" required></label>
-      <label>推理强度<select name="profile_effort" required><option>none</option><option>minimal</option><option>low</option>
+    ${profileNames("skills",profileLabels.skills,schema?.skills||["kokoro","kokoro-space"])}
+    ${profileNames("mcp",profileLabels.mcp,schema?.mcp||data.mcp_servers)}
+    <p class="hint">Select a name or type it above. Skills and MCP servers can access external data.</p>
+    <div class="profilePair"><label>${profileLabels.model}<input name="profile_model" maxlength="100" required></label>
+      <label>${profileLabels.effort}<select name="profile_effort" required><option>none</option><option>minimal</option><option>low</option>
         <option>medium</option><option>high</option><option>xhigh</option><option>max</option><option>ultra</option><option>persistent</option></select></label></div>
     ${profileFixed(schema)}
-    <label><input type="checkbox" name="save_profile">另存为新预设${schema?"":"（长期记忆单独选择）"}</label>
-    <label hidden>预设名称<input name="profile_name" maxlength="32" autocomplete="off" required></label>
+    <label><input type="checkbox" name="save_profile">Save as New Preset${schema?"":" (configure memory separately)"}</label>
+    <label hidden>Preset Name<input name="profile_name" maxlength="32" autocomplete="off" required></label>
     </fieldset>
   </div></section>`;
 }
@@ -482,23 +487,23 @@ function bindProfileEditor(presets,schema){
   }
   function parse(){
     let p;
-    try{p=JSON.parse(json.value)}catch{throw Error("JSON 格式有误，请检查引号和逗号。")}
-    if(!p||Array.isArray(p)||typeof p!=="object")throw Error("请输入一个 JSON 对象。");
-    for(const key of Object.keys(p))if(!Object.hasOwn(defaults,key))throw Error("未知配置项："+key);
+    try{p=JSON.parse(json.value)}catch{throw Error("Invalid JSON. Check the syntax and try again.")}
+    if(!p||Array.isArray(p)||typeof p!=="object")throw Error("Enter a JSON object.");
+    for(const key of Object.keys(p))if(!Object.hasOwn(defaults,key))throw Error("Unknown profile key "+key);
     for(const [k,v] of Object.entries(defaults)){
       const f=schema?.fields[k],el=control(k);
       if(!Object.hasOwn(p,k)&&f)p[k]=v;
       const value=p[k];
       if(Array.isArray(v)){
         if(!Array.isArray(value)||value.some(x=>typeof x!=="string"||!x.trim()||/[,，\r\n]/.test(x)))
-          throw Error(k+" 只接受名称数组。");
+          throw Error(k+" must be an array of names.");
         continue;
       }
       if(typeof value!==typeof v||
         typeof v==="number"&&(!Number.isSafeInteger(value)||value<f.min||value>f.max)||
         typeof v==="string"&&((el.maxLength>=0&&value.length>el.maxLength)||el.required&&!value.trim())||
         el.options&&![...el.options].some(o=>o.value===value))
-        throw Error("请检查配置项："+(f?.label||k));
+        throw Error("Invalid value for "+(f?.label||k));
     }
     return p;
   }
@@ -530,7 +535,7 @@ function bindProfileEditor(presets,schema){
       $("memoryFields").querySelectorAll("label,#inheritNote").forEach(el=>el.hidden=active);
       if(!active){m.withHeartbeat.onchange();m.source.onchange()}
       $("memoryFields").querySelector(".hint").textContent=active?
-        "为本次实验创建空白私有记忆。不会继承旧对话、创建 Worker 或启动心跳。":
+        "Starts with empty private memory, no Worker and no heartbeat.":
         "记忆由独立的 Luna · Low 管理。直接提问时会额外调用，可按需查阅旧记录。";
     }
     m.save_profile.checked=false;m.save_profile.onchange();
@@ -540,8 +545,8 @@ function bindProfileEditor(presets,schema){
   render();
   return ()=>{
     if(choice.value==="daily")return {};
-    if(!presets[Number(choice.value)])throw Error("实验预设不存在，请刷新后重试");
-    if(!editor.hidden)throw Error("请先应用 JSON 或取消编辑。");
+    if(!presets[Number(choice.value)])throw Error("Preset unavailable. Refresh and try again.");
+    if(!editor.hidden)throw Error("Apply the JSON or cancel editing first.");
     return {profile:read(),save_profile:m.save_profile.checked};
   };
 }

@@ -66,17 +66,17 @@ def start(space, agent):
         if profile["auth"] not in ("auto", "key"):
             client.env.pop("OPENAI_API_KEY", None)
         if profile["auth"] == "key" and not client.env.get("OPENAI_API_KEY"):
-            raise RequestError("未找到 OPENAI_API_KEY")
+            raise RequestError("OPENAI_API_KEY is unavailable.")
         client.env.update(HOME=str(root), CODEX_HOME=str(home))
         (home / "sessions").symlink_to(folder(profiles.sessions(space, agent)), target_is_directory=True)
         auth = space.home / "auth.json"
         if profile["auth"] == "file" and not auth.is_file():
-            raise RequestError("未找到 Space 登录文件")
+            raise RequestError("This Space has no auth.json file.")
         if profile["auth"] in ("auto", "file") and auth.is_file():
             (home / "auth.json").symlink_to(auth.resolve())
         available = profiles.skill_paths(space)
         if missing := set(profile["skills"]) - available.keys():
-            raise RequestError("实验技能已不可用，" + "、".join(sorted(missing)))
+            raise RequestError("Unavailable skills — " + ", ".join(sorted(missing)))
         allowed = {name: available[name] for name in profile["skills"]}
         if profile["preferences"]:
             allowed["kokoro-preferences"] = space.skills / "kokoro-preferences"
@@ -110,7 +110,7 @@ def restrict_skills(client, allowed):
             client.request("skills/config/write", {"path": skill["path"], "enabled": False})
     actual = active()
     if {Path(s["path"]).resolve() for s in actual} != expected:
-        raise RequestError("Codex 实际加载的技能与实验白名单不符，已停止")
+        raise RequestError("Experiment stopped. The skills loaded by Codex differ from the profile.")
     return sorted(s["name"] for s in actual)
 
 
@@ -122,7 +122,7 @@ def options(space, agent, client):
     if p["project_docs"]:
         doc = space.cwd / "AGENTS.md"
         if doc.is_symlink() or not doc.is_file() or doc.stat().st_size > p["project_doc_max_bytes"]:
-            raise RequestError("请核对工作目录 AGENTS.md 是否存在、超出配置上限或使用了链接")
+            raise RequestError("Check that AGENTS.md exists, fits the size limit and is a regular file.")
         guidance.append(doc.read_text(encoding="utf-8"))
     if p["preferences"] and p["preference_guidance"]:
         guidance.append("用 kokoro-preferences 查阅用户偏好。")
@@ -208,9 +208,9 @@ def manifest(agent, args, result, client):
     thread = result["thread"]
     isolated = bool(args.get("isolatedDynamicTools"))
     if args.get("ephemeral") and thread.get("ephemeral") is not True:
-        raise RequestError("Codex 未确认临时线程，已停止实验")
+        raise RequestError("Experiment stopped. Codex did not confirm an ephemeral thread.")
     if isolated and (result.get("isolatedDynamicTools") is not True or thread.get("environments") != []):
-        raise RequestError("Codex 未确认临时线程与工具隔离，已停止实验")
+        raise RequestError("Experiment stopped. Codex did not confirm tool isolation.")
     return {
         "thread": thread["id"],
         "codex": thread.get("cliVersion"),

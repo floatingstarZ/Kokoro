@@ -87,9 +87,9 @@ def servers(space, names):
             configured = tomllib.load(f)["mcp_servers"]
         entries = {n: configured[n] for n in names if configured[n].get("enabled", True)}
     except (OSError, ValueError, KeyError, AttributeError, TypeError):
-        raise RequestError("请核对 Space 配置中的 MCP 白名单") from None
+        raise RequestError("Check the MCP server names in this Space.") from None
     if len(entries) != len(names):
-        raise RequestError("白名单中的 MCP 未启用")
+        raise RequestError("A selected MCP server is disabled.")
     return entries
 
 
@@ -98,23 +98,23 @@ def resolve(space, data, sender, memory=None):
     if raw is None and save is False:
         return None
     if space.scope or type(save) is not bool:
-        raise RequestError("此实验配置不可用")
+        raise RequestError("Experiment profiles are unavailable in this scope.")
     presets = {p["name"]: p for p in catalog(space)}
     if isinstance(raw, str):
         raw = presets.get(raw)
     elif sender != "user":
-        raise RequestError("请使用已保存的 Profile 名称")
+        raise RequestError("Choose a saved profile by name.")
     if (
         not isinstance(raw, dict)
         or set(raw) - CLEAN.keys()
         or not REQUIRED.issubset(raw)
         or any(type(v) is not type(CLEAN[k]) for k, v in raw.items())
     ):
-        raise RequestError("Profile 字段不完整或类型有误")
+        raise RequestError("Check the profile for missing keys, unknown keys or invalid types.")
     p = options.DEFAULTS | raw
     space.validate_name(p["name"])
     if p["name"].casefold() == "daily" or len(p["prompt"]) > 8000:
-        raise RequestError("Daily 为默认配置，实验提示词最多 8000 字")
+        raise RequestError("Daily is reserved. Prompts are limited to 8,000 characters.")
     if not re.fullmatch(r"[a-zA-Z0-9][\w./-]{0,99}", p["model"]) or p["effort"] not in (
         "none",
         "minimal",
@@ -126,29 +126,31 @@ def resolve(space, data, sender, memory=None):
         "ultra",
         "persistent",
     ):
-        raise RequestError("请检查实验模型和推理档位")
+        raise RequestError("Check Model and Reasoning Effort.")
     for field in ("skills", "mcp"):
         values = p[field]
         if len(values) > 32 or any(not isinstance(n, str) or not re.fullmatch(r"[\w-]{1,80}", n) for n in values):
-            raise RequestError("白名单仅接受名称")
+            raise RequestError("Enter up to 32 valid names for Skills or MCP Servers.")
         p[field] = sorted(set(values))
     if set(p["skills"]) - skill_paths(space).keys() or "kokoro_memory" in p["mcp"]:
-        raise RequestError("请使用已有技能，偏好与记忆需单独配置")
+        raise RequestError(
+            "Choose installed skills. Enable User Preferences and KoKoRo Private Memory separately."
+        )
     servers(space, p["mcp"])
     if memory and memory["source"]:
-        raise RequestError("实验记忆从空白开始")
+        raise RequestError("Experiment profiles require an empty memory store.")
     if memory and (memory["worker"] or memory["heartbeat"]):
-        raise RequestError("实验记忆不自动创建 Worker 或心跳，请取消勾选")
+        raise RequestError("Disable automatic Workers and heartbeats for experiments.")
     if memory and p["name"].casefold() == "clean":
-        raise RequestError("Clean 不启用长期记忆")
+        raise RequestError("Use the profile memory setting to customize Clean.")
     if memory:
         if isinstance(data["profile"], dict) and data["profile"].get("memory") is False:
-            raise RequestError("独立记忆选项与 Profile 冲突")
+            raise RequestError("The memory settings conflict with the experiment profile.")
         p["memory"] = True
     options.validate(p)
     reserved = p["name"].casefold() in {"clean", "researcher"}
     if save and (sender != "user" or reserved):
-        raise RequestError("请为自定义 Profile 另取名称")
+        raise RequestError("Choose a new name for the custom preset.")
     if not save and (presets.get(p["name"]) != p or memory):
         p["name"] = "Custom"
     return p
@@ -158,7 +160,7 @@ def attach(space, sid, profile, save):
     body = json.dumps(profile, ensure_ascii=False, sort_keys=True)
     if save:
         if space.one("SELECT 1 FROM profiles WHERE name=?", profile["name"]):
-            raise Conflict("此 Profile 已保存，请另取名称")
+            raise Conflict("A preset with this name already exists.")
         space.db.execute("INSERT INTO profiles VALUES(?,?)", (profile["name"], body))
     space.db.execute("UPDATE agents SET profile=? WHERE sid=?", (body, sid))
 

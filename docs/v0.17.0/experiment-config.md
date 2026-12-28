@@ -74,3 +74,9 @@
 每次实验的 `experiment.jsonl` 记录请求配置、线程、模型、沙箱、技能、MCP 名称，零工具回放另记历史消息编号。配置快照表示请求的设置，无法证明所有原生特性都生效。模型请求可用[原生协议测试](../../tests/network/profile_native_checks.py)中的本地模拟端点核对。
 
 本次验证覆盖 13 项后端单测、5 项原生协议测试、11 项 Chromium 测试。使用本机 Codex 0.180.0，未请求外部模型。复跑命令见[原实现导读](experiment-profiles.md)的验证部分。
+
+## 追加 · Web 英文术语
+
+Agent 和 Worker 的实验面板现名为 **Experiment Profile**。选择预设后用 **Edit JSON** 编辑，点 **Apply JSON** 应用。勾选 **Save as New Preset** 可另存。打开会话详情里的 **View Profile** 查看英文标签及对应的 Profile JSON 键，使用 **Copy JSON** 复制。
+
+**KoKoRo Private Memory** 对应 `memory`，控制 KoKoRo 的独立记忆库。**Codex Feature Flags** 下的 `memories` 是 Codex 原生开关。该组 17 项沿用原始 flag 名称。已有预设、键名、默认值和可选值都保持不变。
