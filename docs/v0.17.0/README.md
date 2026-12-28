@@ -359,3 +359,7 @@ macOS 上使用 Codex CLI 0.180.0 和回环模拟 Responses 服务检查实际�
 ### 实验配置源码导读
 
 [为什么 Web 记得上一题，Clean 却看不到它？](experiment-profiles.md) 对照提交 `d741173`，沿 Web 表单、SQLite 配置、Codex 线程和 Worker 回传逐步解释实现。附实际请求摘录、时序图、可复跑的验证命令，以及区分偏好与多轮历史影响的实验设计。
+
+### 实验配置可编辑 · 386c143
+
+[配置清单、两组对照与源码入口](experiment-config.md) 记录了本版 59 个 Profile 键。新建 Agent 和 Worker 可以独立选择工具与历史，复制、导入 JSON 并另存预设。旧预设保留 auto 的联动语义。只读沙箱与临时工作目录现在是实验默认值，可显式更改。Daily 保持原有路径。
