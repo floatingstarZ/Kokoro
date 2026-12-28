@@ -962,26 +962,38 @@ main:has(#historyPane:not([hidden])) #goalBar{display:none}
 #memoryFields select,#memoryFields textarea{width:100%;max-width:100%;min-width:0}
 #memoryFields .hint{margin:0;line-height:1.5}
 #memoryFields label:has(textarea),#memoryFields label:has(select){display:grid;gap:5px}
-#dialog:has(.profileOptions){width:min(520px,95vw)}
-.profileOptions label,.profileOptions input,.profileOptions select,.profileOptions textarea{margin:0}
+#dialog:has(.profileOptions,.profileSummary){width:min(560px,95vw);padding:clamp(12px,4vw,22px)}
+#modal:has(.profileOptions,.profileSummary){display:flex;flex-direction:column;max-height:calc(94dvh - 46px);overflow-wrap:anywhere}
+#fields:has(.profileOptions,.profileSummary){overflow:auto;min-height:0}
+.profileOptions,#profileFields,#profileForm,#profileImport{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.profileOptions{margin-top:12px;padding:10px 12px;border:1px solid #ffffff16;border-radius:12px;background:#ffffff05}
+#profileForm{padding:0;border:0;min-width:0;margin:0}
+.profileOptions label{display:grid;gap:5px;margin:0;min-width:0}
+.profileOptions :is(input,select,textarea){margin:0;min-width:0;padding:8px 9px}
+.profileOptions textarea{resize:vertical}
 .profileOptions label:has(input[type=checkbox]){display:flex;align-items:center;gap:7px}
-.profileOptions input[type=checkbox]{width:auto;accent-color:var(--accent)}
-#profileFields{display:grid;gap:10px}
-#profileFields[hidden]{display:none}
-#profileFields>label:has(textarea),#profileFields>label:has(input:not([type=checkbox])){display:grid;gap:5px}
-#profileFields textarea,#profileFields input:not([type=checkbox]){width:100%;min-width:0}
-.profileOptions{display:grid;gap:7px;margin-top:12px;padding:10px 12px;border:1px solid #ffffff16;border-radius:12px;background:#ffffff05}
-.profileOptions>label{display:grid;gap:5px}
-.profileOptions .hint{margin:0;line-height:1.45}
-.profileChecks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
-.profilePair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.profilePair label{display:grid;gap:5px}
-.profileSummary{max-height:65dvh;overflow:auto}
-.profileSummary> b{display:block;color:var(--accent);margin:0 0 8px}
-.profileSummary dl{grid-template-columns:minmax(76px,.35fr) minmax(0,1fr)}
-.profileSummary dd{white-space:pre-wrap;overflow-wrap:anywhere}
-#fields:has(.profileOptions){max-height:70dvh;overflow:auto}
-@media(max-width:420px){.profileChecks,.profilePair{grid-template-columns:1fr}}
+.profileOptions input[type=checkbox]{width:auto;accent-color:var(--accent);flex:none}
+.profileOptions .hint{margin:4px 0 0;padding:0;line-height:1.5;white-space:normal}
+.profileBar,.profileNames{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.profileBar>:first-child{margin-right:auto}
+.profileBar button,.profileNames button{font-size:12px;padding:5px 9px;border:1px solid #ffffff20;border-radius:8px;max-width:100%;overflow-wrap:anywhere}
+.profileNames:not(:empty){margin-top:6px}
+.profileNames button[aria-pressed=true],#profileApply{color:var(--accent);background:#b4a5ff18;border-color:#b4a5ff66}
+.profileGroup{border-top:1px solid #ffffff18}
+.profileGroup summary,.profileSummary h3{cursor:pointer;color:var(--accent);font-weight:600;font-size:13px;padding:9px 0 0}
+.profileGroup[open] summary{margin-bottom:9px}
+.profileGrid,.profileChecks,.profilePair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.profileGrid>div:has(textarea){grid-column:1/-1}
+#profileJSON{font:12px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
+.profileSummary .profileBar{color:var(--accent)}
+.profileSummary h3{margin:12px 0 0;cursor:default;border-top:1px solid var(--line)}
+.profileSummary dl,.profileGroup dl{display:grid;grid-template-columns:minmax(76px,.35fr) minmax(0,1fr);gap:6px 10px;margin:10px 0}
+:is(.profileSummary,.profileGroup) :is(dt,dd){margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:440px){
+  .profileGrid,.profilePair{grid-template-columns:minmax(0,1fr)}
+  .profileChecks{gap:6px}
+  .profileBar button{padding:5px 6px}
+}
 #modal:has(#incarnateName){overflow-wrap:anywhere}
 #modal:has(#incarnateName) .hint{padding:0;line-height:1.6}
 

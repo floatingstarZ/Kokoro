@@ -154,6 +154,9 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(args["developerInstructions"], "explicit")
         self.assertEqual(args["config"]["web_search"], "live")
         self.assertEqual(args["config"]["mcp_servers.lab"]["args"], ["private-token"])
+        schema = self.s.snapshot("Trial")["profile_schema"]
+        self.assertEqual(schema["mcp"], ["lab"])
+        self.assertNotIn("private-token", json.dumps(schema))
         log = experiment.manifest(a, args, {"thread": {"id": "t"}}, c)
         self.assertEqual(log["mcp"], ["lab"])
         self.assertNotIn("private-token", json.dumps(log))
@@ -165,7 +168,7 @@ class ProfileTests(unittest.TestCase):
         c = Mock(cwd=self.root)
         c.request.return_value = {"data": [{"skills": [{"enabled": True, "path": "/extra", "name": "foreign"}]}]}
         with self.assertRaises(RequestError):
-            experiment.restrict_skills(c, set(), self.root)
+            experiment.restrict_skills(c, {})
 
     def test_daily_disconnect_does_not_cancel_experiment(self):
         self.create("DailyAgent", None)
@@ -197,3 +200,90 @@ class ProfileTests(unittest.TestCase):
         edited = self.create("Edited", dict(preset, prompt="two"))
         self.assertEqual(json.loads(edited["profile"])["name"], "Custom")
         self.assertEqual(json.loads(self.s.agent("Trial")["profile"]), preset)
+
+    def test_schema_backward_compatibility_and_validation(self):
+        schema = self.s.snapshot(None)["profile_schema"]
+        old = {k: v for k, v in profiles.CLEAN.items() if k not in schema["fields"]}
+        self.assertEqual(json.loads(self.create(profile=old)["profile"]), profiles.CLEAN)
+        self.assertIn("kokoro-space", schema["skills"])
+        for change in (
+            dict(history="bogus"),
+            dict(tools="none", web_search=True),
+            dict(memory=True, hooks="off"),
+            dict(plugins=1),
+            dict(model_context_window=-1),
+            dict(project_doc_max_bytes=True),
+            dict(output_schema="[]"),
+            dict(auth="secret"),
+        ):
+            with self.subTest(change=change), self.assertRaises(RequestError):
+                self.create("Other", dict(profiles.CLEAN, **change))
+
+    def test_private_memory_saved_worker_gets_new_database(self):
+        preset = dict(profiles.CLEAN, name="Private", memory=True)
+        a = self.create(profile=preset, save_profile=True)
+        b = self.s.action(dict(action="worker", owner_sid=a["sid"], name="PrivateWorker", profile="Private"))
+        for name in ("Trial", "PrivateWorker"):
+            memory = json.loads(self.s.agent(name)["memory"])
+            self.assertFalse(memory["heartbeat"] or memory["worker"] or memory["source"] or memory["count"])
+        self.assertNotEqual(a["sid"], b["sid"])
+        self.assertFalse(self.s.rows("SELECT * FROM timers"))
+
+    def test_runtime_flags_and_turn_parameters(self):
+        p = dict(
+            profiles.CLEAN,
+            tools="native",
+            prompt="source",
+            prompt_role="developer",
+            developer_instructions="additional",
+            peer_envelope="off",
+            shell_tool="on",
+            hooks="off",
+            goals=True,
+            sandbox="workspace-write",
+            approval_policy="on-request",
+            model_auto_compact_token_limit=5000,
+            service_tier="fast",
+            output_schema='{"type":"object"}',
+        )
+        a = self.create(profile=p)
+        c = Mock(cwd=self.root)
+        args = experiment.options(self.s, a, c)
+        self.assertFalse(profiles.peer_envelope(a))
+        self.assertEqual(args["baseInstructions"], "")
+        self.assertEqual(args["developerInstructions"], "source\nadditional")
+        self.assertEqual(args["sandbox"], "workspace-write")
+        self.assertEqual(args["approvalPolicy"], "on-request")
+        self.assertEqual(args["config"]["model_auto_compact_token_limit"], 5000)
+        self.assertEqual(args["serviceTier"], "fast")
+        self.assertEqual(experiment.turn_options(p)["outputSchema"], {"type": "object"})
+        flags = experiment.flags(p, set())
+        for feature, flag in (("goals", "--enable"), ("shell_tool", "--enable"), ("hooks", "--disable")):
+            self.assertEqual(flags[flags.index(feature) - 1], flag)
+
+    def test_only_selected_skill_and_no_auth_or_proxy(self):
+        for skill in ("selected", "unselected"):
+            folder = self.s.home / "skills" / skill
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").write_text("local")
+        (self.s.home / "auth.json").write_text("dummy")
+        a = self.create(
+            profile=dict(
+                profiles.CLEAN, skills=["selected"], auth="none", inherit_proxy=False, workspace="persistent"
+            )
+        )
+        with (
+            patch.dict(os.environ, OPENAI_API_KEY="dummy", HTTPS_PROXY="http://localhost:1234"),
+            patch.object(experiment.Codex, "connect"),
+            patch.object(experiment, "restrict_skills"),
+        ):
+            c = experiment.start(self.s, a)
+            try:
+                home = Path(c.env["CODEX_HOME"])
+                self.assertFalse((home / "auth.json").exists())
+                for key in ("OPENAI_API_KEY", "HTTPS_PROXY", "KOKORO_SPACE"):
+                    self.assertNotIn(key, c.env)
+                self.assertEqual([p.name for p in (home / "skills").iterdir()], ["selected"])
+                self.assertEqual(c.cwd.name, a["sid"])
+            finally:
+                c.disconnect()

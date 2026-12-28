@@ -203,7 +203,7 @@ function details(a){
   if(a.worker_model)fields["派工模型"]=a.worker_model+" · "+a.worker_effort;
   if(a.profile){
     fields["原生终端"]="实验仅用记录模式";
-    fields["工作目录"]="独立临时目录";
+    fields["工作目录"]=a.profile.workspace==="persistent"?"会话持久目录":"独立临时目录";
     fields["实验记录"]=data.shared+"/agents/"+a.name+"/experiment.jsonl";
     fields["实验配置"]=a.profile.name||"自定义";
     links.push(`<button type="button" data-profile="${esc(a.sid)}">查看实验配置 · ${esc(a.profile.name||"自定义")}</button>`);
@@ -228,16 +228,58 @@ function details(a){
     if(sid){$("dialog").close();$("search").value="";choose(sid)}
   };
 }
-function profileView(a){
-  const p=a.profile;
-  show("实验配置 · "+a.name,`<div class="profileSummary"><b>${esc(p.name||"自定义")}</b>
-    ${profileRows(p,a.memory)}</div>`,"");
+// Only profile fields cross the JSON boundary. Never serialize state or service definitions.
+const profileBase={name:"",prompt:"",preferences:false,skills:[],mcp:[],project_docs:false,chat:false,web_search:false,model:"",effort:"high"};
+function profileDefaults(schema){
+  return {...profileBase,...Object.fromEntries(Object.entries(schema?.fields||{}).map(([key,f])=>[key,f.default]))};
 }
-function profileRows(p,memory){
-  const fields={长期记忆:memory?"开启":"关闭",提示词:p.prompt||"（空）",偏好:p.preferences?"开启":"关闭",技能:(p.skills||[]).join("、")||"无",
-    MCP:(p.mcp||[]).join("、")||"无",项目文档:p.project_docs?"开启":"关闭",聊天:p.chat?"开启":"关闭",
-    网页搜索:p.web_search?"开启":"关闭",模型:p.model||"默认",推理强度:p.effort||"默认"};
-  return values(fields);
+function profileSnapshot(p,schema,memory){
+  const defaults=profileDefaults(schema);
+  if(memory&&Object.hasOwn(defaults,"memory"))p={...p,memory:true};
+  return Object.fromEntries(Object.entries(defaults).map(([k,v])=>[k,Array.isArray(v)?
+    (p[k]||[]).filter(x=>typeof x==="string"):p[k]??v]));
+}
+function profileGroups(schema){
+  const groups=new Map();
+  for(const [key,f] of Object.entries(schema?.fields||{})){
+    if(!groups.has(f.group))groups.set(f.group,[]);
+    groups.get(f.group).push([key,f]);
+  }
+  return [...groups].sort(([a],[b])=>Number(b==="上下文")-Number(a==="上下文"));
+}
+function profileTable(entries){
+  const format=v=>typeof v==="boolean"?(v?"开启":"关闭"):v===""?"（空）":v;
+  return "<dl>"+entries.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(format(v))}</dd>`).join("")+"</dl>";
+}
+function profileFixed(schema,open=false){
+  const fixed=Object.entries(schema?.fixed||{});
+  return fixed.length?`<details class="profileGroup" ${open?"open":""}><summary>固定边界</summary>${profileTable(fixed)}</details>`:"";
+}
+async function copyProfile(text,button,showEditor){
+  try{
+    await navigator.clipboard.writeText(text);
+    button.textContent="已复制";
+    setTimeout(()=>button.textContent="复制 JSON",1600);
+  }catch{
+    if(!button.isConnected)return;
+    if(showEditor)showEditor();
+    const fallback=$("profileJSON");
+    fallback.hidden=false;fallback.value=text;fallback.focus();fallback.select();
+    $("error").textContent="请手动复制选中的 JSON。";
+  }
+}
+function profileView(a){
+  const schema=data.profile_schema,p=profileSnapshot(a.profile,schema,a.memory);
+  const fields={提示词:p.prompt,偏好:p.preferences,技能:p.skills.join("、")||"无",MCP:p.mcp.join("、")||"无",
+    项目文档:p.project_docs,聊天:p.chat,网页搜索:p.web_search,模型:p.model||"默认",推理强度:p.effort};
+  if(!schema?.fields?.memory)fields["长期记忆"]=!!a.memory;
+  const groups=profileGroups(schema).map(([group,entries])=>`<h3>${esc(group)}</h3>${
+    profileTable(entries.map(([key,f])=>[f.label,p[key]]))}`).join("");
+  show("实验配置 · "+a.name,`<div class="profileSummary"><div class="profileBar"><b>${esc(p.name||"自定义")}</b>
+    <button type="button" id="profileCopy">复制 JSON</button></div>
+    <textarea id="profileJSON" aria-label="配置 JSON" readonly hidden></textarea>
+    ${profileTable(Object.entries(fields))}${groups}${profileFixed(schema,true)}</div>`,"");
+  $("profileCopy").onclick=e=>copyProfile(JSON.stringify(p,null,2),e.currentTarget);
 }
 function values(fields){
   return "<dl>"+Object.entries(fields).map(([k,v])=>"<dt>"+k+"</dt><dd>"+esc(v)+"</dd>").join("")+"</dl>";
@@ -341,13 +383,41 @@ $("interrupt").onclick=()=>manage(current(),"interrupt");
 $("reopen").onclick=()=>manage(current(),"reopen");
 $("details").onclick=()=>details(current());
 
-function profileEditor(presets){
+function profileField(key,f){
+  const name=`name="profile_${esc(key)}"`;
+  const help=f.help?`<p class="hint">${esc(f.help)}</p>`:"";
+  let control;
+  if(f.choices)control=`<select ${name}>${f.choices.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join("")}</select>`;
+  else if(typeof f.default==="boolean")return `<div><label><input type="checkbox" ${name}>${esc(f.label)}</label>${help}</div>`;
+  else if(typeof f.default==="number")control=`<input type="number" step="1" required ${name}
+    ${f.min!=null?`min="${esc(f.min)}"`:""} ${f.max!=null?`max="${esc(f.max)}"`:""}>`;
+  else control=`<textarea rows="2" ${name}></textarea>`;
+  return `<div><label>${esc(f.label)}${control}</label>${help}</div>`;
+}
+function profileNames(key,label,names){
+  const choices=Array.isArray(names)?names.filter(n=>typeof n==="string"):[];
+  return `<div><label>${label}（逗号分隔）<input name="profile_${key}" autocomplete="off" placeholder="输入名称"></label>
+    <div class="profileNames">${choices.map(n=>`<button type="button" data-list="${key}" aria-pressed="false">${esc(n)}</button>`).join("")}</div></div>`;
+}
+function profileEditor(presets,schema){
+  const groups=profileGroups(schema).map(([group,entries],i)=>`
+    <details class="profileGroup" ${i===0?"open":""}><summary>${esc(group)}</summary>
+      <div class="profileGrid">${entries.map(([k,f])=>profileField(k,f)).join("")}</div></details>`).join("");
   return `<section class="profileOptions"><label>实验配置<select name="profile_choice">
     <option value="daily">Daily · 使用 Space 默认配置</option>
     ${presets.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join("")}
-  </select></label><p class="hint">Clean 每题独立。Researcher 默认允许搜索。实验仅用记录模式。</p>
+  </select></label>
   <div id="profileFields" hidden>
-    <p class="hint" id="trialMode"></p>
+    <div class="profileBar"><button type="button" id="profileReset">还原预设</button>
+      <button type="button" id="profileEdit">编辑 JSON</button><button type="button" id="profileCopy">复制 JSON</button></div>
+    <div id="profileImport" hidden>
+      <label>配置 JSON<textarea id="profileJSON" rows="11" spellcheck="false"></textarea></label>
+      <p class="hint">只填写配置和服务名，请勿粘贴凭证。</p>
+      <div class="profileBar"><button type="button" id="profileApply">应用 JSON</button>
+        <button type="button" id="profileCancel">取消编辑</button></div>
+    </div>
+    <fieldset id="profileForm">
+    ${groups}
     <label>提示词<textarea name="profile_prompt" rows="4" maxlength="8000"></textarea></label>
     <div class="profileChecks">
       <label><input type="checkbox" name="profile_preferences">偏好</label>
@@ -355,82 +425,132 @@ function profileEditor(presets){
       <label><input type="checkbox" name="profile_chat">接收聊天</label>
       <label><input type="checkbox" name="profile_web_search">允许网页搜索</label>
     </div>
-    <label>技能（逗号分隔）<input name="profile_skills" placeholder="kokoro, kokoro-space"></label>
-    <p class="hint">仅支持 kokoro 和 kokoro-space。群聊发言需要 kokoro-space。</p>
-    <label>MCP（逗号分隔）<input name="profile_mcp" placeholder="例如 browser, filesystem"></label>
-    <p class="hint">填写 Space 配置中已启用的服务名。启用技能或 MCP 后，工具可能访问外部数据。</p>
+    ${profileNames("skills","技能",schema?.skills||["kokoro","kokoro-space"])}
+    ${profileNames("mcp","MCP",schema?.mcp||data.mcp_servers)}
+    <p class="hint">点击名称可切换选择，也可手动输入。技能或 MCP 可能访问外部数据。</p>
     <div class="profilePair"><label>模型<input name="profile_model" maxlength="100" required></label>
       <label>推理强度<select name="profile_effort" required><option>none</option><option>minimal</option><option>low</option>
         <option>medium</option><option>high</option><option>xhigh</option><option>max</option><option>ultra</option><option>persistent</option></select></label></div>
-    <label><input type="checkbox" name="save_profile">另存为新预设（长期记忆单独选择）</label>
+    ${profileFixed(schema)}
+    <label><input type="checkbox" name="save_profile">另存为新预设${schema?"":"（长期记忆单独选择）"}</label>
     <label hidden>预设名称<input name="profile_name" maxlength="32" autocomplete="off" required></label>
+    </fieldset>
   </div></section>`;
 }
 
-function profileSubmission(presets){
-  const m=$("modal").elements;
-  if(!m.profile_choice||m.profile_choice.value==="daily")return {};
-  const base=presets[Number(m.profile_choice.value)];
-  if(!base)throw Error("实验预设不存在，请刷新后重试");
-  const list=field=>m[field].value.split(",").map(x=>x.trim()).filter(Boolean);
-  const save=m.save_profile.checked;
-  const profile={
-    name:save?m.profile_name.value.trim():base.name,
-    prompt:m.profile_prompt.value,model:m.profile_model.value.trim(),effort:m.profile_effort.value,
-    preferences:m.profile_preferences.checked,skills:list("profile_skills"),mcp:list("profile_mcp"),
-    project_docs:m.profile_project_docs.checked,chat:m.profile_chat.checked,web_search:m.profile_web_search.checked
+function bindProfileEditor(presets,schema){
+  const m=$("modal").elements,choice=m.profile_choice,fields=$("profileFields"),form=$("profileForm");
+  const defaults=profileDefaults(schema),json=$("profileJSON"),editor=$("profileImport");
+  const control=k=>m.namedItem("profile_"+k);
+  const names=k=>control(k).value.split(/[,，]/).map(x=>x.trim()).filter(Boolean);
+  const chips=fields.querySelectorAll("[data-list]");
+  let draftName;
+  function syncNames(){
+    for(const b of chips)b.setAttribute("aria-pressed",names(b.dataset.list).includes(b.textContent));
+  }
+  for(const b of chips)b.onclick=()=>{
+    const key=b.dataset.list,set=new Set(names(key)),name=b.textContent;
+    if(set.has(name))set.delete(name);else set.add(name);
+    control(key).value=[...set].join(", ");syncNames();
   };
-  return {profile,save_profile:save};
-}
-
-function bindProfileEditor(presets){
-  const m=$("modal").elements, choice=m.profile_choice;
-  const render=()=>{
-    const fields=$("profileFields"),p=presets[Number(choice.value)];
-    const active=choice.value!=="daily";
-    fields.hidden=!active;
-    fields.querySelectorAll("input,textarea,select").forEach(el=>el.disabled=!active);
+  m.profile_skills.oninput=m.profile_mcp.oninput=syncNames;
+  function read(){
+    return Object.fromEntries(Object.entries(defaults).map(([k,v])=>{
+      const el=control(k);
+      if(k==="name")return [k,m.save_profile.checked?el.value.trim():draftName];
+      if(Array.isArray(v))return [k,names(k)];
+      if(typeof v==="boolean")return [k,el.checked];
+      if(typeof v==="number")return [k,el.valueAsNumber];
+      return [k,k==="model"?el.value.trim():el.value];
+    }));
+  }
+  function fill(p){
+    draftName=p.name;
+    for(const [k,v] of Object.entries(p)){
+      const el=control(k);
+      if(k==="name")el.value=m.save_profile.checked?v:"";
+      else if(typeof v==="boolean")el.checked=v;
+      else el.value=Array.isArray(v)?v.join(", "):v;
+    }
+    syncNames();
+  }
+  function edit(on){
+    $("error").textContent="";
+    editor.hidden=!on;form.hidden=form.disabled=$("profileEdit").hidden=on;
+    if(on){json.value=JSON.stringify(read(),null,2);json.focus()}
+    else json.value="";
+  }
+  function parse(){
+    let p;
+    try{p=JSON.parse(json.value)}catch{throw Error("JSON 格式有误，请检查引号和逗号。")}
+    if(!p||Array.isArray(p)||typeof p!=="object")throw Error("请输入一个 JSON 对象。");
+    for(const key of Object.keys(p))if(!Object.hasOwn(defaults,key))throw Error("未知配置项："+key);
+    for(const [k,v] of Object.entries(defaults)){
+      const f=schema?.fields[k],el=control(k);
+      if(!Object.hasOwn(p,k)&&f)p[k]=v;
+      const value=p[k];
+      if(Array.isArray(v)){
+        if(!Array.isArray(value)||value.some(x=>typeof x!=="string"||!x.trim()||/[,，\r\n]/.test(x)))
+          throw Error(k+" 只接受名称数组。");
+        continue;
+      }
+      if(typeof value!==typeof v||
+        typeof v==="number"&&(!Number.isSafeInteger(value)||value<f.min||value>f.max)||
+        typeof v==="string"&&((el.maxLength>=0&&value.length>el.maxLength)||el.required&&!value.trim())||
+        el.options&&![...el.options].some(o=>o.value===value))
+        throw Error("请检查配置项："+(f?.label||k));
+    }
+    return p;
+  }
+  $("profileEdit").onclick=()=>edit(true);
+  $("profileCancel").onclick=()=>edit(false);
+  $("profileApply").onclick=()=>{
+    try{fill(parse());edit(false)}catch(e){$("error").textContent=e.message}
+  };
+  $("profileCopy").onclick=async e=>{
+    try{
+      const text=JSON.stringify(editor.hidden?read():parse(),null,2);
+      await copyProfile(text,e.currentTarget,()=>edit(true));
+    }catch(err){$("error").textContent=err.message}
+  };
+  m.save_profile.onchange=()=>{
+    m.profile_name.parentElement.hidden=m.profile_name.disabled=!m.save_profile.checked;
+    if(m.save_profile.checked)m.profile_name.focus();
+  };
+  function render(){
+    const p=presets[Number(choice.value)],active=choice.value!=="daily";
+    edit(false);
+    fields.hidden=form.disabled=!active;
     if(m.withMemory){
-      const clean=p?.name==="Clean";
+      const separate=active&&!!schema;
+      m.withMemory.closest("section").hidden=separate;
       m.withMemory.checked=false;
       m.withMemory.onchange();
-      m.withMemory.disabled=clean;
+      m.withMemory.disabled=separate||(!schema&&p?.name==="Clean");
       $("memoryFields").querySelectorAll("label,#inheritNote").forEach(el=>el.hidden=active);
       if(!active){m.withHeartbeat.onchange();m.source.onchange()}
       $("memoryFields").querySelector(".hint").textContent=active?
         "为本次实验创建空白私有记忆。不会继承旧对话、创建 Worker 或启动心跳。":
         "记忆由独立的 Luna · Low 管理。直接提问时会额外调用，可按需查阅旧记录。";
     }
-    m.save_profile.checked=false;
-    if(!p)return;
-    m.profile_name.value="";m.profile_prompt.value=p.prompt||"";
-    m.profile_preferences.checked=!!p.preferences;m.profile_project_docs.checked=!!p.project_docs;
-    m.profile_chat.checked=!!p.chat;m.profile_web_search.checked=!!p.web_search;
-    m.profile_skills.value=(p.skills||[]).join(", ");m.profile_mcp.value=(p.mcp||[]).join(", ");
-    m.profile_model.value=p.model||"";m.profile_effort.value=p.effort||"high";
-    m.save_profile.onchange();
-  };
-  const describe=()=>{
-    const keep=m.profile_preferences.checked||m.profile_chat.checked||m.profile_web_search.checked||
-      m.profile_skills.value.trim()||m.profile_mcp.value.trim()||m.withMemory?.checked;
-    $("trialMode").textContent=keep?"当前配置会保留本会话的上下文，Codex 可能提供内置工具。":
-      "每题从空白开始，不带工具。可在记录页回看历史。";
-  };
-  choice.onchange=()=>{render();describe()};
-  $("profileFields").oninput=describe;
-  if(m.withMemory)m.withMemory.addEventListener("change",describe);
-  m.save_profile.onchange=()=>{
-    m.profile_name.parentElement.hidden=m.profile_name.disabled=!m.save_profile.checked;
-    if(m.save_profile.checked)m.profile_name.focus();
-  };
+    m.save_profile.checked=false;m.save_profile.onchange();
+    if(p)fill(profileSnapshot(p,schema));
+  }
+  choice.onchange=$("profileReset").onclick=render;
   render();
+  return ()=>{
+    if(choice.value==="daily")return {};
+    if(!presets[Number(choice.value)])throw Error("实验预设不存在，请刷新后重试");
+    if(!editor.hidden)throw Error("请先应用 JSON 或取消编辑。");
+    return {profile:read(),save_profile:m.save_profile.checked};
+  };
 }
 
 function create(owner){
   const title=owner?"为「"+owner.name+"」新建 Worker":"新建 Agent";
   const note=owner?'<p class="hint">独立保存对话，首次接入或收到任务时启动。负责人可以持续派发任务。</p>':"";
   const presets=data.supports_profiles?data.profiles:null;
-  const editor=presets?profileEditor(presets):"";
+  const schema=data.profile_schema,editor=presets?profileEditor(presets,schema):"";
   const memory=!owner&&data.supports_memory?`
     <section class="watchOptions">
       <label><input type="checkbox" name="withMemory">♡ KoKoRo · 长期记忆</label>
@@ -450,8 +570,8 @@ function create(owner){
   show(title,'<label>名称<input name="name" placeholder="例如 dev、设计、测试" maxlength="32" required autofocus autocomplete="off"></label>'+note+editor+memory,"创建",async v=>{
     const name=v.name.trim();
     if(data.agents.some(a=>a.name===name))throw Error("此名称已存在");
-    const config=profileSubmission(presets);
-    if(v.withMemory&&!owner){
+    const config=profileSubmission();
+    if(v.withMemory&&!owner&&!(schema&&config.profile)){
       config.memory=config.profile?{worker:false}:{
         worker:!!v.withWorker,source:v.source||null,identity:v.identity,effort:v.effort,
         heartbeat:v.withHeartbeat?Number(v.interval):0
@@ -468,7 +588,7 @@ function create(owner){
     m.source.onchange=()=>{$("inheritNote").hidden=!m.source.value};
     m.withHeartbeat.onchange=()=>{$("heartField").hidden=m.interval.disabled=!m.withHeartbeat.checked};
   }
-  if(presets)bindProfileEditor(presets);
+  const profileSubmission=presets?bindProfileEditor(presets,schema):()=>({});
 }
 function incarnate(a){
   show("创建分身 · "+a.name,`<label>分身名称<input id="incarnateName" name="new_name" maxlength="32" required autofocus autocomplete="off"></label>

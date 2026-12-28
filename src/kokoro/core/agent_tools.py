@@ -116,8 +116,8 @@ def handle(s, actor, data):
                 s.db.execute("UPDATE agents SET worker_model=?,worker_effort=? WHERE sid=?", (model, effort, sid))
         return dict(name=name, model=model, effort=effort)
     if op == "compact":
-        if profiles.stateless(target):
-            raise RequestError("单轮实验没有可压缩的上下文")
+        if profiles.transient(target):
+            raise RequestError("临时线程不支持原生压缩")
         pending = s.one(
             """SELECT id,state FROM messages WHERE target_sid=? AND timer_id='native-compact'
                          AND state IN ('queued','sending','running','unknown')""",

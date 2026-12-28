@@ -59,7 +59,7 @@ def dispatch(space, m):
         if agent["profile"]:
             experiment.record(space, m, client)
         text = chat.delivery_text(space, m)
-        if (m["sender"] != "user" and not profiles.stateless(agent)
+        if (m["sender"] != "user" and profiles.peer_envelope(agent)
                 and not m["id"].startswith("chat-") and not (m["timer_id"] or "").startswith("heartbeat-")):
             text = f"[KoKoRo peer: {m['sender']}]\n{text}"
             if m["return_result"]:
@@ -82,8 +82,7 @@ def dispatch(space, m):
             return
         params = dict(threadId=tid, input=[dict(type="text", text=text)])
         if agent["profile"]:
-            profile = json.loads(agent["profile"])
-            params.update(model=profile["model"], effort=profile["effort"])
+            params.update(experiment.turn_options(profiles.config(agent)))
         elif agent["memory"]:
             params["effort"] = json.loads(agent["memory"])["effort"]
         elif agent["worker_model"]:

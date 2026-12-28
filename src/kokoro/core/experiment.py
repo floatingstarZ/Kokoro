@@ -5,40 +5,43 @@ import os
 from pathlib import Path
 
 from kokoro.codex.client import Codex
-from kokoro.core import chat, long_memory, profiles
+from kokoro.core import chat, long_memory, profile_options, profiles
 from kokoro.core.archive import append, folder, stamp
 from kokoro.errors import RequestError
 
-_DISABLED = (
-    "apps",
-    "plugins",
-    "memories",
-    "external_agent_memory_import",
-    "multi_agent",
-    "multi_agent_v2",
-    "goals",
-    "sleep_tool",
-    "image_generation",
-    "view_image",
-    "skill_mcp_dependency_install",
-    "browser_use",
-    "computer_use",
-    "shell_snapshot",
-    "statsig_gates",
-    "daemon_auto_start",
-    "tool_suggest",
-)
+
+def flags(p, skills):
+    features = {k: p[k] for k in profile_options.FEATURES}
+    for name in ("hooks", "shell_tool", "unified_exec"):
+        setting = p[name]
+        if setting == "auto":
+            keep_default = p["memory"] if name == "hooks" else bool(skills)
+            if keep_default:
+                continue
+            setting = "off"
+        features[name] = setting == "on"
+    result = [part for name, on in features.items() for part in ("--enable" if on else "--disable", name)]
+    # Project docs are loaded explicitly below, never discovered from ancestor directories.
+    return result + [
+        "-c",
+        "project_doc_max_bytes=0",
+        "-c",
+        "check_for_update_on_startup=" + json.dumps(p["check_for_update_on_startup"]),
+    ]
 
 
 def start(space, agent):
-    profile = json.loads(agent["profile"])
+    profile = profiles.config(agent)
     # Machine credentials and caches stay outside the portable Space. Codex can
     # recover its session from the archive even after the temporary HOME is gone.
     client = Codex(space.cwd, space.home, space.port)
     try:
         root = Path(client.directory.name).resolve()
         home = folder(root / "codex")
-        client.cwd = folder(root / "work")
+        work = root / "work"
+        if profile["workspace"] == "persistent":
+            work = space.database.parent / "experiment-work" / agent["sid"]
+        client.cwd = folder(work)
         client.env = {
             k: v
             for k, v in client.env.items()
@@ -58,47 +61,50 @@ def start(space, agent):
                 "openai_api_key",
             }
         }
+        if not profile["inherit_proxy"]:
+            client.env = {k: v for k, v in client.env.items() if not k.lower().endswith("_proxy")}
+        if profile["auth"] not in ("auto", "key"):
+            client.env.pop("OPENAI_API_KEY", None)
+        if profile["auth"] == "key" and not client.env.get("OPENAI_API_KEY"):
+            raise RequestError("未找到 OPENAI_API_KEY")
         client.env.update(HOME=str(root), CODEX_HOME=str(home))
         (home / "sessions").symlink_to(folder(profiles.sessions(space, agent)), target_is_directory=True)
         auth = space.home / "auth.json"
-        if auth.is_file():
+        if profile["auth"] == "file" and not auth.is_file():
+            raise RequestError("未找到 Space 登录文件")
+        if profile["auth"] in ("auto", "file") and auth.is_file():
             (home / "auth.json").symlink_to(auth.resolve())
-        allowed = set(profile["skills"])
+        available = profiles.skill_paths(space)
+        if missing := set(profile["skills"]) - available.keys():
+            raise RequestError("实验技能已不可用，" + "、".join(sorted(missing)))
+        allowed = {name: available[name] for name in profile["skills"]}
         if profile["preferences"]:
-            allowed.add("kokoro-preferences")
-        if allowed:
+            allowed["kokoro-preferences"] = space.skills / "kokoro-preferences"
+        if any(path.parent == space.skills for path in allowed.values()):
             client.env.update(KOKORO_PORT=str(space.port), KOKORO_SPACE=str(space.archive.root))
             if "KOKORO_CODE" in os.environ:
                 client.env["KOKORO_CODE"] = os.environ["KOKORO_CODE"]
             if profile["preferences"] and "KOKORO_PREFERENCES" in os.environ:
                 client.env["KOKORO_PREFERENCES"] = os.environ["KOKORO_PREFERENCES"]
-            for skill in sorted(allowed):
-                (folder(home / "skills") / skill).symlink_to(space.skills / skill, target_is_directory=True)
-        disabled = list(_DISABLED)
-        if not agent["memory"]:
-            disabled.append("hooks")
-        if not allowed:
-            disabled.extend(("shell_tool", "unified_exec"))
-        client.flags = [part for feature in disabled for part in ("--disable", feature)]
-        client.flags += ["-c", "project_doc_max_bytes=0", "-c", "check_for_update_on_startup=false"]
+        for skill, path in allowed.items():
+            (folder(home / "skills") / skill).symlink_to(path.resolve(), target_is_directory=True)
+        client.flags = flags(profile, allowed)
         client.connect()
-        client.experiment_skills = (
-            [] if profiles.stateless(agent) else restrict_skills(client, allowed, space.skills)
-        )
+        client.experiment_skills = [] if profile_options.isolated(profile) else restrict_skills(client, allowed)
         return client
     except Exception:
         client.disconnect()
         raise
 
 
-def restrict_skills(client, allowed, root):
+def restrict_skills(client, allowed):
     def active():
         result = client.request("skills/list", {"cwds": [str(client.cwd)], "forceReload": True})
         return [s for s in result["data"][0]["skills"] if s["enabled"]]
 
     # Built-in skills can appear even with an empty HOME. Only configure the
     # throwaway server and verify the result before the first model request.
-    expected = {(root / name / "SKILL.md").resolve() for name in allowed}
+    expected = {(path / "SKILL.md").resolve() for path in allowed.values()}
     for skill in active():
         if Path(skill["path"]).resolve() not in expected:
             client.request("skills/config/write", {"path": skill["path"], "enabled": False})
@@ -109,63 +115,108 @@ def restrict_skills(client, allowed, root):
 
 
 def options(space, agent, client):
-    p = json.loads(agent["profile"])
-    guidance = []
+    p = profiles.config(agent)
+    isolated = profile_options.isolated(p)
+    use_base = p["prompt_role"] == "base" or (p["prompt_role"] == "auto" and not isolated)
+    guidance = ["" if use_base else p["prompt"], p["developer_instructions"]]
     if p["project_docs"]:
         doc = space.cwd / "AGENTS.md"
-        if doc.is_symlink() or not doc.is_file() or doc.stat().st_size > 32768:
-            raise RequestError("请核对工作目录 AGENTS.md（最多 32 KiB，不接受链接）")
+        if doc.is_symlink() or not doc.is_file() or doc.stat().st_size > p["project_doc_max_bytes"]:
+            raise RequestError("请核对工作目录 AGENTS.md 是否存在、超出配置上限或使用了链接")
         guidance.append(doc.read_text(encoding="utf-8"))
-    if p["preferences"]:
+    if p["preferences"] and p["preference_guidance"]:
         guidance.append("用 kokoro-preferences 查阅用户偏好。")
-    if p["chat"] and "kokoro-space" in p["skills"]:
+    if p["chat"] and p["chat_guidance"] and "kokoro-space" in p["skills"]:
         guidance.append(chat.GUIDANCE)
     args = {
         "cwd": str(client.cwd),
-        "sandbox": "read-only",
-        "approvalPolicy": "never",
-        "baseInstructions": p["prompt"] or "Answer the user's request.",
-        "developerInstructions": "\n".join(guidance),
+        "sandbox": p["sandbox"],
+        "approvalPolicy": p["approval_policy"],
+        "baseInstructions": (p["prompt"] or p["default_prompt"]) if use_base else "",
+        "developerInstructions": "\n".join(filter(None, guidance)),
         "config": {},
+        "model": p["model"],
     }
     if agent["memory"]:
-        long_memory.configure(space, agent, args, client=client, home=Path(client.env["CODEX_HOME"]))
-    args["model"] = p["model"]
+        original = args["developerInstructions"]
+        target = dict(agent, thread=None) if profiles.transient(agent) else agent
+        long_memory.configure(space, target, args, client=client, home=Path(client.env["CODEX_HOME"]))
+        if not p["memory_guidance"]:
+            args["developerInstructions"] = original
+        args["model"] = p["model"]
     config = args["config"]
     config["model_reasoning_effort"] = p["effort"]
-    config["web_search"] = "live" if p["web_search"] else "disabled"
-    config["agents.enabled"] = False
-    if profiles.stateless(agent):
-        # Some models repeat baseInstructions when developerInstructions is empty.
-        # An explicit empty base also allows a genuine user-only control.
-        args.update(
-            ephemeral=True,
-            isolatedDynamicTools=True,
-            environments=[],
-            dynamicTools=[],
-            baseInstructions="",
-            developerInstructions="\n".join(filter(None, [p["prompt"], *guidance])),
-        )
+    config["web_search"] = p["web_search_mode"] if p["web_search"] else "disabled"
+    config["agents.enabled"] = p["agents_enabled"]
+    for name in (
+        "model_verbosity",
+        "model_context_window",
+        "model_auto_compact_token_limit",
+        "tool_output_token_limit",
+    ):
+        if p[name] != profile_options.DEFAULTS[name]:
+            config[name] = p[name]
+    if p["web_search"] and p["search_mcp"] != "auto":
+        args["useSearchMcp"] = p["search_mcp"] == "on"
+    if p["allow_provider_model_fallback"] and (not agent["thread"] or profiles.transient(agent)):
+        args["allowProviderModelFallback"] = True
+    if p["service_tier"] != "default":
+        args["serviceTier"] = p["service_tier"]
+    if profiles.transient(agent):
+        args["ephemeral"] = True
+    if isolated:
+        args.update(isolatedDynamicTools=True, environments=[], dynamicTools=[])
     for name, server in profiles.servers(space, p["mcp"]).items():
         config["mcp_servers." + name] = server
     return args
+
+
+def turn_options(p):
+    params = dict(model=p["model"], effort=p["effort"])
+    if p["summary"] != "default":
+        params["summary"] = p["summary"]
+    if p["output_schema"]:
+        params["outputSchema"] = json.loads(p["output_schema"])
+    return params
+
+
+def replay(space, agent, client):
+    """Only replay completed plain-text dialogue belonging to this SID."""
+    log = client.experiment_manifest
+    if not log["isolated"] or log["profile"]["history"] != "retain":
+        return
+    rows = space.rows(
+        """SELECT id,body,output FROM messages
+        WHERE target_sid=? AND state='completed' AND timer_id IS NULL AND id NOT LIKE 'chat-%'
+        AND body != '' AND output != '' ORDER BY rowid DESC LIMIT ?""",
+        agent["sid"],
+        log["profile"]["replay_limit"] or -1,
+    )
+    rows.reverse()
+    log["history_ids"] = [r["id"] for r in rows]
+    if rows:
+        items = [
+            {"type": "message", "role": role, "content": [{"type": kind, "text": r[key]}]}
+            for r in rows
+            for role, kind, key in (("user", "input_text", "body"), ("assistant", "output_text", "output"))
+        ]
+        client.request("thread/inject_items", dict(threadId=log["thread"], items=items))
 
 
 def manifest(agent, args, result, client):
     """Keep declared capabilities separate from the server's actual response."""
     thread = result["thread"]
     isolated = bool(args.get("isolatedDynamicTools"))
-    if isolated and (
-        result.get("isolatedDynamicTools") is not True
-        or thread.get("ephemeral") is not True
-        or thread.get("environments") != []
-    ):
+    if args.get("ephemeral") and thread.get("ephemeral") is not True:
+        raise RequestError("Codex 未确认临时线程，已停止实验")
+    if isolated and (result.get("isolatedDynamicTools") is not True or thread.get("environments") != []):
         raise RequestError("Codex 未确认临时线程与工具隔离，已停止实验")
     return {
         "thread": thread["id"],
         "codex": thread.get("cliVersion"),
         "isolated": isolated,
-        "profile": json.loads(agent["profile"]),
+        "profile": profiles.config(agent),
+        "ephemeral": thread.get("ephemeral"),
         "model": result.get("model"),
         "effort": result.get("reasoningEffort"),
         "sandbox": result.get("sandbox"),

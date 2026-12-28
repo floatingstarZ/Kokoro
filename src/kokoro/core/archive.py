@@ -375,7 +375,7 @@ class Archive:
 
     def bind(self, a):
         name, tid = a["name"], a["thread"]
-        if profiles.stateless(a):
+        if profiles.transient(a):
             tid = None  # transient thread ID is routing state, not a portable rollout
         path = folder(self.agents / name)
         manifest = path / "manifest.json"

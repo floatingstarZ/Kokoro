@@ -36,6 +36,8 @@ class Sessions:
         naming = uid() if auto_name else None
         context = decision.briefing(space, source, goal) if source is not None else None
         worker = None
+        if profile and profile["memory"] and not memory:
+            memory = long_memory.settings(space, {"worker": False})
         graph = long_memory.graph_path(space, sid) if memory else None
         try:
             if memory:
@@ -89,7 +91,7 @@ class Sessions:
         space = self.space
         space.validate_name(new)
         row = space.by_sid(sid)
-        old, tid = row["name"], None if profiles.stateless(row) else row["thread"]
+        old, tid = row["name"], None if profiles.transient(row) else row["thread"]
         if old == new:
             if row["naming_id"]:
                 with space.db:

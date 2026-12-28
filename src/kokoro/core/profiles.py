@@ -3,10 +3,13 @@
 import json
 import re
 import tomllib
+from functools import lru_cache
 
+from kokoro.core import profile_options as options
 from kokoro.errors import Conflict, RequestError
 
 CLEAN = {
+    **options.DEFAULTS,
     "name": "Clean",
     "prompt": "",
     "model": "gpt-6-luna",
@@ -20,11 +23,59 @@ CLEAN = {
 }
 RESEARCH = dict(CLEAN, name="Researcher", web_search=True)
 BUILTINS = (CLEAN, RESEARCH)
-SKILLS = {"kokoro", "kokoro-space"}
+REQUIRED = CLEAN.keys() - options.DEFAULTS.keys()
+
+
+def config(agent):
+    raw = agent["profile"]
+    p = options.DEFAULTS | (json.loads(raw) if isinstance(raw, str) else raw)
+    if agent["memory"]:  # Pre-schema agents stored memory separately.
+        p["memory"] = True
+    return p
+
+
+@lru_cache(maxsize=16)
+def _skills(root, modified):
+    return {
+        path.parent.name: path.parent
+        for path in root.glob("*/SKILL.md")
+        if re.fullmatch(r"[\w-]{1,80}", path.parent.name)
+    }
+
+
+def skill_paths(space):
+    """Only explicit selections are linked. Built-ins win on name collisions."""
+    paths = {}
+    for root in (space.home / "skills", space.skills):
+        if root.is_dir():
+            paths.update(_skills(root, root.stat().st_mtime_ns))
+    paths.pop("kokoro-preferences", None)
+    return paths
+
+
+@lru_cache(maxsize=16)
+def _server_names(path, modified):
+    with path.open("rb") as f:
+        configured = tomllib.load(f).get("mcp_servers", {})
+    return sorted(
+        name for name, entry in configured.items() if name != "kokoro_memory" and entry.get("enabled", True)
+    )
+
+
+def schema(space):
+    path = space.home / "config.toml"
+    try:
+        names = _server_names(path, path.stat().st_mtime_ns)
+    except (OSError, ValueError, AttributeError):
+        names = []
+    return dict(fields=options.FIELDS, skills=sorted(skill_paths(space)), mcp=names, fixed=options.FIXED)
 
 
 def catalog(space):
-    return [*BUILTINS, *(json.loads(r["body"]) for r in space.rows("SELECT body FROM profiles ORDER BY name"))]
+    return [
+        *BUILTINS,
+        *(options.DEFAULTS | json.loads(r["body"]) for r in space.rows("SELECT body FROM profiles ORDER BY name")),
+    ]
 
 
 def servers(space, names):
@@ -55,11 +106,12 @@ def resolve(space, data, sender, memory=None):
         raise RequestError("请使用已保存的 Profile 名称")
     if (
         not isinstance(raw, dict)
-        or set(raw) != set(CLEAN)
-        or any(type(raw[k]) is not type(v) for k, v in CLEAN.items())
+        or set(raw) - CLEAN.keys()
+        or not REQUIRED.issubset(raw)
+        or any(type(v) is not type(CLEAN[k]) for k, v in raw.items())
     ):
         raise RequestError("Profile 字段不完整或类型有误")
-    p = dict(raw)
+    p = options.DEFAULTS | raw
     space.validate_name(p["name"])
     if p["name"].casefold() == "daily" or len(p["prompt"]) > 8000:
         raise RequestError("Daily 为默认配置，实验提示词最多 8000 字")
@@ -80,8 +132,8 @@ def resolve(space, data, sender, memory=None):
         if len(values) > 32 or any(not isinstance(n, str) or not re.fullmatch(r"[\w-]{1,80}", n) for n in values):
             raise RequestError("白名单仅接受名称")
         p[field] = sorted(set(values))
-    if set(p["skills"]) - SKILLS or "kokoro_memory" in p["mcp"]:
-        raise RequestError("请使用内置协作技能，偏好与记忆需单独配置")
+    if set(p["skills"]) - skill_paths(space).keys() or "kokoro_memory" in p["mcp"]:
+        raise RequestError("请使用已有技能，偏好与记忆需单独配置")
     servers(space, p["mcp"])
     if memory and memory["source"]:
         raise RequestError("实验记忆从空白开始")
@@ -89,6 +141,11 @@ def resolve(space, data, sender, memory=None):
         raise RequestError("实验记忆不自动创建 Worker 或心跳，请取消勾选")
     if memory and p["name"].casefold() == "clean":
         raise RequestError("Clean 不启用长期记忆")
+    if memory:
+        if isinstance(data["profile"], dict) and data["profile"].get("memory") is False:
+            raise RequestError("独立记忆选项与 Profile 冲突")
+        p["memory"] = True
+    options.validate(p)
     reserved = p["name"].casefold() in {"clean", "researcher"}
     if save and (sender != "user" or reserved):
         raise RequestError("请为自定义 Profile 另取名称")
@@ -116,9 +173,16 @@ def sessions(space, agent):
     return space.home / "sessions"
 
 
-def stateless(agent):
-    """A text-only trial has no environment. Web history is never passed to the next trial."""
-    if not agent["profile"] or agent["memory"]:
+def transient(agent):
+    """A retained zero-tool dialogue is replayed into a new isolated thread."""
+    if not agent["profile"]:
         return False
-    p = json.loads(agent["profile"]) if isinstance(agent["profile"], str) else agent["profile"]
-    return not any(p[k] for k in ("preferences", "skills", "mcp", "web_search", "chat"))
+    p = config(agent)
+    return p["history"] == "fresh" or options.isolated(p)
+
+
+def peer_envelope(agent):
+    if not agent["profile"]:
+        return True
+    p = config(agent)
+    return p["peer_envelope"] == "on" or (p["peer_envelope"] == "auto" and not options.isolated(p))

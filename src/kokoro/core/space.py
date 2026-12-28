@@ -300,7 +300,7 @@ class Space:
         if row["closed_at"]:
             raise Conflict("会话已关闭，请先重新打开")
         client = self.connection(row, start=True)
-        tid = None if profiles.stateless(row) else row["thread"]
+        tid = None if profiles.transient(row) else row["thread"]
         if tid in self.loaded:
             return tid
         args = experiment.options(self, row, client) if row["profile"] else self.thread_options(name)
@@ -324,6 +324,7 @@ class Space:
         self.archive.bind(self.agent(name))
         if row["profile"]:
             client.experiment_manifest = experiment.manifest(row, args, result, client)
+            experiment.replay(self, row, client)
         self.archive.emit("agent.resumed" if row["thread"] else "agent.started", name, thread_id=tid)
         self.loaded.add(tid)
         self.archive.next_sync = 0
@@ -618,7 +619,9 @@ class Space:
 
     def _snapshot(self, name, selected, revision, panel, history_version, reply, pending):
         overview = self._overview(pending, revision)
-        overview["profiles"] = profiles.catalog(self)
+        if not self.scope:
+            overview["profiles"] = profiles.catalog(self)
+            overview["profile_schema"] = profiles.schema(self)
         agents = overview["agents"]
         # Native prefixes can outlive an intermediate agent and its parent SID link.
         for agent in agents:

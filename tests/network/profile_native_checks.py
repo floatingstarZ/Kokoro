@@ -114,3 +114,68 @@ trust_level = "trusted"
                     self.assertEqual(body.count("prompt-marker"), 1)
                 if name == "Research":
                     self.assertIn("Research-one", json.dumps(self.send(name, "Research-two")))
+
+    def test_retain_without_tools(self):
+        profile = dict(
+            profiles.CLEAN,
+            history="retain",
+            tools="none",
+            replay_limit=1,
+            developer_instructions="trial-developer",
+        )
+        self.s.action(dict(action="create", name="Retain", profile=profile))
+        self.send("Retain", "past-user")
+        first = self.s.agent("Retain")["thread"]
+        self.s.action(dict(action="create", name="Other", profile="Clean"))
+        self.send("Other", "other-user")
+        body = self.send("Retain", "now-user")
+        self.assertNotEqual(first, self.s.agent("Retain")["thread"])
+        self.assertFalse(body.get("tools") or any(i.get("tools") for i in body["input"]))
+        self.assertNotIn("other-user", json.dumps(body))
+        dialogue = [i for i in body["input"] if i.get("role") in ("user", "assistant")]
+        self.assertEqual([i["role"] for i in dialogue], ["user", "assistant", "user"])
+        self.assertEqual([i["content"][0]["text"] for i in dialogue], ["past-user", "ok", "now-user"])
+        self.assertEqual(json.dumps(body).count("trial-developer"), 1)
+
+        latest = self.send("Retain", "last-user")
+        self.assertNotIn("past-user", json.dumps(latest))
+        self.assertIn("now-user", json.dumps(latest))
+
+    def test_fresh_with_native_search(self):
+        profile = dict(
+            profiles.RESEARCH,
+            tools="native",
+            history="fresh",
+            web_search_mode="cached",
+            model_verbosity="high",
+            summary="detailed",
+        )
+        self.s.action(dict(action="create", name="Fresh", profile=profile))
+        self.send("Fresh", "fresh-before")
+        first = self.s.agent("Fresh")["thread"]
+        body = self.send("Fresh", "fresh-after")
+        self.assertNotEqual(first, self.s.agent("Fresh")["thread"])
+        self.assertNotIn("fresh-before", json.dumps(body))
+        self.assertTrue(body.get("tools") or any(i.get("tools") for i in body["input"]))
+        self.assertEqual(body["reasoning"]["summary"], "detailed")
+        self.assertEqual(body["text"]["verbosity"], "high")
+
+    def test_native_search_mode_and_output_schema(self):
+        schema = {
+            "type": "object",
+            "properties": {"answer": {"type": "string"}},
+            "required": ["answer"],
+            "additionalProperties": False,
+        }
+        profile = dict(
+            profiles.RESEARCH,
+            model="gpt-5.4",
+            history="fresh",
+            web_search_mode="cached",
+            output_schema=json.dumps(schema),
+        )
+        self.s.action(dict(action="create", name="Search", profile=profile))
+        body = self.send("Search", "query")
+        search = next(tool for tool in body["tools"] if tool["type"].startswith("web_search"))
+        self.assertIs(search["external_web_access"], False)
+        self.assertEqual(body["text"]["format"]["schema"], schema)
