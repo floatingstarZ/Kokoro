@@ -176,3 +176,5 @@ v0.11.0 从 `22535d5` 起支持在侧栏[跨 Agent 查看最新回复](v0.11.0/g
 2026-12-24 · [Luna 与记忆图 · 交互式 HTML](v0.17.0/memory-design.html) · [Android 账号登录与设备重连](../android/README.md#第一次登录)
 
 2026-12-24 · [联想超时、本地检索与跨平台验证](v0.17.0/README.md#2026-12-24--联想超时与本地检索)
+
+2026-12-28 · [Web 实验配置速查 · 60 个字段、可选值和 Clean 默认值](v0.17.0/web-profile-reference.md)

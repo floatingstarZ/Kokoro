@@ -367,3 +367,7 @@ macOS 上使用 Codex CLI 0.180.0 和回环模拟 Responses 服务检查实际�
 ### 2026-12-28 · Clean 对齐原生 Codex
 
 新建时选择内置 Clean 会使用 Astra High 和 Full Access，保留原生指令、系统技能、Shell 和多轮上下文，明确请求实时搜索。旧会话保持创建时的权限和配置。参见[实验配置补充](experiment-config.md#clean-native)。
+
+### 2026-12-28 · Web 实验配置速查
+
+[按 Web 分组查看全部 60 个字段](web-profile-reference.md)。用临时 Space 和 Chromium 核对了文档、表单、JSON 导出与新建会话的配置快照。
