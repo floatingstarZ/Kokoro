@@ -355,3 +355,7 @@ PYTHONPATH=src python3 -B -m kokoro.cli research --write-methods --agents 2 --ro
 macOS 上使用 Codex CLI 0.180.0 和回环模拟 Responses 服务检查实际请求。默认 Clean 连续两次仅含各自的用户输入，提示词只出现一次。另核对单独开启偏好、项目文档、协作技能和多轮历史。测试文件为 `tests/test_profiles.py`、`tests/network/profile_native_checks.py` 和 `tests/network/profile_checks.cjs`。外部服务、在线搜索质量、真实账号和 Linux 运行环境未纳入这次验证。
 
 本次快速回归 28 套 276 项通过。另验聊天、标签页、同伴协作和决策分身 80 项，Profile 浏览器用例 6 项，原生请求用例 2 项。独立 Web 后台实测了创建、另存预设和刷新回读。断线回归中发现实验进程退出时 SQL 参数绑定错误，已修正并覆盖日常进程与实验进程分别断开的情形。
+
+### 实验配置源码导读
+
+[为什么 Web 记得上一题，Clean 却看不到它？](experiment-profiles.md) 对照提交 `d741173`，沿 Web 表单、SQLite 配置、Codex 线程和 Worker 回传逐步解释实现。附实际请求摘录、时序图、可复跑的验证命令，以及区分偏好与多轮历史影响的实验设计。
