@@ -4,7 +4,7 @@ import json
 import shutil
 import time
 
-from kokoro.core import chat, decision, heartbeat, long_memory, patrol, rework
+from kokoro.core import chat, decision, heartbeat, long_memory, patrol, profiles, rework
 from kokoro.core.archive import folder
 from kokoro.errors import Conflict, RequestError
 from kokoro.runtime import uid
@@ -14,11 +14,14 @@ class Sessions:
     def __init__(self, space):
         self.space = space
 
-    def create(self, name, *, owner_sid=None, source=None, auto_name=False, request_id=None, goal=None, memory=None):
+    def create(self, name, *, owner_sid=None, source=None, auto_name=False, request_id=None, goal=None, memory=None,
+               profile=None, save_profile=False):
         space = self.space
         space.validate_name(name)
         existing = space.one("SELECT * FROM agents WHERE name=?", name)
         if existing:
+            if profile or existing["profile"]:
+                raise Conflict("实验必须使用新名称和空白会话")
             if memory:
                 raise Conflict("不能覆盖已有会话的记忆")
             if source is not None:
@@ -44,6 +47,8 @@ class Sessions:
                     (name, sid, owner_sid, source["sid"] if source is not None else None, naming,
                      json.dumps(goal, ensure_ascii=False) if goal else None),
                 )
+                if profile:
+                    profiles.attach(space, sid, profile, save_profile)
                 if memory:
                     space.db.execute("UPDATE agents SET memory=? WHERE sid=?", (json.dumps(memory), sid))
                     if minutes := memory["heartbeat"]:
@@ -84,7 +89,7 @@ class Sessions:
         space = self.space
         space.validate_name(new)
         row = space.by_sid(sid)
-        old, tid = row["name"], row["thread"]
+        old, tid = row["name"], None if profiles.stateless(row) else row["thread"]
         if old == new:
             if row["naming_id"]:
                 with space.db:
@@ -96,7 +101,7 @@ class Sessions:
         if old in space.archive.errors or dst.is_symlink() or dst.exists() and not src.samefile(dst):
             raise Conflict("会话文件夹冲突")
         if tid and not native:
-            space.connect()
+            client = space.connection(row, start=True)
         src.rename(dst)
         try:
             with space.db:
@@ -105,7 +110,7 @@ class Sessions:
                     for field in ("name", "sender"):
                         space.db.execute(f"UPDATE {table} SET {field}=? WHERE {field}=?", (new, old))
                 if tid and not native:
-                    space.client.request("thread/name/set", dict(threadId=tid, name=new))
+                    client.request("thread/name/set", dict(threadId=tid, name=new))
         except Exception:
             dst.rename(src)
             raise
@@ -126,7 +131,8 @@ class Sessions:
         if not row or row["name"] == new:
             return
         # Ignore a delayed notification if another rename already superseded it.
-        current = space.client.request("thread/read", dict(threadId=tid))["thread"].get("name")
+        client = space.connection(row)
+        current = client.request("thread/read", dict(threadId=tid))["thread"].get("name")
         if current != new:
             return
         # A native title notification can be generated from a prompt. Keep
@@ -134,13 +140,13 @@ class Sessions:
         try:
             space.validate_name(new)
         except RequestError:
-            space.client.request("thread/name/set", dict(threadId=tid, name=row["name"]))
+            client.request("thread/name/set", dict(threadId=tid, name=row["name"]))
             return
         try:
             self.rename(row["sid"], new, native=True)
             space.warning = ""
         except RequestError as exc:
-            space.client.request("thread/name/set", dict(threadId=tid, name=row["name"]))
+            client.request("thread/name/set", dict(threadId=tid, name=row["name"]))
             space.warning = f"未能重命名，{exc}"
 
     def fork_points(self, name):
@@ -156,6 +162,8 @@ class Sessions:
     def fork(self, source, new, turn, *, owner_sid=None, memory=None, memory_turns=None):
         space = self.space
         space.validate_name(new)
+        if source["profile"]:
+            raise RequestError("请从实验配置新建空白会话，不继承已有上下文")
         name, parent = source["name"], source["thread"]
         if name in space.archive.errors:
             raise RequestError(space.archive.errors[name])
@@ -386,6 +394,7 @@ class Sessions:
             rules.candidates.pop(key, None)
             rules.cache.pop(path.name, None)
         rules.status()
+        space.stop_experiment(current)
         space.loaded.discard(tid)
         space.archive.last.pop(name, None)
         space.archive.errors.pop(name, None)
@@ -433,7 +442,7 @@ class Sessions:
             if active:
                 if active["id"] != data.get("id"):
                     raise Conflict("当前任务已变化，请再次确认关闭")
-                space.client.request("turn/interrupt", dict(threadId=row["thread"], turnId=active["turn"]))
+                space.connection(row).request("turn/interrupt", dict(threadId=row["thread"], turnId=active["turn"]))
             with space.db:
                 self.finish(sid)
             return dict(space.by_sid(sid))

@@ -191,8 +191,9 @@ function details(a){
   const fields={"名称":a.name,"当前状态":stateText(a),"原生终端":terminals[a.terminal]||"—",
     "本轮开始":stamp(a.started),"最近消息":stamp(a.updated),"上次结果":states[a.last]||"—",
     "排队消息":a.queued,"定时器":(a.timer_count??0)+(a.patrol_due?1:0),"工作目录":data.cwd,"Session ID":a.sid,"Thread ID":a.thread||"首次接入或投递时创建"};
+  const links=a.memory?[`<button type="button" data-memory="${esc(a.sid)}">${icon("memoryIcon")}记忆助手 · ${esc(a.name)}-记忆</button>`]:[];
   if(a.memory){
-    fields["KoKoRo"]="Astra · "+a.memory.effort;
+    fields["KoKoRo"]=a.profile?a.profile.model+" · "+a.profile.effort:"Astra · "+a.memory.effort;
     fields["记忆助手"]="Luna · low，按需唤醒";
     fields["执行 Worker"]=data.agents.filter(x=>x.owner_sid===a.sid&&!x.closed_at)
       .map(x=>x.name+(x.worker_model?" · "+x.worker_model+" · "+x.worker_effort:"")).join("、")||"暂无";
@@ -200,10 +201,16 @@ function details(a){
     fields["心跳"]=a.memory.heartbeat?(a.memory.heartbeat%60?a.memory.heartbeat+" 秒":a.memory.heartbeat/60+" 分钟"):"关闭";
   }
   if(a.worker_model)fields["派工模型"]=a.worker_model+" · "+a.worker_effort;
+  if(a.profile){
+    fields["原生终端"]="实验仅用记录模式";
+    fields["工作目录"]="独立临时目录";
+    fields["实验记录"]=data.shared+"/agents/"+a.name+"/experiment.jsonl";
+    fields["实验配置"]=a.profile.name||"自定义";
+    links.push(`<button type="button" data-profile="${esc(a.sid)}">查看实验配置 · ${esc(a.profile.name||"自定义")}</button>`);
+  }
   if(data.shared)fields["会话目录"]=data.shared+"/agents/"+a.name;
   if(a.patrol_sid)fields["下次巡检"]=a.patrol_due?stamp(a.patrol_due):"已停止";
   if(a.closed_at)fields["关闭时间"]=stamp(a.closed_at);
-  const links=a.memory?[`<button type="button" data-memory="${esc(a.sid)}">${icon("memoryIcon")}记忆助手 · ${esc(a.name)}-记忆</button>`]:[];
   for(const x of data.agents){
     const role=treeRoles.find(r=>x.sid===a[r.key+"_sid"]||x[r.key+"_sid"]===a.sid);
     if(!role)continue;
@@ -215,9 +222,22 @@ function details(a){
   }
   show("会话详情",'<div id="relatives">'+links.join("")+"</div>"+values(fields),"");
   $("relatives").onclick=e=>{
+    const profileSid=e.target.closest("button")?.dataset.profile;
+    if(profileSid){const agent=data.bySid.get(profileSid);if(agent)profileView(agent);return}
     const sid=e.target.closest("button")?.dataset.relative;
     if(sid){$("dialog").close();$("search").value="";choose(sid)}
   };
+}
+function profileView(a){
+  const p=a.profile;
+  show("实验配置 · "+a.name,`<div class="profileSummary"><b>${esc(p.name||"自定义")}</b>
+    ${profileRows(p,a.memory)}</div>`,"");
+}
+function profileRows(p,memory){
+  const fields={长期记忆:memory?"开启":"关闭",提示词:p.prompt||"（空）",偏好:p.preferences?"开启":"关闭",技能:(p.skills||[]).join("、")||"无",
+    MCP:(p.mcp||[]).join("、")||"无",项目文档:p.project_docs?"开启":"关闭",聊天:p.chat?"开启":"关闭",
+    网页搜索:p.web_search?"开启":"关闭",模型:p.model||"默认",推理强度:p.effort||"默认"};
+  return values(fields);
 }
 function values(fields){
   return "<dl>"+Object.entries(fields).map(([k,v])=>"<dt>"+k+"</dt><dd>"+esc(v)+"</dd>").join("")+"</dl>";
@@ -277,14 +297,14 @@ function openMenu(el){
   if(!a)return;
   const canDelegate=!a.closed_at&&!a.patrol_sid;
   // parent_sid records provenance. An independent incarnation can create another.
-  const canIncarnate=data.session_actions&&canDelegate&&a.memory&&!a.owner_sid&&!a.decision_sid&&!a.goal;
+  const canIncarnate=data.session_actions&&canDelegate&&!a.profile&&a.memory&&!a.owner_sid&&!a.decision_sid&&!a.goal;
   const options=[
     ["tab","openTab","在新标签页打开"],
     ["rename","pencil","重命名"],
-    canDelegate&&data.supports_decisions&&["decision","decisionIcon","创建 Goal 代理"],
+    canDelegate&&!a.profile&&data.supports_decisions&&["decision","decisionIcon","创建 Goal 代理"],
     canDelegate&&data.supports_workers&&["worker","workerIcon","新建 Worker"],
     canIncarnate&&["incarnate","memoryIcon","分身"],
-    data.session_actions&&a.thread&&["fork","forkIcon","分叉 Fork"],
+    data.session_actions&&!a.profile&&a.thread&&["fork","forkIcon","分叉 Fork"],
     data.supports_compare&&a.thread&&(a.parent_sid||forkPeers(a,data.agents).length)&&["compare","listIcon","Fork 方案对照"],
     ["pin","pin",a.pinned?"取消置顶":"置顶"],
     ["details","info","会话详情"],
@@ -321,9 +341,96 @@ $("interrupt").onclick=()=>manage(current(),"interrupt");
 $("reopen").onclick=()=>manage(current(),"reopen");
 $("details").onclick=()=>details(current());
 
+function profileEditor(presets){
+  return `<section class="profileOptions"><label>实验配置<select name="profile_choice">
+    <option value="daily">Daily · 使用 Space 默认配置</option>
+    ${presets.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join("")}
+  </select></label><p class="hint">Clean 每题独立。Researcher 默认允许搜索。实验仅用记录模式。</p>
+  <div id="profileFields" hidden>
+    <p class="hint" id="trialMode"></p>
+    <label>提示词<textarea name="profile_prompt" rows="4" maxlength="8000"></textarea></label>
+    <div class="profileChecks">
+      <label><input type="checkbox" name="profile_preferences">偏好</label>
+      <label><input type="checkbox" name="profile_project_docs">项目文档</label>
+      <label><input type="checkbox" name="profile_chat">接收聊天</label>
+      <label><input type="checkbox" name="profile_web_search">允许网页搜索</label>
+    </div>
+    <label>技能（逗号分隔）<input name="profile_skills" placeholder="kokoro, kokoro-space"></label>
+    <p class="hint">仅支持 kokoro 和 kokoro-space。群聊发言需要 kokoro-space。</p>
+    <label>MCP（逗号分隔）<input name="profile_mcp" placeholder="例如 browser, filesystem"></label>
+    <p class="hint">填写 Space 配置中已启用的服务名。启用技能或 MCP 后，工具可能访问外部数据。</p>
+    <div class="profilePair"><label>模型<input name="profile_model" maxlength="100" required></label>
+      <label>推理强度<select name="profile_effort" required><option>none</option><option>minimal</option><option>low</option>
+        <option>medium</option><option>high</option><option>xhigh</option><option>max</option><option>ultra</option><option>persistent</option></select></label></div>
+    <label><input type="checkbox" name="save_profile">另存为新预设（长期记忆单独选择）</label>
+    <label hidden>预设名称<input name="profile_name" maxlength="32" autocomplete="off" required></label>
+  </div></section>`;
+}
+
+function profileSubmission(presets){
+  const m=$("modal").elements;
+  if(!m.profile_choice||m.profile_choice.value==="daily")return {};
+  const base=presets[Number(m.profile_choice.value)];
+  if(!base)throw Error("实验预设不存在，请刷新后重试");
+  const list=field=>m[field].value.split(",").map(x=>x.trim()).filter(Boolean);
+  const save=m.save_profile.checked;
+  const profile={
+    name:save?m.profile_name.value.trim():base.name,
+    prompt:m.profile_prompt.value,model:m.profile_model.value.trim(),effort:m.profile_effort.value,
+    preferences:m.profile_preferences.checked,skills:list("profile_skills"),mcp:list("profile_mcp"),
+    project_docs:m.profile_project_docs.checked,chat:m.profile_chat.checked,web_search:m.profile_web_search.checked
+  };
+  return {profile,save_profile:save};
+}
+
+function bindProfileEditor(presets){
+  const m=$("modal").elements, choice=m.profile_choice;
+  const render=()=>{
+    const fields=$("profileFields"),p=presets[Number(choice.value)];
+    const active=choice.value!=="daily";
+    fields.hidden=!active;
+    fields.querySelectorAll("input,textarea,select").forEach(el=>el.disabled=!active);
+    if(m.withMemory){
+      const clean=p?.name==="Clean";
+      m.withMemory.checked=false;
+      m.withMemory.onchange();
+      m.withMemory.disabled=clean;
+      $("memoryFields").querySelectorAll("label,#inheritNote").forEach(el=>el.hidden=active);
+      if(!active){m.withHeartbeat.onchange();m.source.onchange()}
+      $("memoryFields").querySelector(".hint").textContent=active?
+        "为本次实验创建空白私有记忆。不会继承旧对话、创建 Worker 或启动心跳。":
+        "记忆由独立的 Luna · Low 管理。直接提问时会额外调用，可按需查阅旧记录。";
+    }
+    m.save_profile.checked=false;
+    if(!p)return;
+    m.profile_name.value="";m.profile_prompt.value=p.prompt||"";
+    m.profile_preferences.checked=!!p.preferences;m.profile_project_docs.checked=!!p.project_docs;
+    m.profile_chat.checked=!!p.chat;m.profile_web_search.checked=!!p.web_search;
+    m.profile_skills.value=(p.skills||[]).join(", ");m.profile_mcp.value=(p.mcp||[]).join(", ");
+    m.profile_model.value=p.model||"";m.profile_effort.value=p.effort||"high";
+    m.save_profile.onchange();
+  };
+  const describe=()=>{
+    const keep=m.profile_preferences.checked||m.profile_chat.checked||m.profile_web_search.checked||
+      m.profile_skills.value.trim()||m.profile_mcp.value.trim()||m.withMemory?.checked;
+    $("trialMode").textContent=keep?"当前配置会保留本会话的上下文，Codex 可能提供内置工具。":
+      "每题从空白开始，不带工具。可在记录页回看历史。";
+  };
+  choice.onchange=()=>{render();describe()};
+  $("profileFields").oninput=describe;
+  if(m.withMemory)m.withMemory.addEventListener("change",describe);
+  m.save_profile.onchange=()=>{
+    m.profile_name.parentElement.hidden=m.profile_name.disabled=!m.save_profile.checked;
+    if(m.save_profile.checked)m.profile_name.focus();
+  };
+  render();
+}
+
 function create(owner){
   const title=owner?"为「"+owner.name+"」新建 Worker":"新建 Agent";
   const note=owner?'<p class="hint">独立保存对话，首次接入或收到任务时启动。负责人可以持续派发任务。</p>':"";
+  const presets=data.supports_profiles?data.profiles:null;
+  const editor=presets?profileEditor(presets):"";
   const memory=!owner&&data.supports_memory?`
     <section class="watchOptions">
       <label><input type="checkbox" name="withMemory">♡ KoKoRo · 长期记忆</label>
@@ -340,12 +447,17 @@ function create(owner){
         <label hidden id="heartField">间隔（分钟）<input name="interval" type="number" min="1" max="525600" value="30" disabled required></label>
       </fieldset>
     </section>`:"";
-  show(title,'<label>名称<input name="name" placeholder="例如 dev、设计、测试" maxlength="32" required autofocus autocomplete="off"></label>'+note+memory,"创建",async v=>{
+  show(title,'<label>名称<input name="name" placeholder="例如 dev、设计、测试" maxlength="32" required autofocus autocomplete="off"></label>'+note+editor+memory,"创建",async v=>{
     const name=v.name.trim();
     if(data.agents.some(a=>a.name===name))throw Error("此名称已存在");
-    const memory=v.withMemory&&!owner?{worker:!!v.withWorker,source:v.source||null,identity:v.identity,effort:v.effort,
-      heartbeat:v.withHeartbeat?Number(v.interval):0}:undefined;
-    const a=await api({action:owner?"worker":"create",owner_sid:owner?.sid,name,memory});
+    const config=profileSubmission(presets);
+    if(v.withMemory&&!owner){
+      config.memory=config.profile?{worker:false}:{
+        worker:!!v.withWorker,source:v.source||null,identity:v.identity,effort:v.effort,
+        heartbeat:v.withHeartbeat?Number(v.interval):0
+      };
+    }
+    const a=await api({action:owner?"worker":"create",owner_sid:owner?.sid,name,...config});
     $("search").value="";
     if(owner){folded.delete(owner.sid);return}
     await choose(a.sid);
@@ -356,6 +468,7 @@ function create(owner){
     m.source.onchange=()=>{$("inheritNote").hidden=!m.source.value};
     m.withHeartbeat.onchange=()=>{$("heartField").hidden=m.interval.disabled=!m.withHeartbeat.checked};
   }
+  if(presets)bindProfileEditor(presets);
 }
 function incarnate(a){
   show("创建分身 · "+a.name,`<label>分身名称<input id="incarnateName" name="new_name" maxlength="32" required autofocus autocomplete="off"></label>

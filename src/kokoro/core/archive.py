@@ -12,6 +12,7 @@ from pathlib import Path
 
 from kokoro.codex.session_export import Conversation
 from kokoro.core import decision as twins
+from kokoro.core import profiles
 from kokoro.errors import RequestError
 
 
@@ -202,6 +203,8 @@ class Archive:
                     raise RequestError("清单中的名称、版本或 SID 无效")
                 if m.get("parent_sid") is not None and not re.fullmatch("[a-f0-9]{32}", m["parent_sid"]):
                     raise RequestError("分叉来源 SID 无效")
+                if m.get("profile") is not None:
+                    raise RequestError("实验会话须随原 Space 恢复，不可单独导入日常环境")
                 owner = m.get("owner_sid")
                 if owner is not None and (
                     not re.fullmatch("[a-f0-9]{32}", owner) or owner == m["sid"] or m.get("parent_sid")
@@ -266,13 +269,13 @@ class Archive:
                 self.errors[name] = str(exc)
         self.sync(force=True)
 
-    def link(self, name, tid, filename, importing=False):
+    def link(self, name, tid, filename, importing=False, private=None):
         if not re.fullmatch(r"[a-f0-9-]{36}", tid):
             raise RequestError("无效 thread ID")
         match = re.fullmatch(r"rollout-(\d{4})-(\d\d)-(\d\d)T[0-9-]+-" + tid + r"\.jsonl", filename)
         if not match:
             raise RequestError("请保留 Codex 原生 rollout 文件名")
-        private = self.s.home / "sessions"
+        private = private or self.s.home / "sessions"
         public = self.agents / name / filename
         native = private.joinpath(*match.groups(), filename)
         if not native.exists() and not importing:
@@ -372,6 +375,8 @@ class Archive:
 
     def bind(self, a):
         name, tid = a["name"], a["thread"]
+        if profiles.stateless(a):
+            tid = None  # transient thread ID is routing state, not a portable rollout
         path = folder(self.agents / name)
         manifest = path / "manifest.json"
         m = json.loads(manifest.read_text()) if manifest.exists() else {}
@@ -381,11 +386,11 @@ class Archive:
         meta = {}
         if tid:
             if not filename:
-                src = next((self.s.home / "sessions").glob(f"*/*/*/rollout-*-{tid}.jsonl"), None)
+                src = next(profiles.sessions(self.s, a).glob(f"*/*/*/rollout-*-{tid}.jsonl"), None)
                 if not src:
                     raise RequestError("找不到原生会话文件")
                 filename = src.name
-            self.link(name, tid, filename)
+            self.link(name, tid, filename, private=profiles.sessions(self.s, a))
             meta = self.rollouts[tid].meta
             if a["parent_sid"] and tid not in self.inherited:
                 self.inherited[tid] = self.base_messages(meta)
@@ -394,6 +399,7 @@ class Archive:
             manifest,
             dict(
                 version=1,
+                **({"profile": json.loads(a["profile"])} if a["profile"] else {}),
                 name=name,
                 sid=a["sid"],
                 thread_id=tid,

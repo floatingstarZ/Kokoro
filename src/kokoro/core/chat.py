@@ -5,7 +5,7 @@ import time
 
 from websockets.exceptions import ConnectionClosed
 
-from kokoro.core import chat_activity, chat_focus, subscriptions
+from kokoro.core import chat_activity, chat_focus, profiles, subscriptions
 from kokoro.errors import Conflict, RequestError
 from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import uid
@@ -108,6 +108,8 @@ def selected(data):
 
 def eligible(s, sid):
     agent = s.by_sid(sid)
+    if not profiles.enabled(agent, "chat"):
+        raise Conflict("该实验未启用聊天")
     if s.scope and agent["owner_sid"]:
         raise Conflict("被动实验 Worker 不参与聊天")
     if agent["closed_at"] or agent["patrol_sid"]:
@@ -301,10 +303,10 @@ def deliver(s, room, post, sender, body, targets, kind):
     prompt = header(room, sender) + "\n" + body
     for t in targets:
         active = None
+        client = s.connection(t)
         if (
             kind == "urgent"
-            and s.client
-            and s.client.connected
+            and client and client.connected
             and t["thread"] in s.loaded
             and not t["decision_sid"]
         ):
@@ -394,7 +396,7 @@ def steer(s, target, post, active, prompt):
     # Persist the delivery attempt before RPC. A lost acknowledgement must not replay the task.
     mode = "unknown"
     try:
-        result = s.client.request(
+        result = s.connection(target).request(
             "turn/steer",
             dict(threadId=target["thread"], expectedTurnId=active["turn"], input=[dict(type="text", text=prompt)]),
         )

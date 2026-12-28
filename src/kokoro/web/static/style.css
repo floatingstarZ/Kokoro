@@ -340,6 +340,7 @@ header,#current{gap:6px}
 .bubble details[open]{max-height:40vh;overflow:auto;white-space:pre-wrap}
 
 .workerBadge{font-size:10px;font-weight:600;color:var(--mint);background:#66deb314;border-radius:4px;padding:0 4px}
+.profileBadge{font-size:10px;font-weight:600;color:#d7b8ff;background:#b88aff20;border-radius:4px;padding:0 4px;white-space:nowrap}
 .branches:not(.deep)>.node.worker{--wire:var(--mint)}
 .worker>.agent-row .origin,.parentLink.owner{color:var(--mint)}
 
@@ -961,6 +962,26 @@ main:has(#historyPane:not([hidden])) #goalBar{display:none}
 #memoryFields select,#memoryFields textarea{width:100%;max-width:100%;min-width:0}
 #memoryFields .hint{margin:0;line-height:1.5}
 #memoryFields label:has(textarea),#memoryFields label:has(select){display:grid;gap:5px}
+#dialog:has(.profileOptions){width:min(520px,95vw)}
+.profileOptions label,.profileOptions input,.profileOptions select,.profileOptions textarea{margin:0}
+.profileOptions label:has(input[type=checkbox]){display:flex;align-items:center;gap:7px}
+.profileOptions input[type=checkbox]{width:auto;accent-color:var(--accent)}
+#profileFields{display:grid;gap:10px}
+#profileFields[hidden]{display:none}
+#profileFields>label:has(textarea),#profileFields>label:has(input:not([type=checkbox])){display:grid;gap:5px}
+#profileFields textarea,#profileFields input:not([type=checkbox]){width:100%;min-width:0}
+.profileOptions{display:grid;gap:7px;margin-top:12px;padding:10px 12px;border:1px solid #ffffff16;border-radius:12px;background:#ffffff05}
+.profileOptions>label{display:grid;gap:5px}
+.profileOptions .hint{margin:0;line-height:1.45}
+.profileChecks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
+.profilePair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.profilePair label{display:grid;gap:5px}
+.profileSummary{max-height:65dvh;overflow:auto}
+.profileSummary> b{display:block;color:var(--accent);margin:0 0 8px}
+.profileSummary dl{grid-template-columns:minmax(76px,.35fr) minmax(0,1fr)}
+.profileSummary dd{white-space:pre-wrap;overflow-wrap:anywhere}
+#fields:has(.profileOptions){max-height:70dvh;overflow:auto}
+@media(max-width:420px){.profileChecks,.profilePair{grid-template-columns:1fr}}
 #modal:has(#incarnateName){overflow-wrap:anywhere}
 #modal:has(#incarnateName) .hint{padding:0;line-height:1.6}
 

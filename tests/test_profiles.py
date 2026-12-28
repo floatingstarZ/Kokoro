@@ -1,0 +1,199 @@
+"""Agent and worker profiles, using isolated Space instances and fake transports."""
+
+import json
+import os
+import queue
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from kokoro.core import agent_tools, chat, experiment, profiles
+from kokoro.core.space import Space
+from kokoro.errors import Conflict, RequestError
+
+
+class ProfileTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                HOME=str(self.root),
+                KOKORO_SPACES=str(self.root / "spaces"),
+                KOKORO_NATIVE_HOME=str(self.root / "native"),
+                KOKORO_CODEX="codex",
+            )
+        )
+        self.s = Space(self.root)
+        self.addCleanup(lambda: self.s.close())
+
+    def create(self, name="Trial", profile="Clean", **fields):
+        return self.s.action(dict(action="create", name=name, profile=profile, **fields))
+
+    def test_daily_and_saved_worker(self):
+        s = self.s
+        owner = self.create("Owner", None)
+        self.assertIsNone(owner["profile"])
+        self.assertIn("kokoro-preferences", s.thread_options("Owner")["developerInstructions"])
+        preset = dict(profiles.CLEAN, name="Lab", prompt="private prompt")
+        self.create(profile=preset, save_profile=True)
+        agent = s.action({"action": "worker", "name": "Control", "profile": "Lab"}, sender="Owner")
+        self.assertEqual(agent["owner_sid"], owner["sid"])
+        self.assertEqual(json.loads(agent["profile"]), preset)
+        self.assertNotIn("private prompt", json.dumps(s.action({"action": "list"}, sender="Owner")))
+        self.assertIn(preset, s.snapshot("Trial")["profiles"])
+        with self.assertRaises(Conflict):
+            self.create("Duplicate", preset, save_profile=True)
+        self.assertIsNone(s.one("SELECT sid FROM agents WHERE name='Duplicate'"))
+        with self.assertRaises(Conflict):
+            self.create("Trial", None)
+        s.sessions.rename(agent["sid"], "Renamed")
+        self.assertEqual(s.agent("Renamed")["profile"], agent["profile"])
+
+    def test_bad_profiles_never_downgrade_to_daily(self):
+        for p in (
+            "Missing",
+            {},
+            dict(profiles.CLEAN, preferences=1),
+            dict(profiles.CLEAN, mcp=["unknown"]),
+            dict(profiles.CLEAN, skills=["kokoro-preferences"]),
+            dict(profiles.CLEAN, skills=["../a"]),
+            dict(profiles.CLEAN, mcp=["kokoro_memory"]),
+            dict(profiles.CLEAN, extra=True),
+        ):
+            with self.subTest(profile=p), self.assertRaises(RequestError):
+                self.create(profile=p)
+        with self.assertRaises(RequestError):
+            self.create(memory={"worker": False})
+        with self.assertRaises(RequestError):
+            self.create(profile="Researcher", memory={"worker": False, "heartbeat": 1})
+        self.assertFalse(self.s.agents())
+
+    def test_no_backdoors_through_terminal_chat_or_fork(self):
+        a = self.create()
+        with self.assertRaises(RequestError):
+            self.s.terminal(a["sid"], 80, 24)
+        with self.assertRaises(RequestError):
+            self.s.sessions.fork(a, "Branch", None)
+        with self.assertRaises(RequestError):
+            agent_tools.handle(self.s, a, {"action": "compact"})
+        with self.assertRaises(Conflict):
+            chat.eligible(self.s, a["sid"])
+        self.assertIsNone(self.s.client)
+
+    def test_clean_dispatch_and_transcript(self):
+        s = self.s
+        self.create("Owner", None)
+        a = s.action(
+            {"action": "worker", "owner_sid": s.agent("Owner")["sid"], "name": "Trial", "profile": "Clean"}
+        )
+        (self.root / "AGENTS.md").write_text("must not load")
+        seen = []
+
+        def server(space, row):
+            client = Mock(connected=True, events=queue.SimpleQueue(), experiment_skills=[], cwd=self.root / "tmp")
+
+            def request(method, params):
+                if method == "thread/start":
+                    self.assertEqual(params["baseInstructions"], "")
+                    self.assertEqual(params["developerInstructions"], "")
+                    self.assertEqual(params["environments"], [])
+                    self.assertEqual(params["dynamicTools"], [])
+                    self.assertTrue(params["ephemeral"] and params["isolatedDynamicTools"])
+                    return {
+                        "thread": {"id": "trial-" + str(len(seen)), "ephemeral": True, "environments": []},
+                        "isolatedDynamicTools": True,
+                        "model": "gpt-6-luna",
+                        "reasoningEffort": "high",
+                    }
+                self.assertEqual(method, "turn/start")
+                seen.append(params["input"])
+                return {"turn": {"id": "turn-" + str(len(seen))}}
+
+            client.request.side_effect = request
+            return client
+
+        with patch.object(experiment, "start", side_effect=server):
+            for i in range(2):
+                with s.db:
+                    s.enqueue(str(i), "Trial", "Owner", "task" + str(i), None, 1)
+                s.tick()
+                self.assertEqual(seen[i], [{"type": "text", "text": "task" + str(i)}])
+                with s.db:
+                    s.db.execute("UPDATE messages SET state='completed',output='ok' WHERE id=?", (str(i),))
+                s.tick()
+                self.assertNotIn(a["sid"], s.experiments)
+        self.assertEqual(len(s.snapshot("Trial")["messages"]), 2)
+        logs = (s.archive.agents / "Trial" / "experiment.jsonl").read_text().splitlines()
+        self.assertEqual(
+            [(json.loads(r)["message"], json.loads(r)["thread"]) for r in logs],
+            [("0", "trial-0"), ("1", "trial-1")],
+        )
+        self.assertIsNone(s.client)
+
+    def test_unsupported_server_stops_before_turn(self):
+        self.create()
+        c = Mock(cwd=self.root, events=queue.SimpleQueue())
+        c.request.return_value = {"thread": {"id": "x"}}
+        with patch.object(experiment, "start", return_value=c):
+            self.s.enqueue("msg", "Trial", "user", "sample", None, 0)
+            self.s.tick()
+        self.assertEqual(self.s.one("SELECT state FROM messages WHERE id='msg'")[0], "failed")
+        self.assertEqual([call.args[0] for call in c.request.call_args_list], ["thread/start"])
+        self.assertIsNone(self.s.client)
+
+    def test_whitelist_and_secrets(self):
+        config = self.s.home / "config.toml"
+        config.write_text('[mcp_servers.lab]\ncommand="test"\nargs=["private-token"]\n')
+        p = dict(profiles.RESEARCH, mcp=["lab"], project_docs=True)
+        a = self.create(profile=p)
+        (self.root / "AGENTS.md").write_text("explicit")
+        c = Mock(cwd=self.root, experiment_skills=[])
+        args = experiment.options(self.s, a, c)
+        self.assertEqual(args["developerInstructions"], "explicit")
+        self.assertEqual(args["config"]["web_search"], "live")
+        self.assertEqual(args["config"]["mcp_servers.lab"]["args"], ["private-token"])
+        log = experiment.manifest(a, args, {"thread": {"id": "t"}}, c)
+        self.assertEqual(log["mcp"], ["lab"])
+        self.assertNotIn("private-token", json.dumps(log))
+        config.write_text("[mcp_servers.lab]\nenabled=false\n")
+        with self.assertRaises(RequestError):
+            experiment.options(self.s, a, c)
+
+    def test_mismatched_native_skill_inventory_is_rejected(self):
+        c = Mock(cwd=self.root)
+        c.request.return_value = {"data": [{"skills": [{"enabled": True, "path": "/extra", "name": "foreign"}]}]}
+        with self.assertRaises(RequestError):
+            experiment.restrict_skills(c, set(), self.root)
+
+    def test_daily_disconnect_does_not_cancel_experiment(self):
+        self.create("DailyAgent", None)
+        trial = self.create()
+        s = self.s
+        with s.db:
+            for name in ("DailyAgent", "Trial"):
+                s.enqueue(name, name, "user", "hello", None, 0)
+            s.db.execute("UPDATE messages SET state='running'")
+        client = Mock(events=queue.SimpleQueue(), connected=True)
+        s.experiments[trial["sid"]] = client
+        s.lost()
+        self.assertEqual(
+            dict(s.db.execute("SELECT name,state FROM messages")), {"DailyAgent": "unknown", "Trial": "running"}
+        )
+        client.connected = False
+        s.drain()
+        self.assertEqual(s.one("SELECT state FROM messages WHERE name='Trial'")[0], "unknown")
+        self.assertFalse(s.experiments)
+        client.disconnect.assert_called_once()
+
+    def test_reopen_and_reuse_template(self):
+        preset = dict(profiles.CLEAN, name="Control", prompt="one")
+        self.create(profile=preset, save_profile=True)
+        self.s.close()
+        self.s = Space(self.root)
+        self.assertFalse(self.s.archive.errors)
+        self.assertEqual(json.loads(self.create("Again", "Control")["profile"]), preset)
+        edited = self.create("Edited", dict(preset, prompt="two"))
+        self.assertEqual(json.loads(edited["profile"])["name"], "Custom")
+        self.assertEqual(json.loads(self.s.agent("Trial")["profile"]), preset)

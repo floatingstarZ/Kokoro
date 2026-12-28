@@ -112,9 +112,9 @@ def track(s, room, post):
 
 def push(s):
     """A known rejection keeps the queue. Lost acknowledgements must not trigger a second turn."""
-    if not s.client or not s.client.connected:
+    if not s.experiments and (not s.client or not s.client.connected):
         return
-    rows = s.rows("""SELECT f.*,a.thread,r.title,p.author,p.body,p.ts,p.reply,b.turn,b.name
+    rows = s.rows("""SELECT f.*,a.thread,a.profile,r.title,p.author,p.body,p.ts,p.reply,b.turn,b.name
         FROM chat_feed f JOIN agents a ON a.sid=f.sid
         JOIN members m ON m.room=f.room AND m.sid=f.sid AND f.post>m.joined_after
         JOIN rooms r ON r.id=f.room JOIN posts p ON p.id=f.post AND p.room=f.room
@@ -124,6 +124,9 @@ def push(s):
         ORDER BY f.post""", bool(s.scope))
     for row in rows:
         room,sid,post,job = row['room'],row['sid'],row['post'],row['job']
+        client = s.connection(row)
+        if not client or not client.connected:
+            continue
         args = room,sid,post
         with s.db:
             if job and not s.one("SELECT 1 FROM messages WHERE id=? AND state='queued'",job):
@@ -159,7 +162,7 @@ def push(s):
             s.db.execute("INSERT INTO chat_steer_pending VALUES(?,?,?)", (post, sid, row["active"]))
         mode = "unknown"
         try:
-            result = s.client.request("turn/steer", dict(threadId=row["thread"], expectedTurnId=row["turn"],
+            result = client.request("turn/steer", dict(threadId=row["thread"], expectedTurnId=row["turn"],
                                       input=[dict(type="text", text=text)]))
             if isinstance(result, dict) and result.get("turnId") == row["turn"]:
                 mode = "accepted"

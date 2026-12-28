@@ -243,7 +243,10 @@ def main():
     chat_tools(commands)
     team_tools(commands)
     commands.add_parser("list", help="查看自己、所有会话和定时器")
-    commands.add_parser("create", help="创建或查找会话").add_argument("name")
+    for op, help_text in (("create", "创建或查找会话"), ("worker", "创建或找回自己的 Worker")):
+        command = commands.add_parser(op, help=help_text)
+        command.add_argument("name")
+        command.add_argument("--profile", help="新建隔离会话，使用 Clean、Researcher 或已保存的实验预设")
     twin = commands.add_parser("kokoro", help="为自己创建并命名 KoKoRo 决策分身")
     twin.add_argument("name")
     twin.add_argument("--goal", help="创建后直接推进此目标")
@@ -254,7 +257,6 @@ def main():
     accept = commands.add_parser("goal-accept", help="KoKoRo 根据当前 Worker 的回信验收一项成果")
     accept.add_argument("title")
     accept.add_argument("evidence")
-    commands.add_parser("worker", help="创建或找回自己的 Worker").add_argument("name")
     commands.add_parser("workers", help="列出自己的 Worker")
     commands.add_parser("release", help="解除自己的 Worker 关联，保留会话").add_argument("name")
     grant = commands.add_parser("observe", help="实验负责人授权观察自己的 Worker")
@@ -369,7 +371,9 @@ def main():
         elif count is not None or focus is not None or minutes is not None or offline:
             parser.error("--count、--focus、--patrol 和 --no-search 需要 --goal")
     worker = args["action"] in ("worker", "workers", "release") or args.get("worker")
-    space = call("list") if worker or args.get("return_result") else {}
+    space = call("list") if worker or args.get("return_result") or args.get("profile") else {}
+    if args.get("profile") and not space.get("supports_profiles"):
+        raise SystemExit("当前 runner 不支持实验 Profile，未创建会话。")
     if worker and not space.get("supports_workers"):
         raise SystemExit("当前 runner 不支持 Worker，请待空闲后重启 KoKoRo Web。")
     if args.get("return_result") and not space.get("supports_return_result"):

@@ -87,7 +87,7 @@ function statusLabel(a,header){
   if(a.worker_paused && a.active_id)extras.push("后续派工已暂停");
   if(a.started)extras.push(durationSince(a.started));
   if(a.queued)extras.push(a.queued+" 条排队");
-  if(header && !a.closed_at && a.terminal!=="exited")extras.push("终端"+terminals[a.terminal]);
+  if(header && !a.profile && !a.closed_at && a.terminal!=="exited")extras.push("终端"+terminals[a.terminal]);
   else if(!extras.length && a.state==="idle"){
     if(a.terminal==="background")extras.push("后台");
   }
@@ -99,9 +99,10 @@ function status(a,header=false){
     a.memory?'<span class="workerBadge">♡ KoKoRo</span>':
     a.patrol_sid?'<span class="patrolBadge">'+icon("clock")+'巡检</span>':
     a.owner_sid&&!header?'<span class="workerBadge">Worker</span>':"";
+  const profile=a.profile?`<span class="profileBadge" title="实验配置：${esc(a.profile.name||"自定义")}">实验 · ${esc(a.profile.name||"自定义")}</span>`:"";
   // Ticks edit text in place. A new start must invalidate replace() even at the same displayed age.
   const clock=a.started?` data-running="${esc(a.sid)}" data-started="${esc(a.started)}"`:"";
-  return `<small${clock}>${badge}<i class="dot ${esc(a.state)}"></i>${esc(statusLabel(a,header))}</small>`;
+  return `<small${clock}>${profile}${badge}<i class="dot ${esc(a.state)}"></i>${esc(statusLabel(a,header))}</small>`;
 }
 const bytes=n=>n>=1e12?(n/1e12).toFixed(2)+" TB":n>=1e9?(n/1e9).toFixed(1)+" GB":Math.round(n/1e6)+" MB";
 function sparkline(samples){
@@ -171,6 +172,7 @@ function render(){
   $("views").hidden=$("closeSession").hidden=!a||closed;
   $("interrupt").hidden=!a?.active_id||closed;
   $("reopen").hidden=!closed;
+  $("toCLI").disabled=!!a?.profile;
   $("toCLI").classList.toggle("chosen",inCLI);
   $("toLog").classList.toggle("chosen",!inCLI);
   $("console").hidden=!a||!inCLI;
@@ -299,7 +301,7 @@ async function refresh(poll=false){
     }
     const a=current();
     // Skip xterm entirely for occupied sessions, including on older runners.
-    if(a?.closed_at||(!cli.socket&&a?.terminal==="attached")){
+    if(a?.profile||a?.closed_at||(!cli.socket&&a?.terminal==="attached")){
       if(cli.term)cli.close();
       if(inCLI){inCLI=false;return refresh();}
     }

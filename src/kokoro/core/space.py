@@ -1,4 +1,4 @@
-"""One workdir, one local Codex process, one durable queue for people, agents and timers."""
+"""One durable queue, a shared daily Codex process and optional isolated trials."""
 
 import hashlib
 import json
@@ -14,17 +14,38 @@ from pathlib import Path
 
 from kokoro.codex.capture import Capture
 from kokoro.codex.client import Codex
-from kokoro.core import agent_tools, attention, chat, chat_activity, decision, delivery, heartbeat, patrol, rework, team_scope
+from kokoro.core import (
+    agent_tools,
+    attention,
+    chat,
+    chat_activity,
+    decision,
+    delivery,
+    experiment,
+    heartbeat,
+    long_memory,
+    patrol,
+    profiles,
+    rework,
+    team_scope,
+)
 from kokoro.core.alignment import Alignment
 from kokoro.core.archive import Archive
 from kokoro.core.history import apply_live, inherited_prefix
 from kokoro.core.replies import Replies
 from kokoro.core.sessions import Sessions
-from kokoro.core import long_memory
 from kokoro.core.subagents import NativeStars
 from kokoro.core.triggers import Triggers
 from kokoro.errors import Conflict, RequestError, SessionMissing
-from kokoro.runtime import LOCAL_CODE, SHARED, WEB_VERSION, machine_dir, prepare_workspace, public_dir, uid
+from kokoro.runtime import (
+    LOCAL_CODE,
+    SHARED,
+    WEB_VERSION,
+    machine_dir,
+    prepare_workspace,
+    public_dir,
+    uid,
+)
 
 
 def _goal_summary(goal):
@@ -91,6 +112,7 @@ class Space:
             CREATE TABLE IF NOT EXISTS definitions(
             id TEXT PRIMARY KEY,file TEXT UNIQUE,enabled INTEGER,body TEXT);
             CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, sid TEXT UNIQUE, thread TEXT UNIQUE);
+            CREATE TABLE IF NOT EXISTS profiles(name TEXT PRIMARY KEY, body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS team_scope(lead TEXT PRIMARY KEY, observer TEXT);
             CREATE TABLE IF NOT EXISTS peer_keys(
                 sid TEXT, request_id TEXT, signature TEXT, receipt TEXT, PRIMARY KEY(sid,request_id));
@@ -125,7 +147,7 @@ class Space:
             "agents": dict(parent_sid="TEXT", observer_sid="TEXT", owner_sid="TEXT", decision_sid="TEXT", goal="TEXT",
                            patrol_sid="TEXT", patrol_due="REAL", naming_id="TEXT", closed_at="REAL",
                            pinned="INTEGER DEFAULT 0", worker_paused="INTEGER NOT NULL DEFAULT 0",
-                           worker_model="TEXT", worker_effort="TEXT", memory="TEXT"),
+                           worker_model="TEXT", worker_effort="TEXT", memory="TEXT", profile="TEXT"),
             "messages": dict(retire="INTEGER", rework="TEXT", decision="TEXT", started="REAL", sender_sid="TEXT",
                              target_sid="TEXT", reply_to="TEXT", return_result="INTEGER DEFAULT 0"),
             "heartbeats": dict(expires_at="REAL"),
@@ -149,6 +171,7 @@ class Space:
         self.chat_signals = {}
         self.client = None
         self.loaded = set()
+        self.experiments = {}
         self.approvals = {}
         self.terminals = {}
         self.live = {}
@@ -170,15 +193,39 @@ class Space:
     def one(self, query, *args):
         return self.db.execute(query, args).fetchone()
 
+    def connection(self, row, *, start=False):
+        """Only daily sessions share Codex configuration and native terminals."""
+        if not row["profile"]:
+            if start:
+                self.connect()
+            return self.client
+        sid = row["sid"]
+        if start and sid not in self.experiments:
+            self.experiments[sid] = experiment.start(self, row)
+        return self.experiments.get(sid)
+
+    def stop_experiment(self, row):
+        client = self.experiments.pop(row["sid"], None)
+        if client:
+            self.loaded.discard(row["thread"])
+            self.approvals.pop(row["name"], None)
+            client.disconnect()
+
     def lost(self):
         for terminal in self.terminals.values():
             terminal.close()
         self.terminals.clear()
-        self.loaded.clear()
-        self.approvals.clear()
-        self.live.clear()
+        if self.experiments:
+            for row in self.rows("SELECT name,thread FROM agents WHERE profile IS NULL"):
+                self.loaded.discard(row["thread"])
+                self.approvals.pop(row["name"], None)
+        else:
+            self.loaded.clear()
+            self.approvals.clear()
+            self.live.clear()
         with self.db:
-            self.db.execute("UPDATE messages SET state='unknown' WHERE state IN ('sending','running')")
+            self.db.execute("""UPDATE messages SET state='unknown' WHERE state IN ('sending','running')
+                AND (? OR name IN (SELECT name FROM agents WHERE profile IS NULL))""", (not self.experiments,))
 
     def connect(self):
         if self.client and self.client.connected:
@@ -252,28 +299,31 @@ class Space:
             raise RequestError(self.archive.errors[name])
         if row["closed_at"]:
             raise Conflict("会话已关闭，请先重新打开")
-        self.connect()
-        tid = row["thread"]
+        client = self.connection(row, start=True)
+        tid = None if profiles.stateless(row) else row["thread"]
         if tid in self.loaded:
             return tid
-        args = self.thread_options(name)
+        args = experiment.options(self, row, client) if row["profile"] else self.thread_options(name)
         if tid:
             # Keep history off the shared control socket. Each CLI reads its own
             # turns over a separate connection when attached.
-            result = self.client.request("thread/resume", dict(threadId=tid, excludeTurns=True, **args))
+            result = client.request("thread/resume", dict(threadId=tid, excludeTurns=True, **args))
             if result["thread"]["id"] != tid:
                 raise RequestError("恢复的线程 ID 不匹配")
             if not result["thread"].get("name"):
                 # Imported threads may lack a native name and get auto-titled on first input.
-                self.client.request("thread/name/set", dict(threadId=tid, name=name))
+                client.request("thread/name/set", dict(threadId=tid, name=name))
         else:
-            result = self.client.request("thread/start", args)
+            result = client.request("thread/start", args)
             tid = result["thread"]["id"]
-            # A blank thread needs a durable rollout before the native CLI can resume it.
-            self.client.request("thread/name/set", dict(threadId=tid, name=name))
+            if not args.get("ephemeral"):
+                client.request("thread/name/set", dict(threadId=tid, name=name))
+            self.loaded.discard(row["thread"])
             with self.db:
                 self.db.execute("UPDATE agents SET thread=? WHERE name=?", (tid, name))
         self.archive.bind(self.agent(name))
+        if row["profile"]:
+            client.experiment_manifest = experiment.manifest(row, args, result, client)
         self.archive.emit("agent.resumed" if row["thread"] else "agent.started", name, thread_id=tid)
         self.loaded.add(tid)
         self.archive.next_sync = 0
@@ -330,7 +380,7 @@ class Space:
             self.drain()
             if client is not self.client or not client.connected:
                 raise RequestError("终端已断开，请重新连接")
-            if not self.one("SELECT 1 FROM agents WHERE thread=? AND closed_at IS NULL", params["threadId"]):
+            if not self.one("SELECT 1 FROM agents WHERE thread=? AND closed_at IS NULL AND profile IS NULL", params["threadId"]):
                 raise Conflict("会话已关闭或已删除")
             if self.one("""SELECT 1 FROM agents a JOIN messages m ON m.target_sid=a.sid
                             WHERE a.thread=? AND m.timer_id='native-compact' AND m.state='sending'""", params["threadId"]):
@@ -347,7 +397,10 @@ class Space:
         from kokoro.codex.native_pty import NativePTY, terminal_socket
 
         with self.lock:
-            name = self.by_sid(sid)["name"]
+            row = self.by_sid(sid)
+            if row["profile"]:
+                raise RequestError("隔离实验仅支持记录模式")
+            name = row["name"]
             tid = self.load(name)
             if not self.client.terminal_server:
                 self.client.terminal_server, self.client.terminal_url = terminal_socket(self.client, self.native_start)
@@ -394,6 +447,8 @@ class Space:
             row["decision_name"] = names.get(row["decision_sid"])
             row["patrol_name"] = names.get(row["patrol_sid"])
             seconds = row.pop("heartbeat_seconds", None)
+            if row.get("profile"):
+                row["profile"] = json.loads(row["profile"])
             if row.get("memory"):
                 profile = json.loads(row["memory"])
                 row["memory"] = {k: profile[k] for k in ("count", "source", "effort")}
@@ -557,11 +612,13 @@ class Space:
             supports_team_scope=True,
             supports_decisions=True,
             supports_memory=True,
+            supports_profiles=not self.scope,
             supports_patrol=True,
         )
 
     def _snapshot(self, name, selected, revision, panel, history_version, reply, pending):
         overview = self._overview(pending, revision)
+        overview["profiles"] = profiles.catalog(self)
         agents = overview["agents"]
         # Native prefixes can outlive an intermediate agent and its parent SID link.
         for agent in agents:
@@ -660,7 +717,12 @@ class Space:
         if isinstance(op, str) and op.startswith("chat-"):
             return chat.handle(self, data, sender)
         if op == "list":
-            return dict(self._overview(self._pending()), self=sender, supports_return_result=True, supports_team=True)
+            overview = self._overview(self._pending())
+            if sender != "user":
+                for entry in overview["agents"]:
+                    if entry["profile"]:
+                        entry["profile"] = {"name": entry["profile"]["name"]}
+            return dict(overview, self=sender, supports_return_result=True, supports_team=True)
         if op == "team-scope" and sender == "user":
             return team_scope.enable(self, data)
         if op == "team" and sender == "user":
@@ -675,6 +737,8 @@ class Space:
             return patrol.check(self, watcher, time.time(), manual=True)
         if op == "decision":
             source = self.by_sid(data.get("sid")) if sender == "user" else self.agent(sender)
+            if source["profile"]:
+                raise RequestError("实验配置不支持决策分身，请新建实验")
             if source["closed_at"]:
                 raise RequestError("请先重新打开主 Agent")
             if name is not None and not isinstance(name, str):
@@ -693,10 +757,14 @@ class Space:
                 auto_name=not name, request_id=key, goal=decision.goal_spec(data.get("goal")),
             )
         if op == "worker":
+            if data.get("memory") is not None:
+                raise RequestError("Worker 不支持独立长期记忆")
             owner = self.by_sid(data.get("owner_sid")) if sender == "user" else self.agent(sender)
             if owner["closed_at"]:
                 raise RequestError("请先重新打开负责该 Worker 的会话")
-            return self.sessions.create(name, owner_sid=owner["sid"])
+            profile = profiles.resolve(self, data, sender)
+            return self.sessions.create(name, owner_sid=owner["sid"], profile=profile,
+                                        save_profile=data.get("save_profile", False))
         if op == "release":
             worker = self.by_sid(data.get("sid")) if sender == "user" else self.agent(name)
             if worker["name"] != name or not worker["owner_sid"]:
@@ -783,11 +851,13 @@ class Space:
         if sender == "user" and op in ("rule", "toggle"):
             return self.triggers.change(data)
         if op == "create":
+            memory = None
             if data.get("memory") is not None:
                 if sender != "user" or self.scope:
                     raise RequestError("仅主人可创建有记忆的独立 Agent")
-                return self.sessions.create(name, memory=long_memory.settings(self, data["memory"]))
-            return self.sessions.create(name)
+                memory = long_memory.settings(self, data["memory"])
+            profile = profiles.resolve(self, data, sender, memory)
+            return self.sessions.create(name, memory=memory, profile=profile, save_profile=data.get("save_profile", False))
         if op == "cancel":
             tid = data.get("timer_id")
             if isinstance(tid, str) and tid.startswith("heartbeat-"):
@@ -874,7 +944,7 @@ class Space:
             if not approval or approval["token"] != data.get("token"):
                 raise Conflict("审批已失效")
             attention.approval_task(target, approval, attention.approval_turns(self))
-            self.client.answer(
+            self.connection(target).answer(
                 approval["id"], {"decision": "accept" if data.get("allow") is True else "decline"}
             )
             self.approvals.pop(name)
@@ -882,7 +952,7 @@ class Space:
             msg = self.one("SELECT turn FROM messages WHERE name=? AND id=? AND state='running'", name, data["id"])
             if not msg:
                 raise Conflict("任务已结束")
-            self.client.request("turn/interrupt", dict(threadId=target["thread"], turnId=msg["turn"]))
+            self.connection(target).request("turn/interrupt", dict(threadId=target["thread"], turnId=msg["turn"]))
         elif op == "drop":
             with self.db:
                 self.db.execute(
@@ -946,6 +1016,8 @@ class Space:
         if op == "timer" and (active["sender"] != "user" or active["timer_id"]):
             raise RequestError("转发或定时任务不能创建定时器")
         twin = self.agent(active["name"])
+        if (str(op).startswith("chat-") or op == "group-manage") and not profiles.enabled(twin, "chat"):
+            raise RequestError("该实验未启用聊天")
         if self.scope:
             result = team_scope.peer(self, twin, data)
             if result is not None:
@@ -1000,6 +1072,21 @@ class Space:
         return self.action(data, sender=active["name"], depth=active["depth"] + 1, reply_to=reply_to)
 
     def drain(self):
+        for sid, client in list(self.experiments.items()):
+            client.drain()
+            while not client.events.empty():
+                delivery.handle_event(self, client.events.get_nowait(), client)
+            if not self.one("SELECT 1 FROM messages WHERE target_sid=? AND state IN ('running','sending')", sid):
+                self.stop_experiment(self.by_sid(sid))
+            elif not client.connected:
+                row = self.by_sid(sid)
+                self.stop_experiment(row)
+                with self.db:
+                    self.db.execute(
+                        "UPDATE messages SET state='unknown' WHERE target_sid=? AND state IN ('running','sending')",
+                        (sid,),
+                    )
+                self.archive.emit("agent.crashed", row["name"])
         if self.client:
             self.client.drain()
             while not self.client.events.empty():
@@ -1007,7 +1094,7 @@ class Space:
             if not self.client.connected:
                 self.client.disconnect()
                 self.client = None
-                affected = [a for a in self.agents() if not a["closed_at"] and a["thread"] in self.loaded]
+                affected = [a for a in self.agents() if not a["profile"] and not a["closed_at"] and a["thread"] in self.loaded]
                 self.lost()
                 for agent in affected:
                     self.triggers.pending.append(("agent.crashed", agent["name"], None))
@@ -1041,6 +1128,8 @@ class Space:
 
     def close(self):
         with self.lock:
+            for sid in list(self.experiments):
+                self.stop_experiment(self.by_sid(sid))
             self.lost()
             if self.client:
                 self.client.disconnect()
