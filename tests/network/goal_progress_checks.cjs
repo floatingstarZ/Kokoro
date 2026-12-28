@@ -97,7 +97,7 @@ test("按团队与委托 ID 展示，同名、同文、普通失败或排队不�
   assert.equal(requests.filter(r=>r.action==="team").length,1);
   assert.ok(!requests.some(r=>r.action==="status"));
   await row("a1").click();
-  await page.getByText("a 的处理结论",{exact:true}).waitFor();
+  await page.locator("#resultReplies").getByText("a 的处理结论",{exact:true}).waitFor();
   assert.match(await page.innerText(".ruleDetail"),/逐笔核对[\s\S]*核对订单[\s\S]*a 的原始结果/);
   await page.click("#resultReplies button");
   await page.locator('#resultParent [data-result="a1"]').waitFor();
@@ -140,7 +140,7 @@ test("切换同名 Goal 时丢弃迟到的团队响应和旧记录，折叠后�
   await page.click("#cancel");
   await open("a");
   await row("a1").click();
-  await page.getByText("a 的处理结论",{exact:true}).waitFor();
+  await page.locator("#resultReplies").getByText("a 的处理结论",{exact:true}).waitFor();
   await slowRecord.fulfill({json:status("b1")});
   await poll();
   assert.doesNotMatch(await page.innerText("#dialog"),/海外|b 的/);
