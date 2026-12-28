@@ -55,6 +55,19 @@ def init(db):
             db.execute("UPDATE members SET caught=seen")
 
 
+def retire_notification(s, post, sid):
+    """Skip redundant group notifications. Preserve the separate DM delivery contract."""
+    s.db.execute(
+        """UPDATE messages SET state='cancelled'
+           WHERE id=(SELECT i.job FROM inbox i JOIN posts p ON p.id=i.post
+                     JOIN rooms r ON r.id=p.room WHERE i.post=? AND i.sid=?
+                     AND i.steered IS NULL AND r.title IS NOT NULL)
+             AND state='queued' AND turn IS NULL AND target_sid=?
+             AND (id GLOB 'chat-job-*' OR id GLOB 'chat-receipt-*')""",
+        (post, sid, sid),
+    )
+
+
 def number(value, low=1, high=2**53-1):
     if type(value) is not int or not low <= value <= high:
         raise RequestError("消息编号或范围无效")
@@ -183,7 +196,7 @@ def handle(s, sid, room, data):
     query, author = data.get("q", ""), data.get("author", "")
     if not all(isinstance(t, str) and len(t) <= 500 for t in (query, author)):
         raise RequestError("请输入有效的关键词或发言人")
-    for field in ("resolved", "mine"):
+    for field in ("resolved", "mine", "include_other"):
         if field in data and type(data[field]) is not bool:
             raise RequestError("筛选条件无效")
     before = number(data.get("before", 2**53), high=2**53)
@@ -212,6 +225,9 @@ def handle(s, sid, room, data):
     rows, folded = [], {}
     unread, goal = 0, None
     summary = mode in ("inbox", "catchup")
+    # The Web catch-up is a timeline. Keep the concise, folded view for CLI
+    # callers unless they explicitly request every incoming post.
+    timeline = mode == "catchup" and data.get("include_other", False)
     for key, p in reversed(posts.items()):
         topic = topics[p["root"]]
         unread += p["sid"] != sid and key > p["seen"]
@@ -229,6 +245,7 @@ def handle(s, sid, room, data):
                 raise RequestError("这不是你的待办")
             with s.db:
                 s.db.execute("INSERT OR IGNORE INTO chat_done VALUES(?,?)", (key, sid))
+                retire_notification(s, key, sid)
             return {"post": key}
         p.update(topic)
         if key >= p.get("change", 0):
@@ -239,7 +256,7 @@ def handle(s, sid, room, data):
             if not group or (group in ("updates", "other") and key <= cutoff):
                 continue
             p["count"] = 1
-            if group == "updates":
+            if group == "updates" and not timeline:
                 token = (p["room"], p["root"] if topic["count"] > 1 or len(p["body"]) > 176
                          else (p["sid"], p["body"]))
                 if token in folded:
@@ -247,6 +264,8 @@ def handle(s, sid, room, data):
                     continue
                 folded[token] = p
             buckets[group].append(p)
+            if timeline and group in ("updates", "other"):
+                rows.append(p)
         elif mode == "topics":
             if key == topic["latest"] and topic["resolved"] == data.get("resolved", topic["resolved"]):
                 rows.append(p)
@@ -257,7 +276,8 @@ def handle(s, sid, room, data):
                 not data.get("mine") or direct) and key > (since or 0):
             rows.append(p)
     if summary:
-        rows = buckets[category] if category else buckets["todo"] + buckets["waiting"] + buckets["updates"]
+        recent = rows if timeline else buckets["updates"]
+        rows = buckets[category] if category else buckets["todo"] + buckets["waiting"] + recent
     if "before" in data:
         if summary and not category:
             pos = next((i for i, p in enumerate(rows) if p["id"] == before), None)

@@ -228,6 +228,55 @@ class LocalLab(unittest.TestCase):
         self.assertEqual(s.history("Lead")[0]["state"], "cancelled")
         self.assertFalse(s.schedules())
 
+    def test_edit_heartbeat_text_preserves_phase_and_expiry(self):
+        s = self.space()
+        agent = s.sessions.create("Editor")
+        def edit(**fields):
+            return heartbeat.configure(s, agent, dict(action="heartbeat", **fields))
+        with self.assertRaises(RequestError):
+            edit(text="no schedule")
+        original = edit(seconds=10800, until="2090-01-02T08:00:00+08:00")
+        for invalid in (" ", "X"*4001, 7):
+            with self.assertRaises(RequestError):
+                edit(text=invalid)
+        self.assertEqual(edit(text="my own reminder"), dict(original, body="my own reminder"))
+        with s.db:
+            heartbeat.tick(s, original["due"])
+        self.assertEqual(s.history("Editor")[0]["body"], "【心跳】my own reminder")
+        with patch("kokoro.core.heartbeat.time.time", return_value=original["expires_at"]):
+            with self.assertRaises(RequestError):
+                edit(text="past deadline")
+
+    def test_heartbeat_end_is_checked_before_dispatch(self):
+        from datetime import datetime, timezone
+
+        s = self.space()
+        a = s.sessions.create("A")
+        b = s.sessions.create("B")
+
+        def pulse(agent, **fields):
+            return heartbeat.configure(s, agent, dict(action="heartbeat", seconds=60, **fields))
+
+        for bad in ("2030-02-01", "1999-01-01T01:00:00Z", 42):
+            with self.assertRaises(RequestError):
+                pulse(a, until=bad)
+        cutoff = datetime(2090, 1, 2, tzinfo=timezone.utc).timestamp()
+        pulse(a, until="2090-01-02T08:00:00+08:00")
+        self.assertEqual(pulse(a, text="changed")["expires_at"], cutoff)
+        pulse(b)
+        with s.db:
+            s.db.execute("UPDATE heartbeats SET due=? WHERE sid=?", (cutoff - 125, a["sid"]))
+            heartbeat.tick(s, cutoff - 1)
+            self.assertEqual(s.one("SELECT due FROM heartbeats WHERE sid=?", a["sid"])["due"], cutoff + 55)
+            heartbeat.tick(s, cutoff)
+        self.assertEqual(s.history("A")[0]["state"], "cancelled")
+        self.assertEqual(s.history("B")[0]["state"], "queued")
+        self.assertEqual([r["name"] for r in s.schedules()], ["B"])
+        pulse(a, until="2090-01-02T08:00:00+08:00")
+        with s.db:
+            heartbeat.tick(s, cutoff + 100)
+        self.assertEqual(len(s.history("A")), 1)
+
     def test_retire_failed_native_turn(self):
         s = self.space()
         a = s.sessions.create("MasterPlus")

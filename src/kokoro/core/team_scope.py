@@ -12,7 +12,7 @@ def enable(s, data):
     if (
         s.scope
         or s.one("SELECT 1 FROM messages LIMIT 1")
-        or s.one("SELECT 1 FROM agents WHERE thread IS NOT NULL OR owner_sid IS NOT NULL")
+        or s.one("SELECT 1 FROM agents WHERE thread IS NOT NULL OR owner_sid IS NOT NULL OR profile IS NOT NULL")
     ):
         raise RequestError("只能在未投递任务的新实验空间启用")
     with s.db:

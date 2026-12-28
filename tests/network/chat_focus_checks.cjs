@@ -42,6 +42,7 @@ async function exercise(browser,width){
   await p.click("#chatBtn");
   await p.click("#chInbox");
   await p.waitForSelector(`[data-open="${owner.id}"]`);
+  await p.waitForSelector('#cfInfo button:has-text("其他消息")');
   assert.equal(await p.locator("#cfItems img").count(),0);
   await shot("inbox");
   await p.click(`[data-done="${owner.id}"]`);
@@ -84,8 +85,15 @@ async function exercise(browser,width){
   await p.click(`[data-open="${owner.id}"]`);
   await p.click(`[data-respond="${owner.id}"]`);
   await p.waitForSelector("#chQuoteOpen:has-text('本轮范围')");
+  await p.waitForSelector('#chRows .ch-status:has-text("自由接话")',{state:"attached"});
+  const meta=await p.locator("#chRows .ch-post .ch-post-stamp").first().innerText();
+  assert.match(meta, /^#\d+ · .*\d{2}:\d{2}$/);
+  assert.ok(await p.locator("#chRows .ch-post .ch-post-stamp").evaluateAll(
+    items=>items.every(e=>e.textContent.startsWith("#"+e.closest("[data-post]").dataset.post+" · "))));
+
   await p.fill("#chText","保留草稿");
   await p.click("#chCatch");
+  await p.waitForSelector('#cfItems span:text-is("环境记录 21")');
   await p.click("#cfGoal");
   await p.waitForSelector(".cf-target .cf-text:has-text('自动恢复')");
   await p.click("#cfBack");

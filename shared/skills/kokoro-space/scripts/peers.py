@@ -5,8 +5,13 @@ import argparse
 import json
 import os
 import re
+from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
+
+
+def post_stamp(post):
+    return datetime.fromtimestamp(post["ts"], timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S 北京时间")
 
 
 def call(action, **fields):
@@ -71,8 +76,13 @@ def thread(post, *, room="@here", before=None, limit=20):
     return _focus("thread", room, post=post, before=before, limit=limit)
 
 
-def reply(post, text):
-    return call("chat-reply", post=post, text=text)
+def chat_send(to, text, *, reply_to=None, key=None):
+    fields = {} if reply_to is None else {"reply_to": reply_to}
+    return call("chat-send", room=to, text=text, request_id=key, **fields)
+
+
+def reply(post, text, *, key=None):
+    return call("chat-reply", post=post, text=text, request_id=key)
 
 
 def caught(through, *, room="@here"):
@@ -106,7 +116,7 @@ def print_focus(mode, page):
         print(f"{labels[room]} {title} · {room}" if len(rooms) > 1 else f"{title} · {room}")
     for post in items:
         author = "主人" if post["sid"] == "user" else post["author"]
-        parts = [f'#{post["id"]}']
+        parts = [f'#{post["id"]}', post_stamp(post)]
         if len(rooms) > 1:
             parts.append(labels[post["room"]])
         if summary:
@@ -233,7 +243,10 @@ def main():
     chat_tools(commands)
     team_tools(commands)
     commands.add_parser("list", help="查看自己、所有会话和定时器")
-    commands.add_parser("create", help="创建或查找会话").add_argument("name")
+    for op, help_text in (("create", "创建或查找会话"), ("worker", "创建或找回自己的 Worker")):
+        command = commands.add_parser(op, help=help_text)
+        command.add_argument("name")
+        command.add_argument("--profile", help="新建隔离会话，使用 Clean、Researcher 或已保存的实验预设")
     twin = commands.add_parser("kokoro", help="为自己创建并命名 KoKoRo 决策分身")
     twin.add_argument("name")
     twin.add_argument("--goal", help="创建后直接推进此目标")
@@ -244,7 +257,6 @@ def main():
     accept = commands.add_parser("goal-accept", help="KoKoRo 根据当前 Worker 的回信验收一项成果")
     accept.add_argument("title")
     accept.add_argument("evidence")
-    commands.add_parser("worker", help="创建或找回自己的 Worker").add_argument("name")
     commands.add_parser("workers", help="列出自己的 Worker")
     commands.add_parser("release", help="解除自己的 Worker 关联，保留会话").add_argument("name")
     grant = commands.add_parser("observe", help="实验负责人授权观察自己的 Worker")
@@ -269,15 +281,18 @@ def main():
     inbox.add_argument("--before", type=int, default=argparse.SUPPRESS)
     inbox.set_defaults(mark=True)
     commands.add_parser("chat-dm", help="打开同伴私聊").add_argument("name")
-    post = commands.add_parser("chat-send", help="在房间发言，@名字 唤醒成员")
+    post = commands.add_parser("chat-send", help="在群或私聊发言，@名字 表示希望谁回应")
     post.add_argument("room")
     post.add_argument("text")
-    post.add_argument("--quote", type=int, default=argparse.SUPPRESS, help="引用消息编号，不额外点名")
+    reference = post.add_mutually_exclusive_group()
+    reference.add_argument("--reply-to", type=int, default=argparse.SUPPRESS, help="回复本聊天中的消息编号")
+    reference.add_argument("--quote", type=int, default=argparse.SUPPRESS, help="引用消息编号，不额外点名")
     post.add_argument("--urgent", dest="kind", action="store_const", const="urgent", default="normal")
     post.add_argument("--key", dest="request_id")
-    answer = commands.add_parser("chat-reply", help="按收件箱编号单独回复")
+    answer = commands.add_parser("chat-reply", help="按原帖编号回复原聊天")
     answer.add_argument("post", type=int)
     answer.add_argument("text")
+    answer.add_argument("--key", dest="request_id")
     send = commands.add_parser("send", help="异步发送消息")
     send.add_argument("name")
     send.add_argument("text")
@@ -303,6 +318,7 @@ def main():
     change = pulse.add_mutually_exclusive_group()
     change.add_argument("--every", type=interval, dest="seconds", help="例如 15m")
     change.add_argument("--off", action="store_true")
+    pulse.add_argument("--until", help="带时区的 ISO 8601 截止时间，配合 --every")
     pulse.add_argument("text", nargs="?", help="每次唤醒的提醒，省略时保留原文")
     commands.add_parser("retire", help="本轮成功后停止自己的心跳并关闭会话，保留历史")
     timer = commands.add_parser("timer", help="定时发送消息")
@@ -340,7 +356,7 @@ def main():
         for post in posts:
             author = "主人" if post["sid"] == "user" else post["author"]
             reply = f' ↩#{post["reply"]}' if post["reply"] else ""
-            print(f'#{post["id"]} {author}{reply} · {post["body"]}')
+            print(f'#{post["id"]} {post_stamp(post)} {author}{reply} · {post["body"]}')
         if posts and (page["more"] or len(page["posts"]) > limit):
             print(f'更早消息  --before {posts[0]["id"]}')
         return
@@ -355,7 +371,9 @@ def main():
         elif count is not None or focus is not None or minutes is not None or offline:
             parser.error("--count、--focus、--patrol 和 --no-search 需要 --goal")
     worker = args["action"] in ("worker", "workers", "release") or args.get("worker")
-    space = call("list") if worker or args.get("return_result") else {}
+    space = call("list") if worker or args.get("return_result") or args.get("profile") else {}
+    if args.get("profile") and not space.get("supports_profiles"):
+        raise SystemExit("当前 runner 不支持实验 Profile，未创建会话。")
     if worker and not space.get("supports_workers"):
         raise SystemExit("当前 runner 不支持 Worker，请待空闲后重启 KoKoRo Web。")
     if args.get("return_result") and not space.get("supports_return_result"):

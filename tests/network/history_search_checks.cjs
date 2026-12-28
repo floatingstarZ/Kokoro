@@ -270,6 +270,20 @@ const range=(a,b)=>Array.from({length:b-a+1},(_,i)=>"msg:a-"+(a+i));
   try{
     await jump(main);
     if(scenario==="stream")return await streamCases();
+    if(scenario==="native"){
+      await open();
+      const page=await search("原生追加词");
+      assert.equal(page.hits.length,1);
+      assert.equal(page.hits[0].record,"input:a-19:input-browser");
+      await click('.findHit [data-part="question"]');
+      await p.locator('#findContext article[data-record="input:a-19:input-browser"] .bubble').filter({hasText:"原生追加词"}).waitFor();
+      await p.locator('#findContext article[data-record="input:a-19:input-browser"] .meta').filter({hasText:"你 · 同轮追加"}).waitFor();
+      assert((await windowKeys()).includes("input:a-19:input-browser"));
+      assert.deepEqual(errors,[]);
+      await Promise.all(pending);
+      console.log(size,"native input search result preserved its record key into history");
+      return;
+    }
     assert.equal(await p.locator("#messages article").count(),100);
     const draft="复核后再导出";
     await p.fill("#prompt",draft);

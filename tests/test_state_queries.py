@@ -103,6 +103,31 @@ class StateQueries(unittest.TestCase):
         self.assertEqual(s.action(dict(query, id=mid))["answer"], "最终答复")
         self.assertEqual(s.action(dict(action="status", id=mid))["output"], "过程或报错")
 
+    def test_local_additions_are_batched_and_hidden_from_peers(self):
+        with self.s.db:
+            self.s.db.executemany(
+                """INSERT INTO messages(id,name,sender,body,ts,state,depth)
+                   VALUES(?,'甲','user','【群聊 · 群】主人',?,'completed',1)""",
+                [(f"chat-job-{i}", i) for i in range(100)],
+            )
+            self.s.db.executemany(
+                """INSERT INTO native_inputs(id,message_id,item_id,body,ts)
+                   VALUES(?,?,?,'本机私下追加',?)""",
+                [(str(i), f"chat-job-{i}", str(i), i) for i in range(100)],
+            )
+        queries = []
+        self.s.db.set_trace_callback(queries.append)
+        try:
+            rows = self.s.history("甲", limit=100)
+            self.assertEqual(sum(r["body"] == "本机私下追加" for r in rows), 100)
+            self.assertEqual(sum("FROM native_inputs" in q for q in queries), 1)
+            queries.clear()
+            self.assertEqual(self.s.action(dict(action="read", name="甲", limit=100), sender="乙"), [])
+            self.assertLessEqual(len(queries), 2)
+            self.assertTrue(all("SELECT 1 FROM native_inputs" in q for q in queries if "native_inputs" in q))
+        finally:
+            self.s.db.set_trace_callback(None)
+
     def test_read_does_not_query_agent_for_each_message(self):
         with self.s.db:
             self.s.db.executemany("INSERT INTO messages(id,name,ts,state) VALUES(?,'甲',?,'completed')",

@@ -80,6 +80,56 @@ class Replay(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.share()
 
+    def test_question_reply_preserves_only_the_current_matching_private_turn(self):
+        reply = "<send_user_message_question_reply>合成问卷回复</send_user_message_question_reply>"
+        event = self.a._current()
+        self.assertIsNone(self.a.input("start", reply))
+        self.assertEqual(self.a._current(), event)
+        self.assertEqual(
+            self.a.db.execute("SELECT count(*) FROM node WHERE body=?", (reply,)).fetchone()[0],
+            0,
+        )
+        self.a.call("recall", {"query": "橙标"})
+
+        self.a.input("same-turn", "同轮第一条私有输入")
+        second = self.a.input("same-turn", "同轮第二条私有输入")
+        op, kind, source = self.a.db.execute(
+            "SELECT op,kind,source FROM node WHERE id=?", (second,)
+        ).fetchone()
+        self.assertEqual((op, kind, source), ("same-turn:1", "E", "当前输入"))
+        self.assertIsNone(self.a.input("same-turn", reply))
+        self.assertEqual(self.a._current(), second)
+
+    def test_question_reply_clears_current_for_other_turns_and_nonprivate_inputs(self):
+        reply = "<send_user_message_question_reply>合成问卷回复</send_user_message_question_reply>"
+        self.a.input("private-turn", "合成私有输入")
+        self.assertIsNone(self.a.input("different-turn", reply))
+        with self.assertRaisesRegex(ValueError, "private input required"):
+            self.a._current()
+
+        for turn, text in (
+            ("group-turn", "【群聊 测试】合成群消息"),
+            ("peer-turn", "[KoKoRo peer: test] 合成同伴消息"),
+        ):
+            with self.subTest(text=text):
+                self.a.input(turn, "合成私有输入")
+                self.assertIsNone(self.a.input(turn, text))
+                with self.assertRaisesRegex(ValueError, "private input required"):
+                    self.a._current()
+
+        self.assertIsNone(self.a.input("without-current", reply))
+        with self.assertRaisesRegex(ValueError, "private input required"):
+            self.a._current()
+
+    def test_question_reply_does_not_preserve_a_non_input_current_node(self):
+        reply = "<send_user_message_question_reply>合成问卷回复</send_user_message_question_reply>"
+        event = self.a._current()
+        with self.a.db:
+            self.a.db.execute("UPDATE node SET source='群聊输入' WHERE id=?", (event,))
+        self.assertIsNone(self.a.input("start", reply))
+        with self.assertRaisesRegex(ValueError, "private input required"):
+            self.a._current()
+
     def test_explicit_legacy_snapshot(self):
         p = self.root / "fixtures"
         p.mkdir()

@@ -26,10 +26,14 @@ python3 scripts/peers.py cancel TIMER_ID
 ```sh
 python3 scripts/peers.py heartbeat --every 15m '检查工作进度。有实质变化再联系同伴。'
 python3 scripts/peers.py heartbeat
+python3 scripts/peers.py heartbeat '只改已有心跳的提醒文字，保留下次时间、间隔和截止时间'
 python3 scripts/peers.py heartbeat --every 30m
+python3 scripts/peers.py heartbeat --every 3h --until 2030-06-03T06:00:00+08:00
 python3 scripts/peers.py heartbeat --off
 python3 scripts/peers.py retire
 ```
+
+用 `--until` 指定带时区的截止时间。到期后后台移除心跳和未开始的心跳消息，已经运行的轮次可正常收尾。调整间隔或提示时原截止时间保留。
 
 心跳只唤醒自己。忙碌时跳过，不追补多次。改间隔会保留原提醒。retire 仅供明确需要退出的角色使用，先发出必要的消息，本轮成功完成后自动停止自身心跳并关闭会话，历史保留，可由用户重新打开。
 

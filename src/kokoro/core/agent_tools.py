@@ -2,7 +2,7 @@
 
 import json
 
-from kokoro.core import chat, long_memory, subscriptions
+from kokoro.core import chat, long_memory, profiles, subscriptions
 from kokoro.errors import RequestError
 from kokoro.runtime import uid
 
@@ -74,17 +74,25 @@ def handle(s, actor, data):
         return s.sessions.rename(sid, data.get("new_name"))
     if op == "context":
         state = s.archive.last.get(name, {})
+        model, effort = target["worker_model"], target["worker_effort"]
+        if target["profile"]:
+            profile = json.loads(target["profile"])
+            model, effort = profile["model"], profile["effort"]
+        elif target["memory"]:
+            model, effort = long_memory.MODEL, json.loads(target["memory"])["effort"]
         return dict(
             name=name,
             model=state.get("model"),
             effort=state.get("reasoning_effort"),
             context=state.get("context"),
             usage=state.get("usage"),
-            next_model=long_memory.MODEL if target["memory"] else target["worker_model"],
-            next_effort=json.loads(target["memory"])["effort"] if target["memory"] else target["worker_effort"],
+            next_model=model,
+            next_effort=effort,
             paused=bool(target["worker_paused"]),
         )
     if op in ("set-model", "set-effort"):
+        if target["profile"]:
+            raise RequestError("实验模型与推理档位已固定，请新建实验")
         if op == "set-effort":
             model = long_memory.MODEL if own else target["worker_model"]
             if not model:
@@ -108,6 +116,8 @@ def handle(s, actor, data):
                 s.db.execute("UPDATE agents SET worker_model=?,worker_effort=? WHERE sid=?", (model, effort, sid))
         return dict(name=name, model=model, effort=effort)
     if op == "compact":
+        if profiles.transient(target):
+            raise RequestError("临时线程不支持原生压缩")
         pending = s.one(
             """SELECT id,state FROM messages WHERE target_sid=? AND timer_id='native-compact'
                          AND state IN ('queued','sending','running','unknown')""",

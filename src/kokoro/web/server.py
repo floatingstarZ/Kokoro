@@ -288,6 +288,7 @@ class Handler(BaseHTTPRequestHandler):
                         result["flow"] = space.rows("""
                             WITH recent AS (
                               SELECT rowid FROM messages WHERE sender!='user' AND timer_id IS NULL
+                                AND id NOT GLOB 'chat-listen-*'
                               ORDER BY rowid DESC LIMIT 40
                             )
                             SELECT id,name,sender,sender_sid,target_sid,ts,state,reply_to,return_result,
@@ -297,13 +298,13 @@ class Handler(BaseHTTPRequestHandler):
                               SELECT rowid FROM recent UNION
                               SELECT rowid FROM messages INDEXED BY by_state
                               WHERE state IN ('queued','sending','running','unknown')
-                                AND sender!='user' AND timer_id IS NULL
+                                AND sender!='user' AND timer_id IS NULL AND id NOT GLOB 'chat-listen-*'
                             ) ORDER BY m.rowid DESC
                         """)
                     elif data.get("flow"):
                         result["flow"] = (
                             space.rows("""SELECT id,name,sender,ts,state,timer_id,reply_to,return_result,substr(body,1,90) AS preview
-                            FROM messages ORDER BY rowid DESC LIMIT 20""")
+                            FROM messages WHERE id NOT GLOB 'chat-listen-*' ORDER BY rowid DESC LIMIT 20""")
                         )
                 result["supports_web_version"] = True
                 result["terminal"] = self.server.bridge

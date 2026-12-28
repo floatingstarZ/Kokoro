@@ -4,7 +4,7 @@ import json
 import shutil
 import time
 
-from kokoro.core import chat, decision, heartbeat, long_memory, patrol, rework
+from kokoro.core import chat, decision, heartbeat, long_memory, patrol, profiles, rework
 from kokoro.core.archive import folder
 from kokoro.errors import Conflict, RequestError
 from kokoro.runtime import uid
@@ -14,11 +14,14 @@ class Sessions:
     def __init__(self, space):
         self.space = space
 
-    def create(self, name, *, owner_sid=None, source=None, auto_name=False, request_id=None, goal=None, memory=None):
+    def create(self, name, *, owner_sid=None, source=None, auto_name=False, request_id=None, goal=None, memory=None,
+               profile=None, save_profile=False):
         space = self.space
         space.validate_name(name)
         existing = space.one("SELECT * FROM agents WHERE name=?", name)
         if existing:
+            if profile or existing["profile"]:
+                raise Conflict("实验必须使用新名称和空白会话")
             if memory:
                 raise Conflict("不能覆盖已有会话的记忆")
             if source is not None:
@@ -33,6 +36,8 @@ class Sessions:
         naming = uid() if auto_name else None
         context = decision.briefing(space, source, goal) if source is not None else None
         worker = None
+        if profile and profile["memory"] and not memory:
+            memory = long_memory.settings(space, {"worker": False})
         graph = long_memory.graph_path(space, sid) if memory else None
         try:
             if memory:
@@ -44,6 +49,8 @@ class Sessions:
                     (name, sid, owner_sid, source["sid"] if source is not None else None, naming,
                      json.dumps(goal, ensure_ascii=False) if goal else None),
                 )
+                if profile:
+                    profiles.attach(space, sid, profile, save_profile)
                 if memory:
                     space.db.execute("UPDATE agents SET memory=? WHERE sid=?", (json.dumps(memory), sid))
                     if minutes := memory["heartbeat"]:
@@ -84,7 +91,7 @@ class Sessions:
         space = self.space
         space.validate_name(new)
         row = space.by_sid(sid)
-        old, tid = row["name"], row["thread"]
+        old, tid = row["name"], None if profiles.transient(row) else row["thread"]
         if old == new:
             if row["naming_id"]:
                 with space.db:
@@ -96,7 +103,7 @@ class Sessions:
         if old in space.archive.errors or dst.is_symlink() or dst.exists() and not src.samefile(dst):
             raise Conflict("会话文件夹冲突")
         if tid and not native:
-            space.connect()
+            client = space.connection(row, start=True)
         src.rename(dst)
         try:
             with space.db:
@@ -105,7 +112,7 @@ class Sessions:
                     for field in ("name", "sender"):
                         space.db.execute(f"UPDATE {table} SET {field}=? WHERE {field}=?", (new, old))
                 if tid and not native:
-                    space.client.request("thread/name/set", dict(threadId=tid, name=new))
+                    client.request("thread/name/set", dict(threadId=tid, name=new))
         except Exception:
             dst.rename(src)
             raise
@@ -126,7 +133,8 @@ class Sessions:
         if not row or row["name"] == new:
             return
         # Ignore a delayed notification if another rename already superseded it.
-        current = space.client.request("thread/read", dict(threadId=tid))["thread"].get("name")
+        client = space.connection(row)
+        current = client.request("thread/read", dict(threadId=tid))["thread"].get("name")
         if current != new:
             return
         # A native title notification can be generated from a prompt. Keep
@@ -134,13 +142,13 @@ class Sessions:
         try:
             space.validate_name(new)
         except RequestError:
-            space.client.request("thread/name/set", dict(threadId=tid, name=row["name"]))
+            client.request("thread/name/set", dict(threadId=tid, name=row["name"]))
             return
         try:
             self.rename(row["sid"], new, native=True)
             space.warning = ""
         except RequestError as exc:
-            space.client.request("thread/name/set", dict(threadId=tid, name=row["name"]))
+            client.request("thread/name/set", dict(threadId=tid, name=row["name"]))
             space.warning = f"未能重命名，{exc}"
 
     def fork_points(self, name):
@@ -153,9 +161,11 @@ class Sessions:
             for m in reversed(inherited) if m["state"] == "completed"
         ]
 
-    def fork(self, source, new, turn, *, owner_sid=None):
+    def fork(self, source, new, turn, *, owner_sid=None, memory=None, memory_turns=None):
         space = self.space
         space.validate_name(new)
+        if source["profile"]:
+            raise RequestError("请从实验配置新建空白会话，不继承已有上下文")
         name, parent = source["name"], source["thread"]
         if name in space.archive.errors:
             raise RequestError(space.archive.errors[name])
@@ -167,37 +177,130 @@ class Sessions:
             turn = points[0]["turn"]
         if not parent or not any(p["turn"] == turn for p in points):
             raise RequestError("请选择本会话已完成的轮次")
-        space.connect()
-        reply = space.client.request("thread/fork", {
-            **space.thread_options(new), "threadId": parent, "lastTurnId": turn, "excludeTurns": True,
-        })
-        tid = reply["thread"]["id"]
-        if tid == parent or space.one("SELECT 1 FROM agents WHERE thread=?", tid):
-            raise RequestError("分叉未返回独立的原生会话")
-        space.client.request("thread/name/set", {"threadId": tid, "name": new})
-        # Forked history can still contain the source's initial identity.
-        note = (
-            f"Your current KoKoRo agent name is {new}. This is a new fork. "
-            "Treat inherited tasks as context. Use kokoro-space list to confirm your current identity."
-        )
-        space.client.request("thread/inject_items", {
-            "threadId": tid,
-            "items": [{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": note}]}],
-        })
-        with space.db:
-            space.db.execute(
-                "INSERT INTO agents(name,sid,thread,parent_sid,owner_sid) VALUES(?,?,?,?,?)",
-                (new, uid(), tid, source["sid"], owner_sid),
+        sid = uid()
+        graph = long_memory.graph_path(space, sid) if memory else None
+        graph_ready = False
+        created_folder = False
+        try:
+            if memory:
+                if graph.exists():
+                    raise Conflict("新分身的记忆目录已存在")
+                if memory_turns is None:
+                    raise RequestError("分身记忆快照缺少已核实的轮次前缀")
+                memory["count"] = long_memory.initialize(graph, memory_turns)
+                graph_ready = True
+            space.connect()
+            draft = dict(name=new, sid=sid, thread=None, memory=json.dumps(memory) if memory else None,
+                         owner_sid=owner_sid, decision_sid=None, patrol_sid=None,
+                         worker_model=None, worker_effort=None)
+            options = space.thread_options(new, agent=draft)
+            reply = space.client.request("thread/fork", {
+                **options, "threadId": parent, "lastTurnId": turn, "excludeTurns": True,
+            })
+            tid = reply["thread"]["id"]
+            if tid == parent or space.one("SELECT 1 FROM agents WHERE thread=?", tid):
+                raise RequestError("分叉未返回独立的原生会话")
+            space.client.request("thread/name/set", {"threadId": tid, "name": new})
+            # Forked history can still contain the source's initial identity.
+            note = (
+                f"Your current KoKoRo agent name is {new}. This is a new fork. "
+                "Treat inherited tasks as context. Use kokoro-space list to confirm your current identity."
             )
-            if owner_sid == source["sid"] and source["memory"]:
-                space.db.execute("UPDATE agents SET worker_model=?,worker_effort=? WHERE name=?",
-                                 (long_memory.MODEL, json.loads(source["memory"])["effort"], new))
-            agent = dict(space.agent(new))
-            space.archive.bind(agent)
+            space.client.request("thread/inject_items", {
+                "threadId": tid,
+                "items": [{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": note}]}],
+            })
+            with space.db:
+                space.db.execute(
+                    "INSERT INTO agents(name,sid,thread,parent_sid,owner_sid,memory) VALUES(?,?,?,?,?,?)",
+                    (new, sid, tid, source["sid"], owner_sid, json.dumps(memory) if memory else None),
+                )
+                if owner_sid == source["sid"] and source["memory"]:
+                    space.db.execute("UPDATE agents SET worker_model=?,worker_effort=? WHERE name=?",
+                                     (long_memory.MODEL, json.loads(source["memory"])["effort"], new))
+                agent = dict(space.agent(new))
+                path.mkdir(mode=0o700, exist_ok=False)
+                created_folder = True
+                space.archive.bind(agent)
+        except Exception:
+            if graph and graph_ready:
+                shutil.rmtree(graph, ignore_errors=True)
+            if created_folder:
+                shutil.rmtree(path, ignore_errors=True)
+            raise
         space.loaded.add(tid)
         space.archive.emit("agent.forked", new, previous=name, turn_id=turn)
         space.archive.next_sync = 0
         return agent
+
+    @staticmethod
+    def _memory_source(source):
+        if (not source["memory"] or source["owner_sid"] or source["decision_sid"]
+                or source["patrol_sid"] or source["goal"] or source["closed_at"]):
+            raise RequestError("来源必须是开启中的独立记忆本体或分身")
+
+    def _turns_through(self, agent, turn):
+        turns = self.space.archive.comparison_turns(agent)
+        point = next((i for i, item in enumerate(turns) if item["turn"] == turn), None)
+        if point is None:
+            raise RequestError("无法核实所选分叉轮次的完整历史前缀")
+        return turns[:point + 1]
+
+    def incarnate(self, source, new):
+        """Fork the latest completed turn with a fresh, independent memory graph."""
+        self._memory_source(source)
+        profile = json.loads(source["memory"])
+        memory = dict(source=source["sid"], effort=profile["effort"], identity="", heartbeat=0, worker=False)
+        points = self.fork_points(source["name"])
+        if not points:
+            raise RequestError("本体还没有已完成轮次")
+        turn = points[0]["turn"]
+        turns = self._turns_through(source, turn)
+        return self.fork(source, new, turn, memory=memory, memory_turns=turns)
+
+    def add_fork_memory(self, source, branch):
+        """Safely attach isolated memory to an idle ordinary fork from its root."""
+        space = self.space
+        self._memory_source(source)
+        if branch["parent_sid"] != source["sid"] or branch["owner_sid"] or branch["memory"]:
+            raise RequestError("目标必须是该本体的普通无记忆分支")
+        if branch["decision_sid"] or branch["patrol_sid"] or branch["goal"] or branch["closed_at"]:
+            raise RequestError("目标不是可补记忆的普通分支")
+        if not branch["thread"] or space.one(
+            "SELECT 1 FROM messages WHERE target_sid=? AND state IN ('queued','sending','running','unknown')",
+            branch["sid"],
+        ):
+            raise Conflict("目标分支必须处于空闲状态")
+        if long_memory.graph_path(space, branch["sid"]).exists():
+            raise Conflict("目标已有记忆文件，请先核对")
+        profile = json.loads(source["memory"])
+        memory = dict(source=source["sid"], effort=profile["effort"], identity="", heartbeat=0, worker=False)
+        points = self.fork_points(branch["name"])
+        if not points:
+            raise RequestError("目标分支还没有可核实的已完成轮次")
+        turns = self._turns_through(branch, points[0]["turn"])
+        graph = long_memory.graph_path(space, branch["sid"])
+        memory["count"] = long_memory.initialize(graph, turns)
+        was_loaded = branch["thread"] in space.loaded
+        try:
+            with space.db:
+                changed = space.db.execute(
+                    "UPDATE agents SET memory=? WHERE sid=? AND memory IS NULL AND parent_sid=? AND owner_sid IS NULL",
+                    (json.dumps(memory), branch["sid"], source["sid"]),
+                ).rowcount
+                if changed != 1:
+                    raise Conflict("目标分支已变化，请重新核对")
+            space.loaded.discard(branch["thread"])
+            space.archive.bind(space.agent(branch["name"]))
+        except Exception:
+            with space.db:
+                space.db.execute("UPDATE agents SET memory=NULL WHERE sid=? AND memory=?",
+                                 (branch["sid"], json.dumps(memory)))
+            shutil.rmtree(graph, ignore_errors=True)
+            if was_loaded:
+                space.loaded.add(branch["thread"])
+            raise
+        return dict(space.agent(branch["name"]))
 
     def reset_worker(self, sid):
         """Drop owner controls without cancelling ordinary tasks or self-compaction."""
@@ -267,6 +370,7 @@ class Sessions:
                 space.db.execute("UPDATE messages SET state='cancelled' WHERE id=? AND state='queued'",
                                 (current["naming_id"],))
                 space.replies.remove(name)
+                space.db.execute("DELETE FROM native_inputs WHERE message_id IN (SELECT id FROM messages WHERE name=?)", (name,))
                 space.db.execute("DELETE FROM messages WHERE name=?", (name,))
                 # A newly created agent with this name must not receive an old reply.
                 space.db.execute("""UPDATE messages SET return_result=0, sender=sender||'（已移除）'
@@ -292,6 +396,7 @@ class Sessions:
             rules.candidates.pop(key, None)
             rules.cache.pop(path.name, None)
         rules.status()
+        space.stop_experiment(current)
         space.loaded.discard(tid)
         space.archive.last.pop(name, None)
         space.archive.errors.pop(name, None)
@@ -339,7 +444,7 @@ class Sessions:
             if active:
                 if active["id"] != data.get("id"):
                     raise Conflict("当前任务已变化，请再次确认关闭")
-                space.client.request("turn/interrupt", dict(threadId=row["thread"], turnId=active["turn"]))
+                space.connection(row).request("turn/interrupt", dict(threadId=row["thread"], turnId=active["turn"]))
             with space.db:
                 self.finish(sid)
             return dict(space.by_sid(sid))

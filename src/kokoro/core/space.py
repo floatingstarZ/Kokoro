@@ -1,4 +1,4 @@
-"""One workdir, one local Codex process, one durable queue for people, agents and timers."""
+"""One durable queue, a shared daily Codex process and optional isolated trials."""
 
 import hashlib
 import json
@@ -9,22 +9,43 @@ import sqlite3
 import threading
 import time
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from kokoro.codex.capture import Capture
 from kokoro.codex.client import Codex
-from kokoro.core import agent_tools, attention, chat, decision, delivery, heartbeat, patrol, rework, team_scope
+from kokoro.core import (
+    agent_tools,
+    attention,
+    chat,
+    chat_activity,
+    decision,
+    delivery,
+    experiment,
+    heartbeat,
+    long_memory,
+    patrol,
+    profiles,
+    rework,
+    team_scope,
+)
 from kokoro.core.alignment import Alignment
 from kokoro.core.archive import Archive
 from kokoro.core.history import apply_live, inherited_prefix
 from kokoro.core.replies import Replies
 from kokoro.core.sessions import Sessions
-from kokoro.core import long_memory
 from kokoro.core.subagents import NativeStars
 from kokoro.core.triggers import Triggers
 from kokoro.errors import Conflict, RequestError, SessionMissing
-from kokoro.runtime import LOCAL_CODE, SHARED, WEB_VERSION, machine_dir, prepare_workspace, public_dir, uid
+from kokoro.runtime import (
+    LOCAL_CODE,
+    SHARED,
+    WEB_VERSION,
+    machine_dir,
+    prepare_workspace,
+    public_dir,
+    uid,
+)
 
 
 def _goal_summary(goal):
@@ -91,6 +112,7 @@ class Space:
             CREATE TABLE IF NOT EXISTS definitions(
             id TEXT PRIMARY KEY,file TEXT UNIQUE,enabled INTEGER,body TEXT);
             CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, sid TEXT UNIQUE, thread TEXT UNIQUE);
+            CREATE TABLE IF NOT EXISTS profiles(name TEXT PRIMARY KEY, body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS team_scope(lead TEXT PRIMARY KEY, observer TEXT);
             CREATE TABLE IF NOT EXISTS peer_keys(
                 sid TEXT, request_id TEXT, signature TEXT, receipt TEXT, PRIMARY KEY(sid,request_id));
@@ -99,6 +121,10 @@ class Space:
                 quota INTEGER, used INTEGER DEFAULT 0, stopped INTEGER DEFAULT 0, UNIQUE(sponsor,token));
             CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, name TEXT, sender TEXT, body TEXT, ts REAL,
                 state TEXT, turn TEXT UNIQUE, output TEXT DEFAULT '', timer_id TEXT, depth INTEGER);
+            CREATE TABLE IF NOT EXISTS native_inputs(
+                id TEXT PRIMARY KEY,message_id TEXT NOT NULL,item_id TEXT NOT NULL,body TEXT NOT NULL,ts REAL,
+                primary_input INTEGER NOT NULL DEFAULT 0,UNIQUE(message_id,item_id));
+            CREATE INDEX IF NOT EXISTS native_inputs_by_message ON native_inputs(message_id);
             CREATE INDEX IF NOT EXISTS by_agent ON messages(name,ts);
             CREATE INDEX IF NOT EXISTS by_name ON messages(name);
             CREATE INDEX IF NOT EXISTS by_state ON messages(state);
@@ -121,9 +147,10 @@ class Space:
             "agents": dict(parent_sid="TEXT", observer_sid="TEXT", owner_sid="TEXT", decision_sid="TEXT", goal="TEXT",
                            patrol_sid="TEXT", patrol_due="REAL", naming_id="TEXT", closed_at="REAL",
                            pinned="INTEGER DEFAULT 0", worker_paused="INTEGER NOT NULL DEFAULT 0",
-                           worker_model="TEXT", worker_effort="TEXT", memory="TEXT"),
+                           worker_model="TEXT", worker_effort="TEXT", memory="TEXT", profile="TEXT"),
             "messages": dict(retire="INTEGER", rework="TEXT", decision="TEXT", started="REAL", sender_sid="TEXT",
                              target_sid="TEXT", reply_to="TEXT", return_result="INTEGER DEFAULT 0"),
+            "heartbeats": dict(expires_at="REAL"),
             "definitions": dict(baseline="TEXT", last_run="TEXT"),
         }
         for table, columns in migrations.items():
@@ -144,6 +171,7 @@ class Space:
         self.chat_signals = {}
         self.client = None
         self.loaded = set()
+        self.experiments = {}
         self.approvals = {}
         self.terminals = {}
         self.live = {}
@@ -165,15 +193,39 @@ class Space:
     def one(self, query, *args):
         return self.db.execute(query, args).fetchone()
 
+    def connection(self, row, *, start=False):
+        """Only daily sessions share Codex configuration and native terminals."""
+        if not row["profile"]:
+            if start:
+                self.connect()
+            return self.client
+        sid = row["sid"]
+        if start and sid not in self.experiments:
+            self.experiments[sid] = experiment.start(self, row)
+        return self.experiments.get(sid)
+
+    def stop_experiment(self, row):
+        client = self.experiments.pop(row["sid"], None)
+        if client:
+            self.loaded.discard(row["thread"])
+            self.approvals.pop(row["name"], None)
+            client.disconnect()
+
     def lost(self):
         for terminal in self.terminals.values():
             terminal.close()
         self.terminals.clear()
-        self.loaded.clear()
-        self.approvals.clear()
-        self.live.clear()
+        if self.experiments:
+            for row in self.rows("SELECT name,thread FROM agents WHERE profile IS NULL"):
+                self.loaded.discard(row["thread"])
+                self.approvals.pop(row["name"], None)
+        else:
+            self.loaded.clear()
+            self.approvals.clear()
+            self.live.clear()
         with self.db:
-            self.db.execute("UPDATE messages SET state='unknown' WHERE state IN ('sending','running')")
+            self.db.execute("""UPDATE messages SET state='unknown' WHERE state IN ('sending','running')
+                AND (? OR name IN (SELECT name FROM agents WHERE profile IS NULL))""", (not self.experiments,))
 
     def connect(self):
         if self.client and self.client.connected:
@@ -210,8 +262,8 @@ class Space:
             raise SessionMissing("此 Space 中没有该会话")
         return row
 
-    def thread_options(self, name):
-        row = self.one("SELECT * FROM agents WHERE name=?", name)
+    def thread_options(self, name, agent=None):
+        row = agent if agent is not None else self.one("SELECT * FROM agents WHERE name=?", name)
         role = decision.ROLE if row and row["decision_sid"] else None
         config = {"agents.enabled": False}
         if self.scope and row and row["owner_sid"]:
@@ -247,28 +299,32 @@ class Space:
             raise RequestError(self.archive.errors[name])
         if row["closed_at"]:
             raise Conflict("会话已关闭，请先重新打开")
-        self.connect()
-        tid = row["thread"]
+        client = self.connection(row, start=True)
+        tid = None if profiles.transient(row) else row["thread"]
         if tid in self.loaded:
             return tid
-        args = self.thread_options(name)
+        args = experiment.options(self, row, client) if row["profile"] else self.thread_options(name)
         if tid:
             # Keep history off the shared control socket. Each CLI reads its own
             # turns over a separate connection when attached.
-            result = self.client.request("thread/resume", dict(threadId=tid, excludeTurns=True, **args))
+            result = client.request("thread/resume", dict(threadId=tid, excludeTurns=True, **args))
             if result["thread"]["id"] != tid:
                 raise RequestError("恢复的线程 ID 不匹配")
             if not result["thread"].get("name"):
                 # Imported threads may lack a native name and get auto-titled on first input.
-                self.client.request("thread/name/set", dict(threadId=tid, name=name))
+                client.request("thread/name/set", dict(threadId=tid, name=name))
         else:
-            result = self.client.request("thread/start", args)
+            result = client.request("thread/start", args)
             tid = result["thread"]["id"]
-            # A blank thread needs a durable rollout before the native CLI can resume it.
-            self.client.request("thread/name/set", dict(threadId=tid, name=name))
+            if not args.get("ephemeral"):
+                client.request("thread/name/set", dict(threadId=tid, name=name))
+            self.loaded.discard(row["thread"])
             with self.db:
                 self.db.execute("UPDATE agents SET thread=? WHERE name=?", (tid, name))
         self.archive.bind(self.agent(name))
+        if row["profile"]:
+            client.experiment_manifest = experiment.manifest(row, args, result, client)
+            experiment.replay(self, row, client)
         self.archive.emit("agent.resumed" if row["thread"] else "agent.started", name, thread_id=tid)
         self.loaded.add(tid)
         self.archive.next_sync = 0
@@ -276,17 +332,56 @@ class Space:
 
     def index_native(self, thread, turn):
         self.db.execute(
-            """INSERT OR IGNORE INTO messages(id,name,sender,body,ts,state,turn,depth)
-            SELECT ?,name,'user','',?,'running',?,0 FROM agents WHERE thread=?""",
+            """INSERT OR IGNORE INTO messages(id,name,sender,body,ts,state,turn,depth,target_sid)
+            SELECT ?,name,'user','',?,'running',?,0,sid FROM agents WHERE thread=?""",
             (uid(), time.time(), turn, thread),
         )
+
+    @staticmethod
+    def native_input_owner(row):
+        if (row["timer_id"] is not None or row["reply_to"] is not None or row["return_result"]
+                or row["rework"] or row["decision"]):
+            return False
+        if row["sender"] == "user" and row["depth"] == 0 and row["sender_sid"] is None:
+            # Older native_start rows have neither route SID; thread + turn + client ID
+            # still prove the local terminal source for this exact UserMessage.
+            return row["target_sid"] is None or row["target_sid"] == row["sid"]
+        # Chat turns carry a serialized envelope. Only a later typed UserMessage with
+        # an explicit client ID may be treated as a local addition to these turns.
+        return row["depth"] == 1 and (row["body"] or "").startswith(("【群聊", "【私聊", "【回信", "【聊天回信"))
+
+    def capture_native_input(self, thread, turn, item, ts=None):
+        if item.get("type") != "userMessage":
+            return
+        body = "\n".join(i.get("text") or "[" + i.get("type", "item") + "]"
+                         for i in item.get("content", []))
+        with (nullcontext() if self.db.in_transaction else self.db):
+            row = self.one("SELECT m.*,a.sid FROM messages m JOIN agents a ON a.name=m.name "
+                           "WHERE a.thread=? AND m.turn=?", thread, turn)
+            if not row:
+                return
+            if not row["body"]:
+                self.db.execute("UPDATE messages SET body=? WHERE id=? AND body=''", (body, row["id"]))
+                row = self.one("SELECT m.*,a.sid FROM messages m JOIN agents a ON a.name=m.name WHERE m.id=?", row["id"])
+            item_id = item.get("id")
+            client_id = item.get("client_id") or item.get("clientId")
+            if (not isinstance(item_id, str) or not item_id or not isinstance(client_id, str) or not client_id
+                    or not long_memory.private_input(body) or not self.native_input_owner(row)):
+                return
+            primary = int(body == row["body"] and not self.one(
+                "SELECT 1 FROM native_inputs WHERE message_id=? AND primary_input=1", row["id"]
+            ))
+            self.db.execute(
+                "INSERT OR IGNORE INTO native_inputs(id,message_id,item_id,body,ts,primary_input) VALUES(?,?,?,?,?,?)",
+                (uid(), row["id"], item_id, body, ts or time.time(), primary),
+            )
 
     def native_start(self, client, params):
         with self.lock:
             self.drain()
             if client is not self.client or not client.connected:
                 raise RequestError("终端已断开，请重新连接")
-            if not self.one("SELECT 1 FROM agents WHERE thread=? AND closed_at IS NULL", params["threadId"]):
+            if not self.one("SELECT 1 FROM agents WHERE thread=? AND closed_at IS NULL AND profile IS NULL", params["threadId"]):
                 raise Conflict("会话已关闭或已删除")
             if self.one("""SELECT 1 FROM agents a JOIN messages m ON m.target_sid=a.sid
                             WHERE a.thread=? AND m.timer_id='native-compact' AND m.state='sending'""", params["threadId"]):
@@ -303,7 +398,10 @@ class Space:
         from kokoro.codex.native_pty import NativePTY, terminal_socket
 
         with self.lock:
-            name = self.by_sid(sid)["name"]
+            row = self.by_sid(sid)
+            if row["profile"]:
+                raise RequestError("隔离实验仅支持记录模式")
+            name = row["name"]
             tid = self.load(name)
             if not self.client.terminal_server:
                 self.client.terminal_server, self.client.terminal_url = terminal_socket(self.client, self.native_start)
@@ -350,6 +448,8 @@ class Space:
             row["decision_name"] = names.get(row["decision_sid"])
             row["patrol_name"] = names.get(row["patrol_sid"])
             seconds = row.pop("heartbeat_seconds", None)
+            if row.get("profile"):
+                row["profile"] = json.loads(row["profile"])
             if row.get("memory"):
                 profile = json.loads(row["memory"])
                 row["memory"] = {k: profile[k] for k in ("count", "source", "effort")}
@@ -391,15 +491,72 @@ class Space:
     def history(self, name, limit=100):
         return self._history(self.agent(name), limit)
 
-    def _history(self, agent, limit):
+    def _history(self, agent, limit, *, include_inputs=True):
         name = agent["name"]
-        rows = self.rows("SELECT * FROM messages WHERE name=? ORDER BY rowid DESC LIMIT ?", name, limit)
+        # A final can quote a private addition even when the original was public.
+        # Peers only need the flag, never the text of the local addition.
+        fields = "*" if include_inputs else """*, EXISTS(
+            SELECT 1 FROM native_inputs WHERE message_id=messages.id AND primary_input=0
+        ) OR EXISTS(SELECT 1 FROM chat_mixed WHERE message=messages.id) AS native_split"""
+        rows = self.rows(f"SELECT {fields} FROM messages WHERE name=? ORDER BY rowid DESC LIMIT ?", name, limit)
+        missing = max(0, limit - len(rows))
+        rows.reverse()
         if self.live:
             for row in rows:
                 apply_live(row, self.live)
-        if len(rows) < limit and (base := inherited_prefix(self, agent)):
-            return [dict(m, name=name) for m in base[len(rows)-limit:]] + rows[::-1]
-        return rows[::-1]
+        if include_inputs:
+            rows = self.expand_native_inputs(rows)
+        if missing and (base := inherited_prefix(self, agent)):
+            return [dict(m, name=name) for m in base[-missing:]] + rows
+        return rows
+
+    def expand_native_inputs(self, rows):
+        """Expand safely captured native user additions without duplicating a turn final."""
+        ids = [row["id"] for row in rows if row.get("id") and not row.get("inherited")]
+        if not ids:
+            return rows
+        additions = {}
+        marks = ",".join("?" for _ in ids)
+        for item in self.rows(f"""SELECT message_id,id,body,ts FROM native_inputs
+                                  WHERE message_id IN ({marks}) AND primary_input=0 ORDER BY rowid""", *ids):
+            additions.setdefault(item.pop("message_id"), []).append(item)
+        expanded = []
+        for raw in rows:
+            row = dict(raw)
+            if row.get("inherited") or not row.get("id"):
+                expanded.append(row)
+                continue
+            inputs = additions.get(row["id"])
+            if not inputs:
+                expanded.append(row)
+                continue
+            final_output = row.get("output") or ""
+            final_answer = row.get("answer")
+            row["output"] = ""
+            row["native_split"] = True
+            row["answer"] = None
+            expanded.append(row)
+            for i, input_row in enumerate(inputs):
+                item = dict(row)
+                item.update(
+                    id="native-input-" + input_row["id"],
+                    body=input_row["body"],
+                    ts=input_row["ts"] or row["ts"],
+                    native_input=True,
+                    native_final=i == len(inputs) - 1,
+                    parent_message_id=row["id"],
+                    record=f"input:{row['id']}:{input_row['id']}",
+                    sender="user",
+                    sender_sid=None,
+                    depth=0,
+                    timer_id=None,
+                    reply_to=None,
+                    return_result=0,
+                    output=final_output if i == len(inputs) - 1 else "",
+                    answer=final_answer if i == len(inputs) - 1 else None,
+                )
+                expanded.append(item)
+        return expanded
 
     def snapshot(self, name, *, panel=None, history_version=None, reply=None):
         with self.state_view(name, panel=panel, history_version=history_version, reply=reply) as result:
@@ -456,11 +613,15 @@ class Space:
             supports_team_scope=True,
             supports_decisions=True,
             supports_memory=True,
+            supports_profiles=not self.scope,
             supports_patrol=True,
         )
 
     def _snapshot(self, name, selected, revision, panel, history_version, reply, pending):
         overview = self._overview(pending, revision)
+        if not self.scope:
+            overview["profiles"] = profiles.catalog(self)
+            overview["profile_schema"] = profiles.schema(self)
         agents = overview["agents"]
         # Native prefixes can outlive an intermediate agent and its parent SID link.
         for agent in agents:
@@ -503,7 +664,11 @@ class Space:
         turn_id = row["turn"]
         log = self.archive.rollouts.get((agent or self.agent(row["name"]))["thread"])
         turn = log.conversation.turns.get(turn_id) if log else None
-        if row["state"] == "running":
+        if (row.get("native_split") and not row.get("native_input")) or (
+            row.get("native_input") and not row.get("native_final")
+        ):
+            row["output"] = ""
+        elif row["state"] == "running":
             row["output"] = ""
         elif turn and turn["status"] == "completed":
             row["output"] = turn["final"] or turn["legacy_final"] or ""
@@ -555,7 +720,12 @@ class Space:
         if isinstance(op, str) and op.startswith("chat-"):
             return chat.handle(self, data, sender)
         if op == "list":
-            return dict(self._overview(self._pending()), self=sender, supports_return_result=True, supports_team=True)
+            overview = self._overview(self._pending())
+            if sender != "user":
+                for entry in overview["agents"]:
+                    if entry["profile"]:
+                        entry["profile"] = {"name": entry["profile"]["name"]}
+            return dict(overview, self=sender, supports_return_result=True, supports_team=True)
         if op == "team-scope" and sender == "user":
             return team_scope.enable(self, data)
         if op == "team" and sender == "user":
@@ -570,6 +740,8 @@ class Space:
             return patrol.check(self, watcher, time.time(), manual=True)
         if op == "decision":
             source = self.by_sid(data.get("sid")) if sender == "user" else self.agent(sender)
+            if source["profile"]:
+                raise RequestError("实验配置不支持决策分身，请新建实验")
             if source["closed_at"]:
                 raise RequestError("请先重新打开主 Agent")
             if name is not None and not isinstance(name, str):
@@ -588,10 +760,14 @@ class Space:
                 auto_name=not name, request_id=key, goal=decision.goal_spec(data.get("goal")),
             )
         if op == "worker":
+            if data.get("memory") is not None:
+                raise RequestError("Worker 不支持独立长期记忆")
             owner = self.by_sid(data.get("owner_sid")) if sender == "user" else self.agent(sender)
             if owner["closed_at"]:
                 raise RequestError("请先重新打开负责该 Worker 的会话")
-            return self.sessions.create(name, owner_sid=owner["sid"])
+            profile = profiles.resolve(self, data, sender)
+            return self.sessions.create(name, owner_sid=owner["sid"], profile=profile,
+                                        save_profile=data.get("save_profile", False))
         if op == "release":
             worker = self.by_sid(data.get("sid")) if sender == "user" else self.agent(name)
             if worker["name"] != name or not worker["owner_sid"]:
@@ -619,6 +795,13 @@ class Space:
             if op == "fork":
                 return self.sessions.fork(source, data.get("new_name"), data.get("last_turn_id"))
             return self.sessions.delete(source, direct=data.get("direct") is True, active_id=data.get("id"))
+        if op == "incarnate":
+            if sender != "user" or self.scope:
+                raise RequestError("仅主人可创建记忆分身")
+            source = self.by_sid(data.get("sid"))
+            if source["name"] != name:
+                raise Conflict("会话名称已变化，请重新选择")
+            return self.sessions.incarnate(source, data.get("new_name"))
         if op == "rename" and sender == "user":
             row = self.by_sid(data.get("sid"))
             if row["name"] != name:
@@ -629,7 +812,9 @@ class Space:
             name = target["name"]
         if op == "read":
             target = target or self.agent(name)
-            rows = self._history(target, max(1, min(100, int(data.get("limit", 5)))))
+            # Local additions have independent IDs, so filtering chat-* after
+            # expansion would expose them in a peer's view of a private turn.
+            rows = self._history(target, max(1, min(100, int(data.get("limit", 5)))), include_inputs=sender == "user")
             # Peer transcript access must not expose another member's private inbox.
             return [self.brief(row, target) for row in rows
                     if sender == "user" or not str(row.get("id")).startswith("chat-")]
@@ -656,6 +841,10 @@ class Space:
             msg = self.one("SELECT * FROM messages WHERE id=?", data.get("id"))
             if not msg or (sender != "user" and msg["id"].startswith("chat-")):
                 raise RequestError("找不到消息，请核对当前 Space 和消息 ID")
+            if sender != "user" and self.one(
+                "SELECT 1 FROM native_inputs WHERE message_id=? AND primary_input=0 UNION ALL SELECT 1 FROM chat_mixed WHERE message=?", msg["id"], msg["id"]
+            ):
+                msg = dict(msg, native_split=True)
             row = self.brief(dict(msg))
             row["replies"] = [
                 r["id"]
@@ -665,11 +854,13 @@ class Space:
         if sender == "user" and op in ("rule", "toggle"):
             return self.triggers.change(data)
         if op == "create":
+            memory = None
             if data.get("memory") is not None:
                 if sender != "user" or self.scope:
                     raise RequestError("仅主人可创建有记忆的独立 Agent")
-                return self.sessions.create(name, memory=long_memory.settings(self, data["memory"]))
-            return self.sessions.create(name)
+                memory = long_memory.settings(self, data["memory"])
+            profile = profiles.resolve(self, data, sender, memory)
+            return self.sessions.create(name, memory=memory, profile=profile, save_profile=data.get("save_profile", False))
         if op == "cancel":
             tid = data.get("timer_id")
             if isinstance(tid, str) and tid.startswith("heartbeat-"):
@@ -756,7 +947,7 @@ class Space:
             if not approval or approval["token"] != data.get("token"):
                 raise Conflict("审批已失效")
             attention.approval_task(target, approval, attention.approval_turns(self))
-            self.client.answer(
+            self.connection(target).answer(
                 approval["id"], {"decision": "accept" if data.get("allow") is True else "decline"}
             )
             self.approvals.pop(name)
@@ -764,7 +955,7 @@ class Space:
             msg = self.one("SELECT turn FROM messages WHERE name=? AND id=? AND state='running'", name, data["id"])
             if not msg:
                 raise Conflict("任务已结束")
-            self.client.request("turn/interrupt", dict(threadId=target["thread"], turnId=msg["turn"]))
+            self.connection(target).request("turn/interrupt", dict(threadId=target["thread"], turnId=msg["turn"]))
         elif op == "drop":
             with self.db:
                 self.db.execute(
@@ -821,11 +1012,15 @@ class Space:
         )
         if not active:
             raise RequestError("当前 Space 中没有对应的运行中会话")
+        if active["id"].startswith(chat_activity.PREFIX):
+            return chat_activity.listener(self, active, data)
         reply_to = None
         op = data.get("action")
         if op == "timer" and (active["sender"] != "user" or active["timer_id"]):
             raise RequestError("转发或定时任务不能创建定时器")
         twin = self.agent(active["name"])
+        if (str(op).startswith("chat-") or op == "group-manage") and not profiles.enabled(twin, "chat"):
+            raise RequestError("该实验未启用聊天")
         if self.scope:
             result = team_scope.peer(self, twin, data)
             if result is not None:
@@ -880,6 +1075,21 @@ class Space:
         return self.action(data, sender=active["name"], depth=active["depth"] + 1, reply_to=reply_to)
 
     def drain(self):
+        for sid, client in list(self.experiments.items()):
+            client.drain()
+            while not client.events.empty():
+                delivery.handle_event(self, client.events.get_nowait(), client)
+            if not self.one("SELECT 1 FROM messages WHERE target_sid=? AND state IN ('running','sending')", sid):
+                self.stop_experiment(self.by_sid(sid))
+            elif not client.connected:
+                row = self.by_sid(sid)
+                self.stop_experiment(row)
+                with self.db:
+                    self.db.execute(
+                        "UPDATE messages SET state='unknown' WHERE target_sid=? AND state IN ('running','sending')",
+                        (sid,),
+                    )
+                self.archive.emit("agent.crashed", row["name"])
         if self.client:
             self.client.drain()
             while not self.client.events.empty():
@@ -887,7 +1097,7 @@ class Space:
             if not self.client.connected:
                 self.client.disconnect()
                 self.client = None
-                affected = [a for a in self.agents() if not a["closed_at"] and a["thread"] in self.loaded]
+                affected = [a for a in self.agents() if not a["profile"] and not a["closed_at"] and a["thread"] in self.loaded]
                 self.lost()
                 for agent in affected:
                     self.triggers.pending.append(("agent.crashed", agent["name"], None))
@@ -907,6 +1117,7 @@ class Space:
             self.triggers.poll()
             self.triggers.fire()
             delivery.timers(self)
+            chat_activity.push(self)
             slots = max(0, self.agent_limit - self.running_count())
             for m in self.rows("""SELECT * FROM messages m WHERE state='queued'
                   AND EXISTS (SELECT 1 FROM agents a WHERE a.name=m.name AND a.closed_at IS NULL AND NOT a.worker_paused)
@@ -914,10 +1125,14 @@ class Space:
                   AND rowid=(SELECT min(rowid) FROM messages q WHERE q.name=m.name AND q.state='queued')
                   ORDER BY m.rowid LIMIT ?""", slots):
                 delivery.dispatch(self, m)
+            for m in chat_activity.ready(self):
+                delivery.dispatch(self, m)
             self.archive.sync()
 
     def close(self):
         with self.lock:
+            for sid in list(self.experiments):
+                self.stop_experiment(self.by_sid(sid))
             self.lost()
             if self.client:
                 self.client.disconnect()

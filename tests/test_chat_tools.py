@@ -55,8 +55,12 @@ class ChatTools(unittest.TestCase):
         return output.getvalue()
 
     def test_legacy(self):
+        # The displayed time is the original post time, even across a date boundary.
+        with self.s.db:
+            self.s.db.execute("UPDATE posts SET ts=64800 WHERE id=?", (self.question,))
         self.assertEqual(self.cli("chat-history", "--limit", "1").splitlines(),
-                         [f"#{self.question} 主人 · @设计 有新方案吗？", f"更早消息  --before {self.question}"])
+                         [f"#{self.question} 1970-01-02 02:00:00 北京时间 主人 · @设计 有新方案吗？",
+                          f"更早消息  --before {self.question}"])
         self.assertEqual(json.loads(self.cli("chat-inbox"))["rooms"][0]["unread"], 2)
         self.cli("chat-inbox", "@here")
         self.assertEqual(json.loads(self.cli("chat-inbox"))["rooms"][0]["unread"], 0)
@@ -104,6 +108,17 @@ class ChatTools(unittest.TestCase):
         self.assertNotIn(self.other, text)
         with self.assertRaises(RequestError):
             peers.history("实验")
+
+    def test_explicit_reply_keys_and_membership(self):
+        post = peers.chat_send(self.room, "讨论初版", reply_to=self.first, key="review")
+        self.assertEqual(post, peers.reply(self.first, "讨论初版", key="review"))
+        retry = self.cli("chat-send", "@here", "讨论初版", "--reply-to", str(self.first), "--key", "review")
+        self.assertEqual(json.loads(retry), post)
+        with self.assertRaises(RequestError):
+            peers.chat_send(self.room, "讨论初版", reply_to=self.question, key="review")
+        with self.assertRaises(RequestError):
+            peers.chat_send(self.other, "不能串群", reply_to=self.first)
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts WHERE reply=?", self.first)[0], 1)
 
     def test_topics(self):
         reply = peers.reply(self.question, "有两个选项")

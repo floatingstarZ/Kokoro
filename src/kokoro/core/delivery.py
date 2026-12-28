@@ -5,7 +5,7 @@ import sqlite3
 import time
 import traceback
 
-from kokoro.core import chat, decision, heartbeat, long_memory, patrol, subscriptions
+from kokoro.core import chat, chat_activity, decision, experiment, heartbeat, long_memory, patrol, profiles, subscriptions
 from kokoro.errors import RequestError
 from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import uid
@@ -54,37 +54,46 @@ def dispatch(space, m):
     state, turn, error = "failed", None, ""
     try:
         tid = space.load(m["name"])
+        agent = space.agent(m["name"])
+        client = space.connection(agent)
+        if agent["profile"]:
+            experiment.record(space, m, client)
         text = chat.delivery_text(space, m)
-        if m["sender"] != "user" and not m["id"].startswith("chat-") and not (m["timer_id"] or "").startswith("heartbeat-"):
+        if (m["sender"] != "user" and profiles.peer_envelope(agent)
+                and not m["id"].startswith("chat-") and not (m["timer_id"] or "").startswith("heartbeat-")):
             text = f"[KoKoRo peer: {m['sender']}]\n{text}"
             if m["return_result"]:
                 text = "[KoKoRo 会将本轮最终答复回传给委托方，无需调用 reply]\n" + text
-        agent = space.agent(m["name"])
         goal = agent["goal"]
-        if goal and m["body"] != decision.NAMING:
+        if goal and m["body"] != decision.NAMING and not m["id"].startswith(chat_activity.PREFIX):
             text += "\n\n" + decision.guidance(json.loads(goal))
         if m["rework"] and not m["return_result"]:
             text = f"[KoKoRo 返工 id={m['rework']} decision={m['id']}，用 rework-status 查看额度]\n" + text
         with space.db:
             space.db.execute("UPDATE messages SET state='sending' WHERE id=?", (m["id"],))
+            if m["id"].startswith(chat_activity.PREFIX):
+                chat_activity.sending(space, m["id"])
         state = "unknown"
         if m["timer_id"] == "native-compact":
             # The RPC has no turn ID. Bind its subsequent turn/started event below.
             with space.db:
                 space.db.execute("UPDATE messages SET started=? WHERE id=?", (time.time(), m["id"]))
-            space.client.request("thread/compact/start", {"threadId": tid})
+            client.request("thread/compact/start", {"threadId": tid})
             return
         params = dict(threadId=tid, input=[dict(type="text", text=text)])
-        if agent["memory"]:
+        if agent["profile"]:
+            params.update(experiment.turn_options(profiles.config(agent)))
+        elif agent["memory"]:
             params["effort"] = json.loads(agent["memory"])["effort"]
         elif agent["worker_model"]:
             params.update(model=agent["worker_model"], effort=agent["worker_effort"])
-        reply = space.client.request("turn/start", params)
+        reply = client.request("turn/start", params)
         turn = reply["turn"]["id"]
         state = "running"
     except AppServerRpcError as exc:
+        if state == "unknown":
+            space.loaded.discard(tid)
         state, error = "failed", str(exc)
-        space.loaded.clear()
     except RequestError as exc:
         error = str(exc)
     except Exception as exc:
@@ -97,11 +106,11 @@ def dispatch(space, m):
         )
         if state == "failed":
             worker_alert(space, m)
-            if not m["timer_id"]:
+            if not m["timer_id"] and not m["id"].startswith(chat_activity.PREFIX):
                 subscriptions.agent(space, space.agent(m["name"])["sid"], m["name"], "turn.failed", m["id"])
 
 
-def server_request(space, event):
+def server_request(space, event, client):
     method, p, key = event["method"], event["params"], event["id"]
     m = space.one(
         """SELECT m.* FROM messages m JOIN agents a ON a.name=m.name
@@ -111,19 +120,20 @@ def server_request(space, event):
     if method == "item/tool/call" and p.get("tool") == "kokoro":
         # Codex persists the tool schema on pre-skill threads. Never execute it twice.
         msg = f"Retired. Nothing was sent. Read {space.skills}/kokoro-space/SKILL.md and use its script."
-        space.client.answer(key, dict(success=False, contentItems=[dict(type="inputText", text=msg)]))
+        client.answer(key, dict(success=False, contentItems=[dict(type="inputText", text=msg)]))
     elif m and method in ("item/commandExecution/requestApproval", "item/fileChange/requestApproval"):
         name = m["name"]
         if name in space.approvals or p.get("turnId") != m["turn"]:
-            space.client.answer(key, {"decision": "decline"})
+            client.answer(key, {"decision": "decline"})
             return
         space.approvals[name] = dict(id=key, token=uid(), kind=method, details=p)
     else:
-        space.client._send_raw(dict(id=key, error=dict(code=-32601, message="Unsupported request")))
+        client._send_raw(dict(id=key, error=dict(code=-32601, message="Unsupported request")))
 
-def handle_event(space, event):
+def handle_event(space, event, client=None):
+    client = client or space.client
     if "id" in event:
-        server_request(space, event)
+        server_request(space, event, client)
         return
     method, p = event["method"], event["params"]
     if method == "thread/name/updated":
@@ -131,7 +141,7 @@ def handle_event(space, event):
         return
     if method == "serverRequest/resolved":
         for name, approval in list(space.approvals.items()):
-            if approval["id"] == p.get("requestId"):
+            if approval["id"] == p.get("requestId") and space.connection(space.agent(name)) is client:
                 del space.approvals[name]
         return
     tid = p.get("turnId") or p.get("turn", {}).get("id")
@@ -162,13 +172,11 @@ def handle_event(space, event):
         # A CLI submission may have crossed the close request.
         if space.one("SELECT 1 FROM agents WHERE thread=? AND closed_at IS NOT NULL", p["threadId"]):
             try:
-                space.client.request("turn/interrupt", dict(threadId=p["threadId"], turnId=tid))
+                client.request("turn/interrupt", dict(threadId=p["threadId"], turnId=tid))
             except AppServerRpcError as exc:
                 space.warning = f"关闭会话时未能中断任务 · {exc}"
     elif method == "item/started" and p["item"]["type"] == "userMessage":
-        body = "\n".join(i.get("text") or "[" + i["type"] + "]" for i in p["item"]["content"])
-        with space.db:
-            space.db.execute("UPDATE messages SET body=? WHERE turn=? AND body=''", (body, tid))
+        space.capture_native_input(p.get("threadId"), tid, p["item"])
     view = space.live.setdefault(tid, dict(output="", activity=""))
     if method == "item/agentMessage/delta":
         view["output"] += p["delta"]
@@ -224,11 +232,15 @@ def handle_event(space, event):
                 )
                 if turn["status"] == "completed":
                     space.replies.add(row["id"], time.time(), final)
-                    chat.completed(space, row, final)
                     if row["sender"] == "user" and row["timer_id"] is None and row["depth"] == 0:
                         try:
                             agent = space.agent(row["name"])
-                            if agent["memory"] and long_memory.private_input(row["body"]):
+                            if (agent["memory"] and long_memory.private_input(row["body"])
+                                    and not space.one("SELECT 1 FROM chat_mixed WHERE message=?", row["id"])
+                                    and not space.one(
+                                        "SELECT 1 FROM native_inputs WHERE message_id=? AND primary_input=0",
+                                        row["id"],
+                                    )):
                                 from contextlib import closing
                                 from kokoro.codex.memory_io import record_final
 
@@ -267,7 +279,8 @@ def handle_event(space, event):
 
                 if turn["status"] == "failed" and row["state"] == "running":
                     worker_alert(space, row)
-                if turn["status"] in ("completed", "failed") and not row["timer_id"]:
+                if (turn["status"] in ("completed", "failed") and not row["timer_id"]
+                        and not row["id"].startswith(chat_activity.PREFIX)):
                     subscriptions.agent(space, space.agent(row["name"])["sid"], row["name"],
                                         "turn." + turn["status"], row["id"])
                 if row["retire"] and turn["status"] == "completed" and row["state"] == "running":

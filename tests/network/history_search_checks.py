@@ -286,6 +286,14 @@ class Search(unittest.TestCase):
     def test_narrow(self):
         self.browser("narrow")
 
+    def test_native_input_record_browser(self):
+        with self.space.db:
+            self.space.db.execute(
+                "INSERT INTO native_inputs(id,message_id,item_id,body,ts,primary_input) VALUES(?,?,?,?,?,0)",
+                ("input-browser", "a-19", "native-item", "原生追加词", STAMP + 1),
+            )
+        self.browser("desktop", "native")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -56,7 +56,8 @@ def notify(s, row, text, *, room=None):
     s.db.execute("DELETE FROM subscriptions WHERE id=?", (row["id"],))
     key = "chat-signal-" + row["id"] if room else uid()
     trigger = "subscription-group-" + room if room else "subscription-" + row["id"]
-    s.enqueue(key, row["name"], row["name"], "【订阅提醒】" + text, trigger, 1)
+    label = "【群聊动态 · 订阅】" if room else "【订阅提醒】"
+    s.enqueue(key, row["name"], row["name"], label + text, trigger, 1)
 
 
 def agent(s, sid, name, event, job=None):
@@ -81,16 +82,24 @@ def agent(s, sid, name, event, job=None):
 
 def group(s, room, sender, post):
     for row in s.rows(
-        """SELECT sub.id,a.name,a.sid FROM subscriptions sub JOIN agents a ON a.sid=sub.sid
+        """SELECT sub.id,a.name,a.sid,r.title,p.author,p.ts,p.body,p.reply,p.id AS post FROM subscriptions sub JOIN agents a ON a.sid=sub.sid
                          JOIN members m ON m.room=target AND m.sid=sub.sid
-                         WHERE kind='group' AND target=? AND sub.sid!=? AND a.closed_at IS NULL""",
+                         JOIN rooms r ON r.id=m.room AND r.title IS NOT NULL
+                         JOIN posts p ON p.room=r.id AND p.id=? AND p.id>m.joined_after
+                         WHERE sub.kind='group' AND target=? AND sub.sid!=? AND a.closed_at IS NULL
+                           AND a.patrol_sid IS NULL AND (NOT ? OR a.owner_sid IS NULL)""",
+        post,
         room,
         sender,
+        bool(s.scope),
     ):
         if s.one("SELECT 1 FROM inbox WHERE post=? AND sid=?", post, row["sid"]):
             s.db.execute("DELETE FROM subscriptions WHERE id=?", (row["id"],))
         else:
-            notify(s, row, f"群聊有新消息 #{post}，用 thread {post} --room {room} 查看。", room=room)
+            title = " ".join(row["title"].split())
+            author = "主人" if row["author"] == "user" else "同伴 " + row["author"]
+            from kokoro.core.chat_activity import references, stamp
+            notify(s, row, f"群「{title}」#{post} 来自{author} · {stamp(row['ts'])}{references(s, row)}，只读追溯 thread {post} --room {room}。终答不会自动发送，发言请用 chat-send {room}。\n{row['body']}", room=room)
 
 
 def files(s, fingerprint):

@@ -8,12 +8,12 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from kokoro.codex import memory_io
 from kokoro.core import agent_tools, delivery, long_memory
 from kokoro.core.space import Space
-from kokoro.errors import RequestError
+from kokoro.errors import Conflict, RequestError
 from kokoro.web.memory import snapshot
 
 
@@ -106,6 +106,166 @@ class PersonalMemory(unittest.TestCase):
         )
         self.assertEqual(long_memory.search(self.db, "月光", 6), [4])
         self.assertIn("月光石", long_memory.material(self.db, [2], 6, neighbors=True))
+
+    def _completed_turn(self, name, turn):
+        with self.s.db:
+            self.s.db.execute(
+                "INSERT INTO messages(id,name,sender,body,ts,state,turn,depth) VALUES(?,?,?,?,?,?,?,0)",
+                ("msg-" + turn, name, "user", "", 1, "completed", turn),
+            )
+
+    def test_incarnate_uses_parented_memory_source_and_fork_prefix(self):
+        self.create(effort="medium", identity="private source identity")
+        source = self.s.agent("本体")
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET parent_sid=? WHERE sid=?", ("older-lineage", source["sid"]))
+            self.s.db.execute("UPDATE agents SET thread=? WHERE sid=?", ("source-thread", source["sid"]))
+        self._completed_turn("本体", "fork-point")
+        turns = [
+            dict(thread="older-thread", turn="older", state="completed", questions=[dict(sender="user", text="更早问题")], answer="更早答复"),
+            dict(thread="source-thread", turn="fork-point", state="completed", questions=[dict(sender="user", text="分叉点问题")], answer="分叉点答复"),
+            dict(thread="source-thread", turn="later", state="completed", questions=[dict(sender="user", text="之后问题")], answer="之后答复"),
+        ]
+        self.s.client = Mock(connected=True)
+        self.s.connect = Mock()
+        self.s.client.request.side_effect = lambda method, params: (
+            {"thread": {"id": "incarnate-thread"}} if method == "thread/fork" else {}
+        )
+        self.s.archive.bind = Mock()
+        self.s.archive.emit = Mock()
+        configured = []
+
+        def configure(_space, row, opts):
+            configured.append(dict(row))
+            opts.update(model=long_memory.MODEL, config={
+                "model_reasoning_effort": "medium",
+                "mcp_servers.kokoro_memory": {"command": "private-memory-mcp"},
+            })
+
+        with patch.object(self.s.archive, "comparison_turns", return_value=turns), \
+             patch("kokoro.core.long_memory.configure", side_effect=configure):
+            child = self.s.action(dict(action="incarnate", sid=source["sid"], name="本体", new_name="分身"))
+
+        self.assertNotEqual(child["sid"], source["sid"])
+        self.assertEqual(child["parent_sid"], source["sid"])
+        self.assertEqual(child["thread"], "incarnate-thread")
+        child_memory = json.loads(child["memory"])
+        self.assertEqual(child_memory["effort"], "medium")
+        self.assertEqual(child_memory["identity"], "")
+        self.assertFalse(child_memory["worker"] or child_memory["heartbeat"])
+        options = next(call.args[1] for call in self.s.client.request.call_args_list
+                       if call.args[0] == "thread/fork")
+        self.assertEqual(options["lastTurnId"], "fork-point")
+        self.assertEqual(options["model"], long_memory.MODEL)
+        self.assertEqual(options["config"]["model_reasoning_effort"], "medium")
+        self.assertIn("mcp_servers.kokoro_memory", options["config"])
+        self.assertEqual(configured[0]["sid"], child["sid"])
+        self.assertIsNone(configured[0]["thread"])
+        graph = long_memory.graph_path(self.s, child["sid"]) / "graph.db"
+        with closing(sqlite3.connect(graph)) as db:
+            bodies = [r[0] for r in db.execute("SELECT body FROM node")]
+        self.assertIn("分叉点问题", bodies)
+        self.assertNotIn("之后问题", bodies)
+        self.assertNotIn("private source identity", bodies)
+
+    def test_incarnate_rejects_peer_and_subordinate_source(self):
+        self.create(worker=False)
+        source = self.s.agent("本体")
+        with self.assertRaises(RequestError):
+            self.s.action(dict(action="incarnate", sid=source["sid"], name="本体", new_name="分身"), sender="同伴")
+        for column, value in (("owner_sid", "owner"), ("decision_sid", "decision"),
+                              ("patrol_sid", "patrol"), ("goal", "{}"), ("closed_at", 1)):
+            with self.s.db:
+                self.s.db.execute(f"UPDATE agents SET {column}=? WHERE sid=?", (value, source["sid"]))
+            with self.assertRaises(RequestError):
+                self.s.action(dict(action="incarnate", sid=source["sid"], name="本体", new_name="分身"))
+            with self.s.db:
+                self.s.db.execute(f"UPDATE agents SET {column}=NULL WHERE sid=?", (source["sid"],))
+        self.assertFalse(self.s.one("SELECT 1 FROM agents WHERE name='分身'"))
+
+    def test_incarnate_connect_failure_removes_only_new_graph(self):
+        self.create(worker=False)
+        source = self.s.agent("本体")
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET thread=? WHERE sid=?", ("source-thread", source["sid"]))
+        self._completed_turn("本体", "fork-point")
+        turns = [dict(thread="source-thread", turn="fork-point", state="completed",
+                      questions=[dict(sender="user", text="安全清理探针")], answer="答复")]
+        self.s.connect = Mock(side_effect=OSError("synthetic connect failure"))
+        with patch.object(self.s.archive, "comparison_turns", return_value=turns):
+            with self.assertRaisesRegex(OSError, "synthetic connect failure"):
+                self.s.sessions.incarnate(self.s.agent("本体"), "失败分身")
+        self.assertFalse(self.s.one("SELECT 1 FROM agents WHERE name='失败分身'"))
+        graphs = list((self.s.database.parent / "memory").glob("*/graph.db"))
+        self.assertEqual(len(graphs), 1)
+        self.assertEqual(graphs[0].parent.name, source["sid"])
+
+    def test_add_fork_memory_uses_branch_prefix_and_rolls_back(self):
+        self.create(effort="low", worker=False)
+        source = self.s.agent("本体")
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET thread=? WHERE sid=?", ("root-thread", source["sid"]))
+        source = self.s.agent("本体")
+        branch = self.s.sessions.create("分支")
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET thread=?,parent_sid=? WHERE sid=?",
+                              ("branch-thread", source["sid"], branch["sid"]))
+        self._completed_turn("分支", "branch-point")
+        turns = [
+            dict(thread="root-thread", turn="root-point", state="completed", questions=[dict(sender="user", text="继承问题")], answer="继承答复"),
+            dict(thread="branch-thread", turn="branch-point", state="completed", questions=[dict(sender="user", text="分支自己的问题")], answer="分支答复"),
+            dict(thread="root-thread", turn="root-later", state="completed", questions=[dict(sender="user", text="本体后续问题")], answer="后续答复"),
+            dict(thread="branch-thread", turn="failed-point", state="completed", questions=[dict(sender="user", text="失败分支点")], answer="答复"),
+        ]
+        self.s.loaded.add("branch-thread")
+        self.s.archive.bind = Mock()
+        with patch.object(self.s.archive, "comparison_turns", return_value=turns):
+            updated = self.s.sessions.add_fork_memory(source, self.s.agent("分支"))
+        self.assertEqual(updated["sid"], branch["sid"])
+        self.assertEqual(updated["thread"], "branch-thread")
+        self.assertNotIn("branch-thread", self.s.loaded)
+        graph = long_memory.graph_path(self.s, branch["sid"]) / "graph.db"
+        with closing(sqlite3.connect(graph)) as db:
+            bodies = [r[0] for r in db.execute("SELECT body FROM node")]
+        self.assertIn("分支自己的问题", bodies)
+        self.assertNotIn("本体后续问题", bodies)
+
+        other = self.s.sessions.create("失败分支")
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET thread=?,parent_sid=? WHERE sid=?",
+                              ("failed-thread", source["sid"], other["sid"]))
+        self._completed_turn("失败分支", "failed-point")
+        self.s.archive.bind.side_effect = OSError("synthetic bind failure")
+        with patch.object(self.s.archive, "comparison_turns", return_value=turns):
+            with self.assertRaisesRegex(OSError, "synthetic bind failure"):
+                self.s.sessions.add_fork_memory(source, self.s.agent("失败分支"))
+        self.assertIsNone(self.s.agent("失败分支")["memory"])
+        self.assertFalse(long_memory.graph_path(self.s, other["sid"]).exists())
+
+    def test_add_fork_memory_rejects_active_or_preexisting_graph(self):
+        self.create(worker=False)
+        source = self.s.agent("本体")
+        branch = self.s.sessions.create("分支")
+        with self.s.db:
+            self.s.db.execute("UPDATE agents SET thread=?,parent_sid=? WHERE sid=?",
+                              ("branch-thread", source["sid"], branch["sid"]))
+            self.s.db.execute(
+                "INSERT INTO messages(id,name,sender,body,ts,state,depth,target_sid) VALUES(?,?,?,?,?,?,0,?)",
+                ("queued-branch", "分支", "user", "pending", 1, "queued", branch["sid"]),
+            )
+        source = self.s.agent("本体")
+        with self.assertRaises(Conflict):
+            self.s.sessions.add_fork_memory(source, self.s.agent("分支"))
+        self.assertIsNone(self.s.agent("分支")["memory"])
+        with self.s.db:
+            self.s.db.execute("DELETE FROM messages WHERE id='queued-branch'")
+        graph = long_memory.graph_path(self.s, branch["sid"])
+        graph.mkdir(parents=True)
+        sentinel = graph / "keep"
+        sentinel.write_text("existing")
+        with self.assertRaises(Conflict):
+            self.s.sessions.add_fork_memory(source, self.s.agent("分支"))
+        self.assertEqual(sentinel.read_text(), "existing")
 
     def hook(self, turn, text):
         return memory_io.hook(self.db, dict(prompt=text, turn_id=turn), self.s.home, self.path)

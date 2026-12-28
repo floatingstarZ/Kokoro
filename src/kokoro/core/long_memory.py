@@ -4,6 +4,7 @@ import json
 import math
 import re
 import shlex
+import shutil
 import sqlite3
 import sys
 from collections import Counter
@@ -71,8 +72,9 @@ def private_input(text):
 def initialize(path, turns):
     """Snapshot completed dialogue only. User text may itself contain private data."""
     path.mkdir(mode=0o700, parents=True, exist_ok=False)
-    db = sqlite3.connect(path / "graph.db")
+    db = None
     try:
+        db = sqlite3.connect(path / "graph.db")
         with db:
             db.executescript("""
                 CREATE TABLE node(id INTEGER PRIMARY KEY, op TEXT UNIQUE, kind TEXT, body TEXT,
@@ -97,8 +99,15 @@ def initialize(path, turns):
                 "INSERT INTO meta VALUES('ack',?)", (db.execute("SELECT count(*) FROM node").fetchone()[0],)
             )
             return count
+    except Exception:
+        if db is not None:
+            db.close()
+            db = None
+        shutil.rmtree(path, ignore_errors=True)
+        raise
     finally:
-        db.close()
+        if db is not None:
+            db.close()
 
 
 def add(db, op, kind, body, source, ref=None):
@@ -164,25 +173,27 @@ def material(db, ids, before, *, sources=False, neighbors=False, size=750):
     )
 
 
-def configure(space, agent, opts):
+def configure(space, agent, opts, *, client=None, home=None):
     """Only the selected thread gets our memory tools and reviewed hook command."""
+    client = client or space.client
+    home = home or space.home
     profile = json.loads(agent["memory"])
     folder = graph_path(space, agent["sid"])
     if not (folder / "graph.db").is_file():
         raise Conflict("未找到该 Agent 的记忆库，请核对迁移文件")
     script = Path(__file__).resolve().parents[1] / "codex" / "memory_io.py"
     args = ["-I", "-B", str(script), str(folder)]
-    command = shlex.join([sys.executable, *args, "hook", str(space.home), agent["thread"] or ""])
+    command = shlex.join([sys.executable, *args, "hook", str(home), agent["thread"] or ""])
     hook = dict(type="command", command=command, timeout=HOOK_SECONDS)
     config = {"hooks.UserPromptSubmit": [{"hooks": [hook]}]}
     # Codex derives the session-flag key and hash. Never trust an imported hook.
-    probe = space.client.request(
+    probe = client.request(
         "thread/start",
-        dict(config=config, ephemeral=True, cwd=str(space.cwd), sandbox="read-only", approvalPolicy="never"),
+        dict(config=config, ephemeral=True, cwd=opts.get("cwd", str(space.cwd)), sandbox="read-only", approvalPolicy="never"),
     )
     tid = probe["thread"]["id"]
     try:
-        hooks = space.client.request("hooks/list", {"threadId": tid})["data"][0]["hooks"]
+        hooks = client.request("hooks/list", {"threadId": tid})["data"][0]["hooks"]
         own = [
             h
             for h in hooks
@@ -196,7 +207,7 @@ def configure(space, agent, opts):
         h = own[0]
         config["hooks.state"] = {h["key"]: {"trusted_hash": h["currentHash"]}}
     finally:
-        space.client.request("thread/unsubscribe", {"threadId": tid})
+        client.request("thread/unsubscribe", {"threadId": tid})
     config.update(
         {
             "model_reasoning_effort": profile["effort"],

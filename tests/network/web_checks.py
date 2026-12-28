@@ -124,6 +124,82 @@ class WebLab(Lifecycle):
         rows = self.s.history(name)
         return len(rows) == count and all(m["state"] == "completed" for m in rows)
 
+    def test_group_post_reaches_running_and_idle_native_sessions(self):
+        from kokoro.core.chat_activity import stamp
+
+        # Hold the first model response until the native app-server accepts the steer.
+        self.server.release.clear()
+        self.addCleanup(self.server.release.set)
+        self.server.final = lambda _: "original-task-only"
+        room = self.s.action(dict(action="chat-create", title="test-group",
+                                  members=[self.s.agent(n)["sid"] for n in ("dev", "qa")]))["room"]
+        self.s.action(dict(action="send", name="dev", text="BusyDevTest"))
+        self.until(lambda: any("BusyDevTest" in raw for raw in self.server.inputs))
+        turn = self.s.history("dev")[-1]["turn"]
+        post = self.s.action(dict(action="chat-send", room=room, text="GroupProbeXYZ"))["id"]
+        sent = self.s.one("SELECT ts FROM posts WHERE id=?", post)[0]
+        self.s.tick()
+        self.assertEqual(self.s.history("dev")[-1]["turn"], turn)
+        self.server.release.set()
+        self.until(lambda: not self.s.running_count())
+        for name in ("dev", "qa"):
+            prompts = [str(json.loads(raw)["input"]) for raw in self.server.inputs if f"agent name is {name}" in raw]
+            matches = [text for text in prompts if "GroupProbeXYZ" in text]
+            self.assertEqual(len(matches), 1, name)
+            self.assertIn(f"#{post} · {stamp(sent)}", matches[0])
+            self.assertTrue(self.done(name, 1), name)
+        self.assertEqual(self.s.history("dev")[-1]["turn"], turn)
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 1)
+
+    def test_original_group_reply_after_live_post(self):
+        import re
+
+        self.server.release.clear()
+        self.addCleanup(self.server.release.set)
+        self.server.final = lambda _: "mixed-final-private"
+        room = self.s.action(dict(action="chat-create", title="mixed",
+                                  members=[self.s.agent(n)["sid"] for n in ("dev", "qa")]))["room"]
+        post = self.s.action(dict(action="chat-send", room=room, text="@dev OriginalQuestion"))["id"]
+        self.until(lambda: any("OriginalQuestion" in raw for raw in self.server.inputs))
+
+        def reply_to_original(last):
+            route = re.search(r"原帖请用 chat-reply (\d+)", str(last))
+            if route:
+                return ["chat-reply", route[1], "explicit-original-answer"]
+
+        self.server.plan = {"LaterUpdate": reply_to_original}
+        self.s.action(dict(action="chat-send", room=room, text="LaterUpdate"), sender="qa")
+        self.s.tick()
+        self.server.release.set()
+        self.until(lambda: not self.s.running_count())
+        posts = self.s.rows("SELECT reply,body FROM posts ORDER BY id")
+        self.assertEqual(len(posts), 3)
+        self.assertEqual((posts[-1]["reply"], posts[-1]["body"]), (post, "explicit-original-answer"))
+        self.assertTrue(self.done("dev", 1))
+
+    def test_group_invitation_while_native_listener_is_busy(self):
+        self.server.release.clear()
+        self.addCleanup(self.server.release.set)
+        self.server.final = lambda _: "listener-final-must-stay-private"
+        room = self.s.action(dict(action="chat-create", title="listener",
+                                  members=[self.s.agent(n)["sid"] for n in ("dev", "qa")]))["room"]
+        self.s.action(dict(action="chat-send", room=room, text="FirstAmbient"), sender="qa")
+        self.until(lambda: any("FirstAmbient" in raw for raw in self.server.inputs))
+        turn = self.s.history("dev")[-1]
+        self.assertTrue(turn["id"].startswith("chat-listen-"))
+        post = self.s.action(dict(action="chat-send", room=room, text="@dev LiveInvite"))["id"]
+        # Both agents see LiveInvite. Only the busy recipient chooses to speak.
+        self.server.plan = {"LiveInvite": lambda last: (
+            ["chat-send", room, "listener-answered", "--reply-to", str(post), "--key", "invitation"]
+            if "实时旁听" in str(last) else None)}
+        self.s.tick()
+        self.server.release.set()
+        self.until(lambda: not self.s.running_count())
+        self.assertEqual([r["turn"] for r in self.s.history("dev") if r["turn"]], [turn["turn"]])
+        self.assertEqual(self.s.one("SELECT count(*) FROM posts")[0], 3)
+        self.assertEqual(self.s.one("SELECT author,body FROM posts WHERE reply=?", post)["author"], "dev")
+        self.assertEqual(self.s.one("SELECT body FROM posts WHERE reply=?", post)[0], "listener-answered")
+
     def test_peers(self):
         self.server.release.set()
         self.s.action(dict(action="send", name="dev", text="peer-probe"))
