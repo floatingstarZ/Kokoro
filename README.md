@@ -36,9 +36,11 @@
 
 需要能在本机执行命令的安装助手。新工作区会有一位专门答疑的 **Tutorial**。普通 Agent 默认拥有 Full Access，请只在可信环境使用。
 
-[安装指南](INSTALL.md) · [下载 90 秒互动教程](https://raw.githubusercontent.com/floatingstarZ/Kokoro/main/docs/v0.17.2/tour.html)（保存为 HTML 后用浏览器打开） · [手动安装](#快速开始)
+[安装指南](INSTALL.md) · [下载 3 分钟互动教程](https://raw.githubusercontent.com/floatingstarZ/Kokoro/main/docs/v0.17.2/tour.html)（保存为 HTML 后用浏览器打开） · [手动安装](#快速开始)
 
-![用 KoKoRo 组建第一支 AI 团队。安装、问 Tutorial、让 Alice 派工、跟进和验收。](docs/v0.17.2/tour.webp)
+**前 90 秒**跟着 Alice 做一个摄影主页。点右上角的**进阶**，再用 90 秒学会 Fork 试版、群聊和私聊、创建分身、用 Goal 代理验收，以及按文件变化或时间发消息。
+
+![KoKoRo 上手演示。让 Alice 带队做摄影主页，再用 Fork、聊天、分身、Goal 代理、触发器和定时消息跟进改版。](docs/v0.17.2/tour.webp)
 
 *KoKoRo 实际界面，任务和回信使用演示数据。[图像来源与验证记录](docs/v0.17.2/README.md)*
 
