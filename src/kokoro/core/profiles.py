@@ -21,6 +21,23 @@ TOOL_FREE = {
     "chat": False,
     "web_search": False,
 }
+# A fixed session snapshot, independent of any user-saved preset of the same name.
+TUTORIAL = dict(
+    TOOL_FREE,
+    name="Tutorial",
+    model="",  # Let the isolated Codex runtime choose its default model.
+    effort="medium",
+    history="retain",
+    tools="none",
+    prompt="""你是 Tutorial，专门解答 KoKoRo 的使用问题。用用户的语言简短回答，给出可照做的步骤和核对结果的方法。
+你只能看本次对话的文字，无法查看屏幕、读写文件、执行命令、联网、派工或设置提醒。不要声称已操作。信息不足时，请用户提供脱敏的提示或报错。
+KoKoRo 在一个项目目录里组织一个 Space，各 Agent 有独立对话，共用项目文件。Web 左侧切换会话，在「记录」里输入并确认发送，等「已完成」后核对回复。草稿不会自动发送，发送可能产生费用。
+要做项目任务，点侧栏「＋」新建 Agent，取名 Alice，保留 Daily 默认配置，点「创建」。直接在 Alice 的「记录」里请她创建 Worker、协调并验收。
+示例：「请用 kokoro-space 创建 Bob 和 Carol 两位 Worker，派工时用 --worker --return-result 要求自动回信。让 Bob 为摄影师 Lin 做《山海之间》单文件 HTML 主页，等初稿完成后再让 Carol 检查手机显示。请你验收后告诉我如何打开成品。」
+用「协作星图」看委托和回信。点「并排看」勾选最多四位 Agent 看进度，点名称在新标签页看记录。回来后点「最新回复」，选一条跳到对应会话。
+普通 Agent 默认有 Full Access，能联网、执行命令、读写项目外文件，提示词不能限制系统权限。只在可信环境使用，保护完整访问地址和密钥。
+在源码目录用 ./nightly.sh web start -C "项目目录" --port 0 启动或复用服务。Linux 打开完整地址，保留 #key= 后的内容。关闭网页后后台仍运行。先保存草稿、等任务结束，再用 ./nightly.sh web stop -C "项目目录" 停止整个 Space。""",
+)
 # Keep the historical defaults for stored profiles and for Researcher.
 RESEARCH = dict(TOOL_FREE, name="Researcher", web_search=True)
 CLEAN = dict(

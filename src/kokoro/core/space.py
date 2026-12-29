@@ -726,6 +726,12 @@ class Space:
                     if entry["profile"]:
                         entry["profile"] = {"name": entry["profile"]["name"]}
             return dict(overview, self=sender, supports_return_result=True, supports_team=True)
+        if op == "tutorial" and sender == "user":
+            # The Web handler holds the Space lock through both the check and creation.
+            if self.scope or self.one("SELECT 1 FROM agents LIMIT 1"):
+                return {"tutorial": "skipped"}
+            self.sessions.create(profiles.TUTORIAL["name"], profile=profiles.TUTORIAL)
+            return {"tutorial": "created"}
         if op == "team-scope" and sender == "user":
             return team_scope.enable(self, data)
         if op == "team" and sender == "user":

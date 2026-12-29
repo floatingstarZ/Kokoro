@@ -153,6 +153,20 @@ trust_level = "trusted"
                 if name == "Research":
                     self.assertIn("Research-one", json.dumps(self.send(name, "Research-two")))
 
+    def test_tutorial_waits_for_questions_and_only_replays_dialogue(self):
+        self.s.action({"action": "tutorial"})
+        self.s.tick()
+        self.assertFalse(self.bodies or self.s.client or self.s.experiments)
+        self.send("Tutorial", "tutorial-first")
+        body = self.send("Tutorial", "tutorial-next")
+        self.assertEqual(len(self.bodies), 2)
+        self.assertFalse(body.get("tools") or any(i.get("tools") for i in body["input"]))
+        text = json.dumps(body, ensure_ascii=False)
+        self.assertIn("tutorial-first", text)
+        self.assertIn("Tutorial", text)
+        for marker in ("project-marker", "personal-marker", "kokoro-preferences", "kokoro-space/SKILL.md"):
+            self.assertNotIn(marker, text)
+
     def test_retain_without_tools(self):
         profile = dict(
             profiles.TOOL_FREE,

@@ -47,6 +47,20 @@ class ServiceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "控制接口"):
                 launcher.control(self.root)
 
+    def test_tutorial_api_failure_does_not_print_access_key(self):
+        from kokoro.tui import attach
+
+        address = "http://127.0.0.1:8000/#key=private"
+        with patch.object(launcher, "control", return_value=(address, {"supports_tutorial": True})), \
+             patch.object(attach, "api_client") as api, patch.object(launcher.os, "umask"), \
+             patch("builtins.print") as output:
+            api.return_value.side_effect = ValueError(address)
+            with self.assertRaises(SystemExit) as failure:
+                launcher.main(["open", "--tutorial", "-C", str(self.root)])
+            self.assertNotIn("private", str(failure.exception))
+            self.assertIn("Tutorial", str(failure.exception))
+            output.assert_not_called()
+
     def test_slow_cold_start(self):
         ready = ("http://127.0.0.1:1234", {"ok": True})
         with patch.object(launcher, "control", side_effect=[launcher.ServiceBusy(), ready]), \

@@ -144,7 +144,6 @@ def options(space, agent, client):
         "baseInstructions": (p["prompt"] or p["default_prompt"]) if use_base else "",
         "developerInstructions": "\n".join(filter(None, guidance)),
         "config": {},
-        "model": p["model"],
     }
     if agent["memory"]:
         original = args["developerInstructions"]
@@ -152,6 +151,7 @@ def options(space, agent, client):
         long_memory.configure(space, target, args, client=client, home=Path(client.env["CODEX_HOME"]))
         if not p["memory_guidance"]:
             args["developerInstructions"] = original
+    if p["model"]:
         args["model"] = p["model"]
     # Omission lets Codex build the model prompt. Empty strings deliberately clear it.
     if p["prompt_role"] == "native":
@@ -186,7 +186,9 @@ def options(space, agent, client):
 
 
 def turn_options(p):
-    params = dict(model=p["model"], effort=p["effort"])
+    params = dict(effort=p["effort"])
+    if p["model"]:
+        params["model"] = p["model"]
     if p["summary"] != "default":
         params["summary"] = p["summary"]
     if p["output_schema"]:

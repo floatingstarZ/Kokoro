@@ -34,3 +34,23 @@
   #welcome svg[viewBox]{width:206px}
   .brand{gap:5px;padding:0}
 }
+#tutorial{max-width:500px;padding:0}
+#tutorial h1{display:flex;gap:12px;align-items:center;justify-content:center;margin:0 0 12px}
+#tutorial h1 svg{width:40px;height:40px;stroke:none}
+#tutorial p{color:#b7bbca}
+#tutorial p span{display:inline-block}
+#tutorialQuestions{display:grid;gap:8px;margin:0;border:0;padding:0;min-width:0}
+#tutorialQuestions button{text-align:left;justify-content:start;word-break:keep-all;overflow-wrap:anywhere;gap:12px;min-height:48px;padding:10px 14px;background:var(--surface);border:1px solid #353844}
+#tutorialQuestions button:enabled:hover{background:#2a283f;border-color:#7267af}
+#tutorialQuestions svg{color:var(--accent)}
+#tutorialQuestions svg:last-child{margin-left:auto;width:15px;color:var(--muted)}
+#tutorial>div{color:var(--muted);margin-top:14px}
+#tutorial [data-new]{color:var(--accent);gap:4px}
+@media(max-width:540px){
+  #tutorial h1{font-size:20px;gap:8px;margin-bottom:8px}
+  #tutorial h1 svg{width:32px;height:32px}
+  #tutorial p{margin-bottom:12px}
+  #tutorialQuestions button{padding:8px 10px;gap:8px;min-height:44px}
+  #tutorialQuestions svg:last-child{display:none}
+  #tutorial>div{margin-top:8px}
+}
