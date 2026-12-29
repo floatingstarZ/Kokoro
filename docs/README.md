@@ -180,3 +180,5 @@ v0.11.0 从 `22535d5` 起支持在侧栏[跨 Agent 查看最新回复](v0.11.0/g
 2026-12-28 · [Web 实验配置速查 · 60 个字段、可选值和 Clean 默认值](v0.17.0/web-profile-reference.md)
 
 2026-12-29 · [v0.17.1 macOS 桌面端与程序坞角标](v0.17.1/README.md) · [构建说明](../macos/README.md) · 源码 `805158f`，macOS 和 Linux 各通过 284 项快速检查，原生窗口仅在 macOS 验证。
+
+2026-12-29 · [v0.17.2 安装助手与 Tutorial 答疑](v0.17.2/README.md) · [90 秒互动教程](v0.17.2/tour.html) · 代码 `330215e`，macOS 和 Linux 各通过 289 项快速检查。
