@@ -21,8 +21,29 @@
   <a href="#开发与验证">开发与验证</a> ·
   <a href="docs/guide.md">首次使用与排障</a> ·
   <a href="docs/feishu.md">飞书自用机器人</a> ·
-  <a href="docs/v0.17.0/README.md">v0.17.0 版本日志</a>
+  <a href="docs/README.md">版本日志</a>
 </p>
+
+**KoKoRo** 把多个 Codex Agent 放进同一个工作区。把需求交给 Alice，让 Bob 做页面、Carol 检查手机排版。你能在一屏跟进进度，等 Alice 验收后直接看结果。
+
+### 第一次用？把这句话发给你的 Agent
+
+```text
+请按 https://github.com/floatingstarZ/Kokoro 的 INSTALL.md 帮我安装 KoKoRo。
+先和我确认源码目录与工作目录，再启动带 Tutorial 的 Web 工作区。
+完成后给我打开方式和停止命令。
+```
+
+需要能在本机执行命令的安装助手。新工作区会有一位专门答疑的 **Tutorial**。普通 Agent 默认拥有 Full Access，请只在可信环境使用。
+
+[安装指南](INSTALL.md) · [下载 90 秒互动教程](https://raw.githubusercontent.com/floatingstarZ/Kokoro/main/docs/v0.17.2/tour.html)（保存为 HTML 后用浏览器打开） · [手动安装](#快速开始)
+
+![用 KoKoRo 组建第一支 AI 团队。安装、问 Tutorial、让 Alice 派工、跟进和验收。](docs/v0.17.2/tour.webp)
+
+*KoKoRo 实际界面，任务和回信使用演示数据。[图像来源与验证记录](docs/v0.17.2/README.md)*
+
+<details>
+<summary>进一步了解长期记忆、Goal 代理和团队验收</summary>
 
 **KoKoRo** 是在本机或服务器上运行的 Codex 协作工作空间。你可以在新建 Agent 时启用 **KoKoRo 长期记忆**，让它从之前的讨论接着工作。也可以从对话记录创建 **Goal 代理**，让它把目标拆给各有独立上下文的 **Worker**，再根据回信决定下一步。
 
@@ -33,6 +54,8 @@
 ![并排看中的模拟发布检查。左上是决策分身，其余三格分别是安装检查、界面体验和文档校对。](docs/v0.14.0/parallel.png)
 
 *真实 Web 界面，示例任务与数据均为模拟。截图中的用时和答复仅演示工作流。*
+
+</details>
 
 ## 同时看几个 Agent
 
@@ -71,7 +94,7 @@
 > [!IMPORTANT]
 > Web 和 TUI 默认使用 **Full Access**。Agent 可以在项目外读写文件、联网和执行命令，同一 Space 的 Agent 可以互读历史。只在可信环境运行，保护端口和完整访问地址。提示词中的「只读」无法限制系统权限。
 
-以下命令获取公开稳定版。本文的聊天与收件箱操作需要 v0.16.0 或更新源码。如果手头已有本版源码，直接在仓库根目录从 `python3 --version` 开始。下例会在 KoKoRo 源码目录创建 `.kokoro/`。要用空项目和独立状态试跑，见[第一次使用](docs/guide.md#第一次使用)。
+以下命令将程序和试用目录分开。已有源码就从仓库根目录运行第三行及之后的命令。若想用自己的项目，请把 P 改成你信任的项目目录。
 
 ```sh
 git clone --branch main https://github.com/floatingstarZ/Kokoro.git
@@ -79,14 +102,20 @@ cd Kokoro
 python3 --version
 codex --version
 ./nightly/setup.sh
-P="$PWD"
-./nightly.sh web start -C "$P" --port 0
+P="$HOME/KoKoRo-Playground"
+mkdir -p "$P"
+./nightly.sh web start --tutorial -C "$P" --port 0
 ```
 
 1. 打开输出的完整地址，Linux 上须保留 `#key=` 及其后的内容。在左下角核对版本，点 **检查** 确认页面和后台是否同步。`--port 0` 让系统为新服务选端口，已有服务会被复用。
-2. 点 **新手入门 → 打个招呼 → 创建并填入草稿**。看清要发的内容再点发送。旧版可点 **新建 Agent**，取名「向导」，切到 **记录** 发送「请只回复『收到』。」等到 **已完成**，核对回复。
-3. 在同一终端运行 `./nightly.sh tui -C "$P"`。选中「向导」，按 `Enter` 接入，`Ctrl+Q` 返回列表，`q` 退出。网页和后台仍可用。
-4. 继续体验分身时，告诉「向导」你的取舍，例如「优先 Web，发布检查请附文件和行号」。等回复完成，再点 **… → 创建 KoKoRo**。结束试用时，确认任务空闲并保存草稿，用 `./nightly.sh web stop -C "$P"` 停止整个 Space。
+2. 新工作区会打开 **Tutorial**。点一个问题填入草稿，确认后再发送。它只负责答疑，不执行命令。已有 Agent 的工作区不会被改动。省略 `--tutorial` 可跳过这一步。
+3. 点 **新建 Agent**，取名 **Alice**，保留 Daily 默认配置。打开 Alice 的 **记录**，可以试试下面这条任务。
+
+   > 为 Lin 做摄影主页《山海之间》，交付单个 index.html。请创建两个 Worker，Bob 做页面，初稿完成后 Carol 检查手机排版。请他们自动回信，你来验收。
+
+4. 点 **并排看**，勾选 Alice、Bob 和 Carol。回到 **最新回复**，点 Alice 的消息查看结果。结束试用时，等任务完成并保存终端输入，用 `./nightly.sh web stop -C "$P"` 停止整个工作区。
+
+想继续体验分身，可以先告诉 Alice 你的取舍，再从一段已完成的对话创建分身。
 
 | 模式 | 适合什么时候用 | 创建后会发生什么 |
 | --- | --- | --- |

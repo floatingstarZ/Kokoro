@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import time
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
@@ -29,6 +30,10 @@ def show_and_open(cwd, url, state, reused):
     print(f"  App Server   {app}")
     print(f"  Codex CLI    {state.get('terminals', '未知')} 个终端")
     print(f"\n  {url}\n", flush=True)
+    open_browser(url)
+
+
+def open_browser(url):
     if sys.platform != "darwin" or os.environ.get("SSH_CONNECTION") or os.getenv("KOKORO_NO_BROWSER") == "1":
         return
     try:
@@ -133,11 +138,14 @@ def run_command(argv):
     p.add_argument("name", nargs="?", help="attach 要创建或接入的 Agent 名称，Ctrl+Q 断开")
     p.add_argument("-C", "--cd", type=Path, default=Path.cwd())
     p.add_argument("--port", type=int)
+    p.add_argument("--tutorial", action="store_true", help="start 或 open 时仅为空 Space 创建 Tutorial 答疑会话")
     p.add_argument("--capture", action="store_true", help="启动本机 Responses 采集，保存请求和响应正文")
     source = p.add_mutually_exclusive_group()
     source.add_argument("--local", action="store_true", help="信任并启用本项目已有的 KoKoRo 副本")
     source.add_argument("--global", dest="global_code", action="store_true", help="本次使用安装版，保留项目副本")
     args = p.parse_args(argv)
+    if args.tutorial and args.command not in ("start", "open"):
+        p.error("--tutorial 仅适用于 start 或 open")
     if args.port is not None and not 0 <= args.port <= 65535:
         p.error("端口应为 0–65535")
     if (args.command == "attach") != bool(args.name):
@@ -200,6 +208,22 @@ def run_command(argv):
         return
     if not url and args.command in ("start", "open", "attach", "tui"):
         url, state, reused = start_service(root, cwd, args)
+    if args.tutorial:
+        from kokoro.tui.attach import api_client
+
+        if not state.get("supports_tutorial"):
+            raise ValueError("当前服务不支持 --tutorial。保存草稿并等任务结束后，停服并用 --global --tutorial 启动新版。")
+        try:
+            result = api_client(url, cwd)("tutorial")
+        except (OSError, HTTPException, ValueError, TypeError):
+            # Never echo a failed response or the Linux access key.
+            raise SystemExit("Tutorial 初始化请求失败，请核对服务和本机 web.log。") from None
+        if not isinstance(result, dict) or result.get("tutorial") not in ("created", "skipped"):
+            raise ValueError("服务未确认 Tutorial 初始化结果")
+        print(url, flush=True)
+        if args.command == "open":
+            open_browser(url)
+        return
     if args.command == "tui":
         Dashboard(url, cwd, reconnect=lambda: control(root)[0]).run()
         return

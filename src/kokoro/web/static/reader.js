@@ -121,6 +121,11 @@ function paintLog(offsets,reflow=false){
   // Once its page arrives, keep only the highlighted final answer in place.
   const early=focus?.earlier&&!rows.some(m=>m.record===focus.record);
   const ordered=early?[focus,...rows]:rows;
+  if(!ordered.length&&!a.closed_at&&a.name==="Tutorial"&&a.profile?.name==="Tutorial"&&
+     a.profile.tools==="none"&&a.terminal==="none"){
+    renderTutorial(list);
+    return historyControls();
+  }
   const existing=new Map(Array.from(list.children,node=>[node.dataset.record,node]));
   let next=null;
   for(let i=ordered.length-1;i>=0;i--){
@@ -247,7 +252,7 @@ function renderLog(a){
 // either order, use the last position measured at the old width first.
 function trackReading(){
   const area=$("scroll");
-  if(inCLI||area.dataset.current!==selected||!area.clientHeight||replyScroll==="locate")return;
+  if(inCLI||$("tutorial")||area.dataset.current!==selected||!area.clientHeight||replyScroll==="locate")return;
   const saved=readings.get(selected);
   if(saved?.width&&(saved.width!==area.clientWidth||!saved.offsets&&saved.height!==area.clientHeight)){
     // A manual jump to the end can land before ResizeObserver. Shrinking

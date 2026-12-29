@@ -1,4 +1,31 @@
 "use strict";
+function renderTutorial(list){
+  // Keep focus on the selected question across state refreshes.
+  if($("tutorial"))return;
+  const questions=[
+    ["workerIcon","怎么创建 Alice，让她带两个 Worker 做一个摄影主页？"],
+    ["panel","怎么同时查看几位 Agent 的进度？"],
+    ["searchIcon","离开一会儿后，去哪里找最新回复？"]
+  ];
+  list.innerHTML=`<div id="tutorial" class="intro">
+    <h1>${icon("logo")}你好，我是 Tutorial</h1>
+    <p>我只解答 KoKoRo 的使用问题。<span>选择示例填入草稿，确认后再发送。</span></p>
+    <fieldset id="tutorialQuestions" aria-label="示例问题">
+      ${questions.map(([symbol,text])=>`<button type="button">${icon(symbol)}${text}${icon("pencil")}</button>`).join("")}
+    </fieldset>
+    <div>准备好开始项目了？<button type="button" data-new aria-haspopup="dialog">${icon("plus")}新建 Agent</button></div>
+  </div>`;
+  const picks=$("tutorialQuestions"),input=$("prompt");
+  picks.disabled=!!input.value;
+  picks.onclick=e=>{
+    const choice=e.target.closest("button");
+    if(!choice||input.value||drafts.get(selected))return;
+    input.value=choice.textContent;
+    input.dispatchEvent(new Event("input",{bubbles:true}));
+    input.focus();
+  };
+}
+
 (()=>{
   const examples=[
     ["打个招呼","你好！请只回复「收到」，不用执行任何命令。"],

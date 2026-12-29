@@ -210,6 +210,7 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "ok": True,
                     "access": self.server.access,
+                    "supports_tutorial": True,
                     "pid": os.getpid(),
                     "code": str(PROJECT if MODULES.name == "src" else MODULES / "kokoro"),
                     "runner": self.server.worker.is_alive(),

@@ -31,6 +31,32 @@ class ProfileTests(unittest.TestCase):
     def create(self, name="Trial", profile="Clean", **fields):
         return self.s.action(dict(action="create", name=name, profile=profile, **fields))
 
+    def test_tutorial_is_an_idle_isolated_session(self):
+        s = self.s
+        before = profiles.catalog(s)
+        with patch.object(experiment, "start") as start, patch.object(s, "connect") as connect:
+            self.assertEqual(s.action({"action": "tutorial"}), {"tutorial": "created"})
+            s.tick()
+            self.assertEqual(s.action({"action": "tutorial"}), {"tutorial": "skipped"})
+            start.assert_not_called()
+            connect.assert_not_called()
+        agent, = s.agents()
+        profile = agent["profile"]
+        self.assertEqual(profile["name"], "Tutorial")
+        self.assertEqual((profile["history"], profile["tools"]), ("retain", "none"))
+        self.assertFalse(profile["preferences"] or profile["memory"] or profile["project_docs"])
+        self.assertFalse(agent["owner_sid"] or agent["memory"] or agent["timer_count"])
+        self.assertFalse(s.history("Tutorial") or s.schedules())
+        self.assertEqual(profiles.catalog(s), before)
+        args = experiment.options(s, agent, Mock(cwd=self.root))
+        self.assertEqual(args["sandbox"], "read-only")
+        self.assertTrue(args["isolatedDynamicTools"])
+        self.assertEqual(args["dynamicTools"], [])
+        self.assertEqual(args["config"]["web_search"], "disabled")
+        self.assertNotIn("model", args)
+        self.assertNotIn("model", experiment.turn_options(profile))
+        self.assertIsNone(self.create("Alice", None)["profile"])
+
     def test_daily_and_saved_worker(self):
         s = self.s
         owner = self.create("Owner", None)

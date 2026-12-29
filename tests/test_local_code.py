@@ -34,6 +34,55 @@ class LocalCode(unittest.TestCase):
         self.addCleanup(self.web, project, "stop")
         return url, api_client(url, project)
 
+    def test_tutorial_start_open_and_restart(self):
+        url, api = self.start(self.a, "--tutorial")
+        if sys.platform.startswith("linux"):
+            self.assertIn("/#key=", url)
+        self.assertEqual(self.web(self.a, "status").stdout.strip(), url)
+        self.assertEqual(self.web(self.a, "open", "--tutorial", "--port", "0").stdout.strip(), url)
+        agent, = api("list")["agents"]
+        self.assertEqual(agent["name"], "Tutorial")
+        self.assertEqual(agent["profile"]["name"], "Tutorial")
+        self.assertIsNone(agent["thread"])
+        self.assertFalse(api("read", sid=agent["sid"]))
+        self.assertFalse(api("list")["timers"])
+        self.web(self.a, "stop")
+        _, restarted = self.start(self.a, "--tutorial")
+        self.assertEqual(restarted("list")["agents"], [agent])
+        self.assertFalse(restarted("read", sid=agent["sid"]))
+
+    def test_tutorial_skips_existing_sessions(self):
+        for project, name in ((self.a, "Alice"), (self.b, "Tutorial")):
+            with self.subTest(name=name):
+                url, api = self.start(project)
+                original = api("create", name=name)
+                if name == "Tutorial":
+                    api("close", name=name, sid=original["sid"])
+                before = api("list")["agents"]
+                self.assertEqual(self.web(project, "start", "--tutorial").stdout.strip(), url)
+                self.assertEqual(api("list")["agents"], before)
+                self.assertIsNone(before[0]["profile"])
+
+    def test_tutorial_rejects_old_service_and_old_local_launcher(self):
+        self.start(self.a)
+        self.web(self.a, "stop")
+        web = self.code / "src/kokoro/web"
+        server = web / "server.py"
+        server.write_text(server.read_text().replace('"supports_tutorial": True,', ''))
+        _, api = self.start(self.a)
+        result = self.web(self.a, "open", "--tutorial", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(result.stdout)
+        self.assertIn("--global", result.stderr)
+        self.assertFalse(api("list")["agents"])
+        self.web(self.a, "stop")
+        launcher = web / "launcher.py"
+        launcher.write_text(launcher.read_text().replace('p.add_argument("--tutorial"', 'p.add_argument("--old"'))
+        result = self.web(self.a, "start", "--tutorial", "--port", "0", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(result.stdout)
+        self.assertIn("--tutorial", result.stderr)
+
     def test_isolation(self):
         url, first = self.start(self.a)
         _, other = self.start(self.b)

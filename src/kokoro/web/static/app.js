@@ -437,6 +437,7 @@ window.addEventListener("pageshow",e=>{
 });
 function updateComposer(){
   const input=$("prompt");
+  if($("tutorialQuestions"))$("tutorialQuestions").disabled=!!input.value;
   $("send").disabled=!input.value.trim()||!!pending.get(selected)?.busy;
   input.style.height="auto";
   input.style.height=input.scrollHeight+"px";
