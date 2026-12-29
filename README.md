@@ -15,6 +15,7 @@
 </p>
 <p align="center">
   <a href="#数据与迁移">数据与迁移</a> ·
+  <a href="macos/README.md">macOS 桌面端</a> ·
   <a href="android/README.md">Android 连接</a> ·
   <a href="docs/v0.17.0/memory-design.html">记忆架构图</a> ·
   <a href="#开发与验证">开发与验证</a> ·
