@@ -119,7 +119,7 @@ fieldset { border:0; margin:0; padding:0; min-width:0 }
         <footer id="actions">
           <section id="qr" hidden>
             <strong>在 Android 版 KoKoRo 中点<span>「扫码连接电脑」</span></strong>
-            <p>首次连接默认只读。请勿分享配对码。</p>
+            <p>扫码后即可发送消息和修改 Goal。请勿分享配对码。</p>
             <canvas id="matrix" width="0" height="0" aria-label="一次性配对码" hidden></canvas>
             <p id="countdown" hidden></p>
             <div class="row">
@@ -238,7 +238,7 @@ fieldset { border:0; margin:0; padding:0; min-width:0 }
     $("write").setAttribute("aria-checked", String(state.write));
     $("write").disabled = !paired;
     $("permission").hidden = !!state.can_qr;
-    $("access").textContent = !paired ? (state.can_login ? "首次登录默认只读，可在登录后授权。" : "首次登录请用 --login-via-trial 启动手机服务。") : paused ? "访问已暂停，恢复后按此设置生效。" :
+    $("access").textContent = !paired ? (state.can_login ? "首次登录可发送消息和修改 Goal，登录后可切换为只读。" : "首次登录请用 --login-via-trial 启动手机服务。") : paused ? "访问已暂停，恢复后按此设置生效。" :
       state.write ? "已开启写权限。" : "当前为只读模式。";
     $("account").hidden = paused || (paired && !!state.username) || !state.can_login;
     $("account").textContent = state.username ? "重置登录账号" : "生成登录账号";

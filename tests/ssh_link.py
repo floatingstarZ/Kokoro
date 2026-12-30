@@ -101,6 +101,7 @@ class PhoneTunnel(unittest.IsolatedAsyncioTestCase):
         async with self.connect() as client:
             stream = await client.open_connection("127.0.0.1", 18781)
             self.assertTrue((await self.call(stream, self.packet("pair")))["ok"])
+            self.manager.action("readonly")
             self.assertIn("只读", (await self.call(stream, self.packet("send")))["error"])
             self.manager.action("pause")
             self.assertIn("暂停", (await self.call(stream, self.packet("list")))["error"])
@@ -173,6 +174,7 @@ class PhoneTunnel(unittest.IsolatedAsyncioTestCase):
         self.tunnel = await asyncio.to_thread(Tunnel, self.manager, self.key, "127.0.0.1", 0)
         async with self.connect() as client:
             stream = await client.open_connection("127.0.0.1", 18781)
+            self.manager.action("readonly")
             self.assertIn("只读", (await self.call(stream, self.packet("send")))["error"])
             self.manager.action("write")
             packet = self.packet("send", text="single", request_id="b"*32)
