@@ -20,7 +20,7 @@ android {
         applicationId = "io.kokoro.mobile"
         minSdk = 29
         targetSdk = 36
-        versionCode = 6
+        versionCode = 7
         versionName = "0.18.0"
     }
     buildFeatures { buildConfig = true }

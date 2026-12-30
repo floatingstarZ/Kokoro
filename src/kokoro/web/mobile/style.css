@@ -32,6 +32,20 @@ nav button[aria-current] svg{stroke-width:2.1}
 .avatar{flex:none}.who{gap:8px}.who .avatar{width:29px;height:29px;border-radius:9px;font-size:14px}
 .bubble{font-size:var(--size);padding:10px 14px;line-height:1.65;max-width:86%;width:fit-content;margin:4px 0 5px auto}
 .sent{text-align:right;font-size:11px;color:var(--muted);margin:0 2px 17px}
+.delivery{display:flex;justify-content:flex-end;align-items:center;gap:9px;text-align:right;font-size:12px;color:var(--muted)}
+[data-delivery=sending] .delivery{color:var(--accent)}
+[data-delivery=failed] .delivery{color:#ffa5b8}
+[data-delivery=unknown] .delivery{color:var(--patrol)}
+.retrySend{flex:none;background:var(--soft);padding:7px 13px;border-radius:10px;font-size:13px}
+.retrySend:disabled{opacity:.5;cursor:default}
+.steps{margin:6px 0 6px 37px;color:#bdc2d0;font-size:13px}
+.steps details{margin:0;font-size:inherit}
+.steps ul{margin:0;padding:0;list-style:none}
+.steps li{display:flex;gap:9px;padding:3px 0;white-space:pre-wrap}
+.steps li:before{content:"";flex:none;margin-top:.55em;border-radius:50%;width:6px;height:6px;background:#646882}
+.steps>ul li:last-child{color:var(--mint)}
+.steps>ul li:last-child:before{background:currentColor}
+@media(max-width:350px){.steps{margin-left:0}}
 .answer{white-space:pre-wrap;margin:7px 0 6px 37px;line-height:1.74;font-size:var(--size)}
 details{margin-left:37px;font-size:12px;color:#b0b6cd}
 summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;min-height:32px}
@@ -88,7 +102,7 @@ body{overflow:hidden}
 #tree .agent.active{border-color:#534888}
 .agent .right{flex:none}
 .dot.waiting{background:#ffbf7c}
-#main article{margin-bottom:22px}
+#main article,[data-delivery]{margin-bottom:22px}
 #main .sent{overflow-wrap:anywhere}
 #main .moreText{margin:0;white-space:pre-wrap;color:inherit;font-size:inherit}
 #main .moreText summary{font-size:13px;color:var(--accent)}

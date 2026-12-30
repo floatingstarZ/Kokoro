@@ -249,6 +249,17 @@ class PhoneIroh(unittest.IsolatedAsyncioTestCase):
         self.api.side_effect = None
         self.api.assert_called_with("history", sid="one", before="msg:2", limit=30)
         self.assertFalse(first["has_more"])
+        home = (await call("pair", home=True, delta=1))["home"]
+        self.assertNotIn("messages", home)
+        self.assertEqual(home["delta"], 1)
+        initial = await call("sync", sid="one", foreground=True)
+        self.assertFalse(initial["writable"])
+        self.assertEqual(initial["messages"], tail["messages"])
+        same = await call("sync", sid="one", cursor=initial["cursor"])
+        self.assertEqual(same, dict(unchanged=True, writable=False))
+        self.api.return_value["messages"].append(dict(id="32", body="new"))
+        changed = await call("sync", sid="one", cursor=initial["cursor"])
+        self.assertEqual(changed["messages"], [dict(id="32", body="new", record="msg:32")])
         self.assertEqual([m["record"] for m in first["messages"] + tail["messages"]],
                          [f"msg:{i}" for i in range(32)])
         args = dict(sid="one", text="hi", request_id="a"*32)

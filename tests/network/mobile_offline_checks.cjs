@@ -5,7 +5,7 @@ const fs=require("node:fs");
 const path=require("node:path");
 const {chromium}=require("playwright");
 
-async function launch(t){
+async function launch(t,delta=false){
   const browser=await chromium.launch();
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:360,height:720}});
@@ -25,7 +25,7 @@ async function launch(t){
     if(!/^(app|panels|style)\.(css|js)$/.test(name))return route.abort();
     return route.fulfill({path:path.join(root,name)});
   });
-  await page.addInitScript(()=>{
+  await page.addInitScript(delta=>{
     const agents=["a","b","c"].map(sid=>({sid,name:"测试"+sid,state:"idle",goal:{count:3,done:1}}));
     const rows=(sid,count)=>Array.from({length:count},(_,i)=>({
       record:sid+(i+1),ts:1,sender:"user",state:"completed",body:sid+" 消息 "+(i+1),output:"合成回复"
@@ -44,12 +44,40 @@ async function launch(t){
       const end=before?list.findIndex(m=>m.record===before):list.length;
       return {messages:list.slice(Math.max(0,end-30),end),has_more:end>30};
     }
-    window.KoKoRo={supportsCache:()=>true,request(id,json){
+    const cursors={a:{cursor:"a0",complete:true},b:{cursor:"b0",complete:true},c:{cursor:"c0",complete:true}};
+    window.KoKoRo={supportsCache:()=>true,supportsDelta:()=>delta,request(id,json){
       const body=JSON.parse(json),{action,sid,before}=body;
-      calls.push({action,sid,before});
+      calls.push({action,sid,before,cursor:body.cursor});
       const finish=data=>queueMicrotask(()=>mobileResult(id,structuredClone(data)));
       const at=1735700000;
-      if(action==="cache-list")return finish({agents,sid:"b",synced_at:at});
+      if(action==="cache-list")return finish({agents,sid:"b",synced_at:at,cursors:delta?cursors:{}});
+      if(delta && action==="list")return finish({agents,history_sync:1,delta:1});
+      if(delta && action==="sync"){
+        if(!body.foreground)return finish({unchanged:true,writable:true});
+        const meta={delta:1,history_sync:1,writable:true,view_version:"version",agents};
+        if(mode==="waiting")return blocked.push(()=>finish({...meta,messages:null}));
+        if(body.cursor==="b0")return finish({...meta,cursor:"b1",base_cursor:"b0",messages:[
+          {record:"b39",omit_body:true,append_output:"后缀",state:"running",steps:["查找文件和内容"]},
+          remote.b[40]
+        ]});
+        return finish({...meta,messages:null});
+      }
+      if(delta && action==="cache-save"){
+        const {cursor,base_cursor,messages}=body;
+        if(base_cursor!==cursors[sid].cursor)return finish({error:"stale"});
+        const patched=[];
+        for(const m of messages){
+          const old=db[sid].find(r=>r.record===m.record);
+          if(old){
+            old.output+=m.append_output;
+            old.steps=m.steps;
+            old.state=m.state;
+            patched.push(old);
+          }else db[sid].push(m);
+        }
+        cursors[sid].cursor=cursor;
+        return finish({cursor,complete:true,synced_at:at+1,patched});
+      }
       if(action==="cache-read"){
         const page={...pageOf(db[sid],before),synced_at:at,complete:true};
         if(window.holdLocal){
@@ -85,7 +113,7 @@ async function launch(t){
       if(mode==="waiting")return blocked.push(answer);
       answer();
     }};
-  });
+  },delta);
   await page.goto("https://mobile.invalid/index.html");
   await page.getByText("b 消息 40",{exact:true}).waitFor();
   return page;
@@ -190,4 +218,21 @@ test("Running replies do not starve history, and late local reads cannot replace
   await page.evaluate(()=>late());
   assert.equal(await page.getByText("迟到的旧记录").count(),0);
   assert.equal(await page.locator('article[data-key^="b"]').count(),0);
+});
+
+test("A warm link requests cursors only, merges patches in place and does not replay on reconnect",async t=>{
+  const page=await launch(t,true);
+  await page.evaluate(()=>release());
+  await page.locator("#compose").waitFor();
+  await page.waitForFunction(()=>calls.filter(c=>c.action==="sync").length===3);
+  assert.equal(await page.evaluate(()=>calls.filter(c=>["cache-save","state","history"].includes(c.action)).length),0);
+  assert.deepEqual(await page.evaluate(()=>calls.filter(c=>c.action==="sync").map(c=>c.cursor)),["b0","a0","c0"]);
+  await page.evaluate(()=>{mode="ready";dispatchEvent(new Event("online"))});
+  await page.getByText("查找文件和内容").waitFor();
+  assert.equal(await page.locator('article[data-key="b39"] .answer').textContent(),"合成回复后缀");
+  assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll("article")].slice(-3).map(m=>m.dataset.key)),
+    ["b39","b40","b41"]);
+  await page.evaluate(()=>dispatchEvent(new Event("online")));
+  await page.waitForFunction(()=>calls.some(c=>c.action==="sync"&&c.cursor==="b1"));
+  assert.equal(await page.evaluate(()=>calls.filter(c=>c.action==="cache-save").length),1);
 });

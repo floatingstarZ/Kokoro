@@ -32,13 +32,18 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
     private var paired = false
     @Volatile private var closed = false
     private val cache = MessageCache(activity, settings)
+    private val cacheWorker = Handler(HandlerThread("KoKoRoMessages").apply { start() }.looper)
+    @Volatile private var accessGeneration = 0
 
     init {
-        worker.post { runCatching { cache.attach() } }
+        cacheWorker.post { runCatching { cache.attach() } }
     }
 
     @JavascriptInterface
     fun supportsCache(): Boolean = true
+
+    @JavascriptInterface
+    fun supportsDelta(): Boolean = true
 
     internal enum class Stage(val label: String) {
         CONNECT("连接中"), PAIR("验证设备"), READY("已连接"), REPLY("已响应"),
@@ -60,19 +65,12 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
             if (closed) return@post
             try {
                 require(id.length in 1..128 && json.length <= 12 * 1024 * 1024)
+                // Large local pages are parsed off the relay thread. Never forward one.
+                if (json.length > 100_000) return@post local(id, null, json)
                 val body = JSONObject(json)
                 val action = body.getString("action")
-                if (action.startsWith("cache-")) {
-                    if (!paired && action in setOf("cache-index", "cache-save")) {
-                        return@post reject(id, "尚未连接电脑")
-                    }
-                    return@post try {
-                        respond(id, cache.request(body))
-                    } catch (_: Exception) {
-                        reject(id, "无法读写本机消息")
-                    }
-                }
-                require(json.length <= 100_000 && action in setOf("list", "state", "history", "send", "goal-pause", "goal-resume"))
+                if (action.startsWith("cache-")) return@post local(id, body, json)
+                require(action in setOf("list", "state", "history", "sync", "send", "goal-pause", "goal-resume"))
                 if (calls.size >= 32) return@post reject(id, "请求过多，请稍后重试")
                 // Change networks between requests. Never cancel or repeat a pending write.
                 if (backup != null && paired && calls.isEmpty() && network != networks.activeNetwork) {
@@ -84,6 +82,26 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
             } catch (_: Exception) {
                 if (calls.values.any { it.id == id }) disconnect("登录信息无效，请重新登录")
                 else reject(id, "手机请求无效")
+            }
+        }
+    }
+
+    private fun local(id: String, parsed: JSONObject?, json: String) {
+        val connected = paired
+        val access = accessGeneration
+        cacheWorker.post {
+            if (closed) return@post
+            try {
+                val body = parsed ?: JSONObject(json)
+                val action = body.getString("action")
+                require(action.startsWith("cache-"))
+                if (!connected && action in setOf("cache-index", "cache-save")) {
+                    return@post reject(id, "尚未连接电脑")
+                }
+                if (access != accessGeneration) return@post reject(id, "设备授权已变更")
+                respond(id, cache.request(body), access)
+            } catch (_: Exception) {
+                reject(id, "无法读写本机消息")
             }
         }
     }
@@ -151,7 +169,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
     private fun handshake() {
         if (paired || calls.values.any { it.id == null }) return
         trace?.invoke(Stage.PAIR, 0, attempts - 1)
-        val body = JSONObject().put("action", "pair").put("name", Build.MODEL)
+        val body = JSONObject().put("action", "pair").put("name", Build.MODEL).put("delta", 1)
         body.put("home", calls.values.any { it.home })
         relay?.publish(prepare(null, body).packet)
     }
@@ -161,8 +179,9 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         val call = Call(id, packet, body.getString("action") == "list")
         val token = packet.substring(0, 12)
         calls[token] = call
-        if (paired && id != null && body.getString("action") == "state" &&
-            settings.getString("endpoint").endsWith("/link")) {
+        val action = body.getString("action")
+        val foregroundRead = action == "state" || (action == "sync" && body.optBoolean("foreground"))
+        if (paired && id != null && foregroundRead && settings.getString("endpoint").endsWith("/link")) {
             call.read = body
             worker.postDelayed({ retryRead(call) }, 5_000)
         }
@@ -205,6 +224,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         val denial = result.optJSONObject("home")?.takeIf { it.has("access") } ?: result
         val access = denial.optString("access")
         if (access == "paused" || access == "revoked") {
+            accessGeneration++
             runCatching { cache.access(access) }
             dropLink()
             call.id?.let { respond(it, denial) }
@@ -235,16 +255,19 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
 
     private fun reject(id: String, reason: String) = respond(id, JSONObject().put("error", reason))
 
-    private fun respond(id: String, result: JSONObject) {
+    private fun respond(id: String, result: JSONObject, access: Int? = null) {
         val script = "window.mobileResult(${JSONObject.quote(id)},JSON.parse(${JSONObject.quote(result.toString())}))"
         activity.runOnUiThread {
-            if (!closed) webView.evaluateJavascript(script, null)
+            if (closed) return@runOnUiThread
+            if (access != null && access != accessGeneration) reject(id, "设备授权已变更")
+            else webView.evaluateJavascript(script, null)
         }
     }
 
     fun close() {
         closed = true
         cache.close()
+        cacheWorker.looper.quit()
         trace = null
         worker.post {
             dropLink()
