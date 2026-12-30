@@ -54,3 +54,7 @@ done
 node --test tests/network/phone_app_checks.cjs tests/network/mobile_offline_checks.cjs
 gradle -p android :app:testDebugUnitTest :app:lintDebug :app:assemblePersonal :app:assembleRelease
 ```
+
+### 2026-12-30 · 手机配对后的发送权限
+
+更新电脑端手机服务后，新绑定的设备默认可以发送消息和修改 Goal。适用于扫码、账号登录及本机配对。此前记录中的首次只读行为适用于旧版。已经绑定的设备仍使用保存的权限，重启、重连或重新登录不覆盖手动选择。可在电脑端「管理手机」关闭「允许发送消息和修改 Goal」。暂停访问、解除设备与手机离线只读的行为保持不变。

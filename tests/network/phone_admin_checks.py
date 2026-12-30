@@ -351,11 +351,12 @@ class PhoneAdmin(unittest.TestCase):
             def snapshot(self):
                 state = super().snapshot()
                 if state["username"] and state["qr_id"]:
-                    self.state.update(status="active", can_qr=False, qr_id=None, qr_seconds=0)
+                    self.state.update(status="active", write=True, can_qr=False, qr_id=None, qr_seconds=0)
                 return state
 
         self.server.manager = PairingManager()
         self.run_browser("qr")
+        self.assertEqual([a for a in self.server.manager.actions if a in ("write", "readonly")], ["readonly"])
         self.assertEqual(self.call()["status"], "active")
         self.assertFalse(self.call()["write"])
 
@@ -517,6 +518,11 @@ let stage = 10, browser, unexpected = 0, reads = 0, beforeQR;
     await cleared();
     assert(await page.isHidden("#qr"));
     assert(await page.isEnabled("#write"));
+    assert.equal(await page.getAttribute("#write", "aria-checked"), "true");
+    stage = 37;
+    await page.click("#write");
+    await page.waitForSelector('#write[aria-checked="false"]');
+    assert.equal((await refresh()).write, false);
     assert.equal(await page.getAttribute("#write", "aria-checked"), "false");
     assert.equal(unexpected, 0);
     return;

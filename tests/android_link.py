@@ -58,13 +58,13 @@ class Accounts(unittest.TestCase):
         config = self.login()["config"]
         packet = self.packet()
         self.assertIsNotNone(self.manager.login.exchange(packet))
-        self.assertFalse(self.manager.snapshot()["write"])
-        self.manager.action("write")
+        self.assertTrue(self.manager.snapshot()["write"])
+        self.manager.action("readonly")
         self.manager.close()
         self.manager = self.start()
         self.assertIsNone(self.manager.login.exchange(packet))
         self.assertEqual(self.login()["config"], config)
-        self.assertTrue(self.manager.snapshot()["write"])
+        self.assertFalse(self.manager.snapshot()["write"])
         self.assertIn("error", self.login(device=str(uuid.uuid4())))
 
     def test_wrong_key_expired_and_wrong_action(self):
@@ -161,7 +161,7 @@ class Android(unittest.TestCase):
         data = self.request("pair", home=True)["home"]
         self.assertEqual(data["initial_sid"], "a")
         self.assertEqual(data["messages"], [])
-        self.assertFalse(data["writable"])
+        self.assertTrue(data["writable"])
 
     def test_rotation(self):
         self.manager.action("revoke")
@@ -170,6 +170,7 @@ class Android(unittest.TestCase):
         self.api.assert_not_called()
 
     def test_history_readonly(self):
+        self.manager.action("readonly")
         self.api.return_value = dict(agents=[dict(name="A", sid="a", closed_at=None)],
                                      messages=[dict(id="1", body="example", turn="private")])
         self.assertEqual(self.request("pair", home=True)["home"]["history_sync"], 1)
@@ -180,6 +181,7 @@ class Android(unittest.TestCase):
 
     def test_write_gate(self):
         self.request("pair")
+        self.manager.action("readonly")
         for action in ["send", "goal-pause", "goal-resume"]:
             self.assertIn("只读", self.request(action)["error"])
         self.api.assert_not_called()
@@ -210,7 +212,6 @@ class Android(unittest.TestCase):
 
     def test_restart_delivery(self):
         self.request("pair")
-        self.manager.action("write")
         self.request("send", text="test", request_id="a"*32)
         self.manager.close()
         self.start()

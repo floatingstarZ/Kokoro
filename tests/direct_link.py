@@ -84,7 +84,8 @@ class Direct(unittest.TestCase):
     def test_permissions_and_revoke(self):
         with self.open() as sock:
             data = self.call(sock, self.packet("pair", home=True))
-            self.assertFalse(data["home"]["writable"])
+            self.assertTrue(data["home"]["writable"])
+            self.manager.action("readonly")
             self.api.reset_mock()
             self.assertIn("只读", self.call(sock, self.packet("send", text="test"))["error"])
             self.manager.action("pause")
@@ -101,7 +102,6 @@ class Direct(unittest.TestCase):
     def test_restart_and_duplicate(self):
         with self.open() as sock:
             self.call(sock, self.packet("pair"))
-            self.manager.action("write")
             delivery = self.packet("send", text="测试", request_id="b"*32)
             self.assertTrue(self.call(sock, delivery)["ok"])
         self.server.shutdown()

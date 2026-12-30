@@ -217,7 +217,7 @@ class Devices:
         self.start(config)
         try:
             self.save(dict(status="active", id=device, name=str(name or "Android")[:64],
-                           write=False, config=config))
+                           write=True, config=config))
             self.qr = None
         except Exception:
             self.detach()
