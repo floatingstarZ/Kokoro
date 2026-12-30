@@ -1,5 +1,6 @@
 package io.kokoro.mobile
 
+import android.Manifest
 import android.app.AlertDialog
 import android.app.KeyguardManager
 import android.content.pm.ApplicationInfo
@@ -24,10 +25,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
 import androidx.webkit.WebViewAssetLoader
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
@@ -52,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private val record by lazy { File(noBackupFilesDir, "pair.bin") }
     private val secure get() = getSystemService(KeyguardManager::class.java).isDeviceSecure
     private val debug get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    private val personal = BuildConfig.BUILD_TYPE == "personal"
     private val diagnostics by lazy { if (debug) connectionDebug() else null }
     private val store by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
     private var bridge: NativeBridge? = null
@@ -66,6 +70,11 @@ class MainActivity : ComponentActivity() {
         landing("本次连接已过期，请重新登录")
     }
     private var login: AccountLogin? = null
+    private var scanner: PairingScanner? = null
+    private val requestCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) scan()
+        else Toast.makeText(this, "未开启相机权限，可用用户名和密码登录", Toast.LENGTH_LONG).show()
+    }
     private val installationFile by lazy { File(noBackupFilesDir, "installation") }
     private val installation by lazy {
         val file = installationFile
@@ -89,7 +98,8 @@ class MainActivity : ComponentActivity() {
         setContentView(frame)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (web == null) finish()
+                if (scanner != null) stopScan()
+                else if (web == null) finish()
                 else AlertDialog.Builder(this@MainActivity)
                     .setTitle(bridge?.route?.let { "设备管理 · $it" } ?: "设备管理")
                     .setMessage("退出到后台会关闭当前连接。未发送的草稿不会保留。")
@@ -138,25 +148,39 @@ class MainActivity : ComponentActivity() {
         page.addView(ImageView(this).apply { setImageResource(R.drawable.heart) }, dp(78), dp(78))
         text("KoKoRo", 30f, "#f1efff")
         text(when {
-            saved && debug && !secure -> "继续电脑上的对话"
+            login != null -> "正在连接电脑…"
+            saved && (personal || debug) && !secure -> "继续电脑上的对话"
             saved -> "验证身份，继续电脑上的对话"
             temporary != null -> "连接已暂停，点按继续电脑上的对话"
-            else -> "输入电脑「手机管理」生成的账号"
+            else -> "在电脑上打开「手机管理」"
         }, 15f, "#b5b8ca")
         if (!secure) {
-            val warning = if (debug && temporary == null)
-                "测试版会记住 SSH 登录信息\n未设锁屏，拿到手机的人也能打开"
+            val warning = if (personal && temporary == null)
+                "自用版会记住 iroh 和 SSH 登录，拿到手机的人也能访问。"
+            else if (debug && temporary == null)
+                "未设锁屏，iroh 登录在后台最多保留 30 分钟\n调试版会保存 SSH 授权，请勿交给他人"
             else "未设锁屏，后台保留登录信息 $RECONNECT_MINUTES 分钟\n退出应用或进程被回收后需重新登录"
             text(warning, 14f, "#ffca8a")
         }
         if (message.isNotEmpty()) text(message, 14f, "#ff9eba")
-        if (saved || temporary != null) {
-            if (saved) button(if (debug && !secure) "继续连接" else "解锁 KoKoRo", true) { authenticate() }
+        if (login != null) {
+            button("取消连接", false) {
+                login?.close()
+                login = null
+                landing()
+            }
+        } else if (saved || temporary != null) {
+            if (saved) button(if ((personal || debug) && !secure) "继续连接" else "解锁 KoKoRo", true) { authenticate() }
             else button("继续本次连接", true) {
                 if (expired()) expire.run() else temporary?.let { open(it) }
             }
             button("退出账号", false) { forget() }
         } else {
+            button("扫码连接电脑", true) {
+                WindowCompat.getInsetsController(window, frame).hide(WindowInsetsCompat.Type.ime())
+                requestCamera.launch(Manifest.permission.CAMERA)
+            }
+            text(if (IrohSetup.target(this) != null) "或用账号登录 · iroh" else "或用账号登录", 14f, "#adb2c7")
             fun field(label: String, secret: Boolean) = EditText(this).apply {
                 hint = label
                 textSize = 16f
@@ -175,7 +199,6 @@ class MainActivity : ComponentActivity() {
             }
             val user = field("用户名", false).apply { setText(username) }
             val password = field("密码", true)
-            lateinit var submitButton: Button
             fun submit() {
                 if (login != null) return
                 val name = user.text.toString().trim()
@@ -189,21 +212,9 @@ class MainActivity : ComponentActivity() {
                     return
                 }
                 password.text.clear()
-                user.isEnabled = false
-                password.isEnabled = false
-                submitButton.isEnabled = false
-                submitButton.text = "登录中…"
-                lateinit var attempt: AccountLogin
-                attempt = AccountLogin { config, error ->
-                    if (login === attempt && !isDestroyed) {
-                        login = null
-                        if (config == null) landing(error, name) else accept(config)
-                    }
-                }
-                login = attempt
-                attempt.start(name, secret, installation)
+                startLogin(name, secret)
             }
-            submitButton = button("登录", true) { submit() }
+            button("登录", false) { submit() }
             password.setOnEditorActionListener { _, action, _ ->
                 (action == EditorInfo.IME_ACTION_DONE).also { if (it) submit() }
             }
@@ -219,10 +230,53 @@ class MainActivity : ComponentActivity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    private fun accept(data: JSONObject) {
+    private fun scan() {
+        if (scanner != null || login != null || web != null || record.exists() || temporary != null) return
+        if (debug) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val preview = PairingScanner(this)
+        scanner = preview
+        frame.getChildAt(0).visibility = View.GONE
+        frame.addView(preview)
+        preview.start { code, error ->
+            if (scanner === preview) {
+                stopScan()
+                if (code != null) startLogin(code.user, code.password, code.endpoint to code.hint)
+                else if (error != null) Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun stopScan() {
+        val preview = scanner ?: return
+        scanner = null
+        preview.stop()
+        frame.removeView(preview)
+        frame.getChildAt(0).visibility = View.VISIBLE
+        if (debug) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    private fun startLogin(user: String, password: String, qrTarget: Pair<String, String>? = null) {
+        val target = qrTarget ?: IrohSetup.target(this)
+        lateinit var attempt: AccountLogin
+        attempt = AccountLogin { config, error ->
+            if (login === attempt && !isDestroyed) {
+                login = null
+                when {
+                    config != null -> accept(config, qrTarget)
+                    qrTarget == null -> landing(error, user)
+                    else -> landing("配对码可能已过期，请检查网络并在电脑上刷新后重扫")
+                }
+            }
+        }
+        login = attempt
+        landing()
+        attempt.start(user, password, installation, target?.first, target?.second.orEmpty())
+    }
+
+    private fun accept(data: JSONObject, qrTarget: Pair<String, String>?) {
         unlockOnResume = false
         try {
-            require(data.keys().asSequence().all { it in setOf("device", "endpoint", "channel", "keys", "user", "password", "hostKey", "fallback") })
+            require(data.keys().asSequence().all { it in setOf("device", "endpoint", "channel", "keys", "user", "password", "hostKey", "fallback", "irohRelay") })
             checkEndpoint(data)
             require(data.getString("channel").matches(Regex("kokoro/[0-9a-f]{48}")))
             val keys = data.getJSONArray("keys")
@@ -235,14 +289,22 @@ class MainActivity : ComponentActivity() {
                 if (data.has(field)) require(data.get(field) is String && data.getString(field).length <= 512)
             }
             // Local marker inside the encrypted record. The server cannot opt a locked device out of authentication.
-            val remember = debug && !secure && data.getString("endpoint").startsWith("ssh://")
-            if (remember) data.put("debugUnlockedSsh", true)
+            val endpoint = data.getString("endpoint")
+            val marker = when {
+                secure -> null
+                personal && (endpoint.startsWith("ssh://") || irohEndpoint.matches(endpoint)) -> "personalUnlocked"
+                debug && endpoint.startsWith("ssh://") -> "debugUnlockedSsh"
+                else -> null
+            }
+            if (marker != null) data.put(marker, true)
             val config = data.toString()
-            if (secure || remember) save(config) else {
+            if (secure || marker != null) save(config) else {
                 check(!record.exists() || record.delete())
                 temporary = config
             }
             open(config)
+            // Keep just the public route for future password logins, even on temporary sessions.
+            qrTarget?.let { IrohSetup.saveTarget(this, it.first, it.second) }
         } catch (_: Exception) {
             landing("登录失败，请检查电脑端的连接设置")
         }
@@ -264,7 +326,7 @@ class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     private fun authenticate() {
         if (signal != null || !record.exists()) return
-        if (!secure && debug) return unlock()
+        if (!secure && (personal || debug)) return unlock()
         if (!secure) return landing("请先设置系统锁屏密码")
         val cancel = CancellationSignal()
         signal = cancel
@@ -294,13 +356,17 @@ class MainActivity : ComponentActivity() {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, store.getKey(ALIAS, null) as SecretKey, GCMParameterSpec(128, blob, 0, 12))
             val config = String(cipher.doFinal(blob, 12, blob.size - 12), Charsets.UTF_8)
+            val saved = JSONObject(config)
             if (!secure) {
-                val saved = JSONObject(config)
-                check(debug && saved.optBoolean("debugUnlockedSsh") && saved.getString("endpoint").startsWith("ssh://"))
+                val endpoint = saved.getString("endpoint")
+                val oldSsh = saved.optBoolean("debugUnlockedSsh") && endpoint.startsWith("ssh://")
+                val local = saved.optBoolean("personalUnlocked") &&
+                    (endpoint.startsWith("ssh://") || irohEndpoint.matches(endpoint))
+                check(((personal || debug) && oldSsh) || (personal && local))
             }
             // Preserve the identity of an installation upgraded from the previous app.
-            if (!installationFile.exists()) installationFile.writeText(JSONObject(config).getString("device"))
-            open(config)
+            if (!installationFile.exists()) installationFile.writeText(saved.getString("device"))
+            open(IrohSetup.route(this, saved).toString())
         } catch (_: Exception) {
             landing("无法读取连接信息，请退出账号后重新登录")
         }
@@ -314,6 +380,7 @@ class MainActivity : ComponentActivity() {
                 closeSession()
                 runCatching {
                     store.deleteEntry(ALIAS)
+                    IrohSetup.clear(this)
                     check(!record.exists() || record.delete())
                 }.onSuccess { landing() }.onFailure { landing("删除失败，请重试") }
             }.show()
@@ -392,6 +459,11 @@ class MainActivity : ComponentActivity() {
             unlockOnResume = false
             authenticate()
         }
+    }
+
+    override fun onPause() {
+        stopScan()
+        super.onPause()
     }
 
     override fun onStop() {

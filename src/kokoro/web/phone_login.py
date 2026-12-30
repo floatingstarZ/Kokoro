@@ -1,7 +1,10 @@
 """Password bootstrap for one Android installation. Never publish the password."""
 import hashlib
+import json
+import math
 import re
 import secrets
+import time
 
 from kokoro.web.phone import Link
 
@@ -27,3 +30,31 @@ class Login(Link):
     def handle(self, request, nonce):
         if request.get("action") == "login":
             return self.api(self, request, nonce)
+
+
+class PairingCode(Login):
+    """Short-lived iroh login. Only the issuing HTTP response gets the QR matrix."""
+
+    TTL = 120
+
+    @classmethod
+    def issue(cls, endpoint, hint, accept):
+        try:
+            import segno
+        except ImportError:
+            raise ValueError("请更新电脑上的 phone-iroh 依赖后再生成配对码") from None
+        user, password, keys = new_account()
+        payload = dict(v="kokoro-pair-1", endpoint=endpoint, hint=hint, user=user, password=password)
+        code = segno.make_qr(json.dumps(payload, separators=(",", ":")), error="m")
+        rows = ["".join("1" if cell else "0" for cell in row) for row in code.matrix]
+        return cls(user, keys, accept), rows
+
+    def __init__(self, username, keys, accept):
+        super().__init__(username, keys, accept)
+        self.id = secrets.token_hex(8)
+        self.deadline = time.monotonic() + self.TTL
+        self.wall_deadline = time.time() + self.TTL
+
+    def remaining(self):
+        # A suspended laptop can pause the monotonic clock. Honour both deadlines.
+        return max(0, math.ceil(min(self.deadline - time.monotonic(), self.wall_deadline - time.time())))

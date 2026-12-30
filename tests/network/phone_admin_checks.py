@@ -113,6 +113,8 @@ class PhoneAdmin(unittest.TestCase):
         result = json.loads(data)
         if name != "account" or status != 200:
             self.assertFalse("password" in result)
+        if name != "qr" or status != 200:
+            self.assertNotIn("qr_rows", result)
         return result
 
     def untouched(self):
@@ -145,8 +147,8 @@ class PhoneAdmin(unittest.TestCase):
         self.untouched()
 
     def test_no_management_by_get_or_other_verbs(self):
-        for path in ("/api/snapshot", "/api/account", "/api/write", "/api/revoke", "/?key=invalid",
-                     "/admin.html", "/mobile/admin.html", "/../phone_admin.py"):
+        for path in ("/api/snapshot", "/api/account", "/api/qr", "/api/qr-cancel", "/api/write", "/api/revoke",
+                     "/?key=invalid", "/admin.html", "/mobile/admin.html", "/../phone_admin.py"):
             self.assertEqual(self.request("GET", path, self.auth)[0], 404)
         for method in ("HEAD", "PUT", "DELETE", "OPTIONS", "PATCH", "TRACE"):
             self.assertGreaterEqual(self.request(method, "/api/account")[0], 400)
@@ -165,7 +167,7 @@ class PhoneAdmin(unittest.TestCase):
         for value in ("null", self.origin + "/", self.origin + ".invalid", "https://" + self.host,
                       "http://localhost:" + str(self.server.server_port), "http://127.0.0.1:1"):
             invalid.append([host, ("Origin", value), key])
-        for name in ("snapshot", "account", "write", "readonly", "pause", "resume", "revoke"):
+        for name in ("snapshot", "account", "qr", "qr-cancel", "write", "readonly", "pause", "resume", "revoke"):
             for index, headers in enumerate(invalid):
                 with self.subTest(name=name, case=index):
                     self.assertEqual(self.request("POST", "/api/" + name, headers)[0], 403)
@@ -322,6 +324,41 @@ class PhoneAdmin(unittest.TestCase):
     def test_browser_revoked_rotation_on_poll(self):
         self.check_browser_rotation("revoked")
 
+    def test_browser_qr(self):
+        # Exercise the UI without the optional Android dependencies. The real
+        # code, credential lifecycle and QUIC exchange are in tests/iroh_link.py.
+        class PairingManager(FakeManager):
+            def __init__(self):
+                super().__init__()
+                self.state.update(can_qr=True, qr_id=None, qr_seconds=0)
+
+            def create_qr(self):
+                self.actions.append("qr")
+                self.state.update(qr_id=str(len(self.actions)), qr_seconds=120)
+                rows = ["10" * 30 + "1" if i % 2 else "01" * 30 + "0" for i in range(61)]
+                return dict(qr_id=self.state["qr_id"], qr_rows=rows)
+
+            def action(self, name):
+                if name == "qr-cancel":
+                    self.state.update(qr_id=None, qr_seconds=0)
+                else:
+                    super().action(name)
+
+            def create_account(self):
+                self.action("qr-cancel")
+                return super().create_account()
+
+            def snapshot(self):
+                state = super().snapshot()
+                if state["username"] and state["qr_id"]:
+                    self.state.update(status="active", can_qr=False, qr_id=None, qr_seconds=0)
+                return state
+
+        self.server.manager = PairingManager()
+        self.run_browser("qr")
+        self.assertEqual(self.call()["status"], "active")
+        self.assertFalse(self.call()["write"])
+
     def run_browser(self, rotation=None):
         env = {key: os.environ[key] for key in ("PATH", "NODE_PATH", "PLAYWRIGHT_BROWSERS_PATH")
                if key in os.environ}
@@ -342,7 +379,7 @@ const assert = require("node:assert/strict");
 const [origin, key, rotation] = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
 const marker = require("node:crypto").randomBytes(32).toString("base64url");
 const invalid = require("node:crypto").randomBytes(32).toString("base64url");
-let stage = 10, browser, unexpected = 0, reads = 0;
+let stage = 10, browser, unexpected = 0, reads = 0, beforeQR;
 (async () => {
   browser = await chromium.launch();
   const context = await browser.newContext({serviceWorkers:"block", locale:"zh-CN"});
@@ -357,6 +394,7 @@ let stage = 10, browser, unexpected = 0, reads = 0;
     if (req.url().startsWith(origin + "/api/") && req.method() === "POST" &&
         headers.origin === origin && !req.postData() && headers["x-phone-admin"] === marker) {
       if (req.url().endsWith("/snapshot")) reads++;
+      if (req.url().endsWith("/qr") && beforeQR) await beforeQR();
       const response = await route.fetch({headers:{...headers, "x-phone-admin":key}, maxRedirects:0});
       return route.fulfill({response});
     }
@@ -377,6 +415,112 @@ let stage = 10, browser, unexpected = 0, reads = 0;
     await page.waitForFunction(() => document.querySelector("#password").textContent.startsWith("test-password"));
     assert(await page.isVisible("#code"));
   };
+  if (rotation === "qr") {
+    stage = 30;
+    await page.clock.install();
+    await enter();
+    assert(await page.isHidden("#cancel"));
+    assert.equal(await page.textContent("#generate"), "生成配对码");
+    assert((await page.textContent("#qr")).includes("扫码连接电脑"));
+    const cleared = async () => assert(await page.locator("#matrix").evaluate(c => c.hidden && !c.width && !c.height));
+    await cleared();
+    const generate = async tab => {
+      const result = tab.waitForResponse(origin + "/api/qr");
+      await tab.click("#generate");
+      const data = await (await result).json();
+      assert(data.qr_id && data.qr_seconds > 0 && data.qr_seconds <= 120 && !data.password);
+      await tab.waitForSelector("#matrix");
+      return data;
+    };
+    stage = 31;
+    await page.setViewportSize({width:320, height:640});
+    await page.emulateMedia({colorScheme:"dark"});
+    const first = await generate(page);
+    assert(await page.locator("#matrix").evaluate((canvas, rows) => {
+      const side = canvas.width, scale = side / (rows.length + 8);
+      if (document.documentElement.scrollWidth > innerWidth || side !== canvas.height ||
+          !Number.isInteger(scale) || scale < 1) return false;
+      const pixels = canvas.getContext("2d").getImageData(0, 0, side, side).data;
+      for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+        const value = rows[Math.floor(y / scale) - 4]?.[Math.floor(x / scale) - 4] === "1" ? 0 : 255;
+        const p = (y * side + x) * 4;
+        if (pixels[p] !== value || pixels[p+1] !== value || pixels[p+2] !== value || pixels[p+3] !== 255) return false;
+      }
+      return true;
+    }, first.qr_rows));
+    const refresh = async () => {
+      const result = page.waitForResponse(origin + "/api/snapshot");
+      await page.click("#refresh");
+      const data = await (await result).json();
+      assert(!("qr_rows" in data));
+      await page.waitForSelector("#refresh:enabled");
+      return data;
+    };
+    assert.equal((await refresh()).qr_id, first.qr_id);
+    assert(await page.isVisible("#matrix"));
+    stage = 32;
+    const other = await context.newPage();
+    await other.goto(origin + "/#key=" + marker);
+    await other.waitForSelector("#cancel");
+    assert(await other.isHidden("#matrix"));
+    const second = await generate(other);
+    assert.notEqual(first.qr_id, second.qr_id);
+    await other.close();
+    assert.equal((await refresh()).qr_id, second.qr_id);
+    await cleared();
+    await page.click("#cancel");
+    await page.waitForSelector("#cancel", {state:"hidden"});
+    assert.equal((await refresh()).qr_id, null);
+    stage = 33;
+    const switchTabs = () => page.evaluate(() => {
+      Object.defineProperty(document, "hidden", {value:true, configurable:true});
+      document.dispatchEvent(new Event("visibilitychange"));
+      delete document.hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await generate(page);
+    await switchTabs();
+    await page.waitForSelector("#countdown:text('已隐藏')");
+    await cleared();
+    await page.route("**/api/qr-cancel", route => route.abort(), {times:1});
+    await page.click("#cancel");
+    await page.waitForSelector("#error");
+    assert((await refresh()).qr_id);
+    await page.click("#cancel");
+    await page.waitForSelector("#cancel", {state:"hidden"});
+    // A response arriving after a tab switch must not reveal the matrix either.
+    beforeQR = switchTabs;
+    await page.click("#generate");
+    await page.waitForSelector("#countdown:text('已隐藏')");
+    beforeQR = null;
+    await cleared();
+    stage = 34;
+    await generate(page);
+    const before = await page.textContent("#countdown");
+    await page.clock.fastForward(1100);
+    assert.notEqual(await page.textContent("#countdown"), before);
+    await page.clock.fastForward(121000);
+    await cleared();
+    assert(await page.isHidden("#cancel"));
+    assert.equal(await page.textContent("#generate"), "重新生成配对码");
+    stage = 35;
+    await generate(page);
+    page.once("dialog", dialog => dialog.accept());
+    await page.click("#account");
+    await page.waitForSelector("#code");
+    await cleared();
+    await page.click("#hide");
+    assert.equal((await refresh()).qr_id, null);
+    stage = 36;
+    await generate(page);
+    await page.waitForSelector('#status[data-state="active"]');
+    await cleared();
+    assert(await page.isHidden("#qr"));
+    assert(await page.isEnabled("#write"));
+    assert.equal(await page.getAttribute("#write", "aria-checked"), "false");
+    assert.equal(unexpected, 0);
+    return;
+  }
   if (rotation) {
     stage = 20;
     await enter();
@@ -416,6 +560,7 @@ let stage = 10, browser, unexpected = 0, reads = 0;
   await page.click("#refresh");
   await page.waitForSelector("#details");
   await noCode();
+  assert(await page.isHidden("#qr"));
   assert(await page.isDisabled("#write"));
   assert.equal(await page.textContent("#seen"), "暂无记录");
   stage = 13;

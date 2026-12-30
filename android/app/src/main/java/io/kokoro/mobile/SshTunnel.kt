@@ -30,7 +30,10 @@ internal fun checkEndpoint(config: JSONObject) {
         require(backup.getString("channel") != config.getString("channel"))
         checkEndpoint(backup)
     }
-    if (endpoint.startsWith("ssh://")) {
+    if (irohEndpoint.matches(endpoint)) {
+        require(irohRelay.matches(config.getString("irohRelay")))
+        require(!config.has("user") && !config.has("password") && !config.has("hostKey"))
+    } else if (endpoint.startsWith("ssh://")) {
         val match = requireNotNull(sshEndpoint.matchEntire(endpoint))
         require(match.groupValues[2].toInt() in 1..65535)
         require(!config.has("user") && !config.has("password"))

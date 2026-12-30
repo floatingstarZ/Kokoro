@@ -26,6 +26,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
     private var generation = 0
     @Volatile internal var route = "连接中"
         private set
+    private val iroh = settings.getString("endpoint").startsWith("iroh://")
     private val ssh = settings.getString("endpoint").startsWith("ssh://")
     private var relay: PhoneLink? = null
     private var paired = false
@@ -105,8 +106,12 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         }
         val message = { packet: ByteString -> if (active()) receive(packet) }
         try {
-            relay = if (direct) SshTunnel(worker, settings, ready, message, ::fail)
-                    else Relay(worker, if (useBackup) requireNotNull(backup) else settings, ready, message, ::fail)
+            relay = when {
+                iroh -> IrohLink(worker, settings.getString("endpoint"), settings.getString("irohRelay"),
+                    false, ready, message, ::fail) { if (active()) route = it }
+                direct -> SshTunnel(worker, settings, ready, message, ::fail)
+                else -> Relay(worker, if (useBackup) requireNotNull(backup) else settings, ready, message, ::fail)
+            }
         } catch (_: Exception) {
             return fail("无法建立连接")
         }

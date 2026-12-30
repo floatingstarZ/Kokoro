@@ -9,7 +9,7 @@ import threading
 
 PAGE = Path(__file__).with_name("mobile") / "admin.html"
 ROUTES = {"/api/" + name: name for name in (
-    "snapshot", "account", "pause", "resume", "revoke", "readonly", "write",
+    "snapshot", "account", "qr", "qr-cancel", "pause", "resume", "revoke", "readonly", "write",
 )}
 
 
@@ -29,13 +29,19 @@ class _Admin(ThreadingHTTPServer):
     def run(self, action):
         # Keep an action and its resulting snapshot together, even with multiple tabs.
         with self.lock:
-            login = None
+            login = qr = None
             if action == "account":
                 login = self.manager.create_account()
+            elif action == "qr":
+                qr = self.manager.create_qr()
             elif action != "snapshot":
                 self.manager.action(action)
             state = self.manager.snapshot()
             result = {key: state[key] for key in ("name", "status", "last_seen", "write", "username", "can_login")}
+            if "can_qr" in state:
+                result.update({key: state[key] for key in ("can_qr", "qr_id", "qr_seconds")})
+            if qr and qr["qr_id"] == state["qr_id"]:
+                result["qr_rows"] = qr["qr_rows"]
             if login and state["username"] == login["username"] and state["status"] != "paused":
                 result["password"] = login["password"]
             return result

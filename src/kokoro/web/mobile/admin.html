@@ -22,8 +22,8 @@
 [hidden] { display:none!important }
 body { margin:0; background:var(--bg); color:var(--text) }
 main { width:min(540px,100% - 32px); margin:clamp(32px,12vh,120px) auto 32px }
-header,.row,footer,.brand,button,.local { display:flex; align-items:center; gap:10px }
-header,.row,footer { justify-content:space-between }
+header,.row,.brand,button,.local { display:flex; align-items:center; gap:10px }
+header,.row { justify-content:space-between }
 .brand { font-size:19px; font-weight:700; letter-spacing:-.5px }
 .local,p { color:var(--muted); font-size:13px; margin:0 }
 .local { gap:5px }
@@ -58,10 +58,18 @@ fieldset { border:0; margin:0; padding:0; min-width:0 }
          background:#85899a; justify-content:flex-start }
 #write::after { content:""; width:21px; height:21px; background:white; border-radius:50% }
 #write[aria-checked=true] { background:#5849df; justify-content:flex-end }
-footer { margin-top:20px }
-#account,#toggle.resume { background:#5849df; color:white; border-color:transparent }
+#permission:not([hidden]) + footer { margin-top:20px }
+#generate,#account,#toggle.resume { background:#5849df; color:white; border-color:transparent }
 #account { width:100% }
-#account:hover,#toggle.resume:hover { background:#483acb }
+#generate:hover,#account:hover,#toggle.resume:hover { background:#483acb }
+#qr { text-align:center; border-top:1px solid var(--line); padding-top:20px; margin-bottom:10px }
+#qr:not([hidden]) + .row #account { background:none; color:inherit; border-color:var(--line) }
+#qr:not([hidden]) + .row #account:hover { background:var(--soft) }
+#qr strong span { white-space:nowrap }
+#matrix { display:block; max-width:100%; margin:14px auto; image-rendering:pixelated }
+#countdown { color:var(--accent); margin-top:8px; font-variant-numeric:tabular-nums }
+#qr .row { margin-top:14px; flex-wrap:wrap }
+#qr button { flex:auto }
 #code { text-align:center; padding-top:16px }
 #password { display:block; font:600 17px/1.6 monospace; overflow-wrap:anywhere; user-select:all; padding:12px; background:var(--soft); border-radius:12px; margin:10px auto }
 #hide { margin:14px auto 0 }
@@ -109,9 +117,21 @@ footer { margin-top:20px }
           <button id="write" role="switch" aria-checked="false" aria-labelledby="label" aria-describedby="access"></button>
         </div>
         <footer id="actions">
-          <button id="account">生成登录账号</button>
-          <button id="toggle"></button>
-          <button id="revoke">解除设备</button>
+          <section id="qr" hidden>
+            <strong>在 Android 版 KoKoRo 中点<span>「扫码连接电脑」</span></strong>
+            <p>首次连接默认只读。请勿分享配对码。</p>
+            <canvas id="matrix" width="0" height="0" aria-label="一次性配对码" hidden></canvas>
+            <p id="countdown" hidden></p>
+            <div class="row">
+              <button id="generate">生成配对码</button>
+              <button id="cancel" hidden>取消配对码</button>
+            </div>
+          </section>
+          <div class="row">
+            <button id="account">生成登录账号</button>
+            <button id="toggle"></button>
+            <button id="revoke">解除设备</button>
+          </div>
         </footer>
         <div id="code" hidden>
           <strong>用户名　<span id="username"></span></strong>
@@ -129,6 +149,7 @@ footer { margin-top:20px }
   const $ = id => document.getElementById(id);
   const labels = {unpaired:"未登录", active:"已登录", paused:"已暂停", revoked:"已解除"};
   let key, timer, pending, displayed, actionError;
+  let qrId, expires = 0, tick;
 
   function notice(text) {
     $("error").textContent = text;
@@ -140,6 +161,65 @@ footer { margin-top:20px }
     $("username").textContent = $("password").textContent = "";
     $("code").hidden = true;
     $("actions").hidden = false;
+  }
+
+  function hideMatrix() {
+    const canvas = $("matrix");
+    canvas.hidden = true;
+    canvas.width = canvas.height = 0;
+    $("generate").hidden = false;
+  }
+
+  function drawMatrix(rows) {
+    const canvas = $("matrix");
+    const size = rows.length + 8; // Four white modules on every side.
+    const scale = Math.max(1, Math.floor(Math.min(320, $("qr").clientWidth) / size));
+    canvas.width = canvas.height = size * scale;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "black";
+    rows.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) {
+        if (row[x] === "1") ctx.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
+      }
+    });
+    canvas.hidden = false;
+    $("generate").hidden = true;
+  }
+
+  function countdown() {
+    clearTimeout(tick);
+    const ms = qrId ? expires - Date.now() : 0;
+    $("cancel").hidden = ms <= 0;
+    $("countdown").hidden = !expires;
+    $("generate").textContent = expires ? "重新生成配对码" : "生成配对码";
+    if (ms > 0) {
+      const hidden = $("matrix").hidden ? "配对码已隐藏，" : "";
+      $("countdown").textContent = hidden + Math.ceil(ms / 1000) + " 秒后失效";
+      tick = setTimeout(countdown, Math.min(1000, ms));
+    } else if (expires) {
+      hideMatrix();
+      $("countdown").textContent = "配对码已失效，请重新生成。";
+    }
+  }
+
+  function renderQR(state, action) {
+    const id = state.can_qr && state.qr_seconds > 0 ? state.qr_id : null;
+    if (id !== qrId) {
+      hideMatrix();
+      if (id) hideCode();
+    }
+    $("qr").hidden = !state.can_qr;
+    if (id) {
+      const deadline = Date.now() + state.qr_seconds * 1000;
+      expires = id === qrId ? Math.min(expires, deadline) : deadline;
+      if (action === "qr" && state.qr_rows) drawMatrix(state.qr_rows);
+    } else if (!state.can_qr || action !== "snapshot") {
+      expires = 0;
+    }
+    qrId = id;
+    countdown();
   }
 
   function render(state, action) {
@@ -157,6 +237,7 @@ footer { margin-top:20px }
       new Date(state.last_seen * 1000).toLocaleString("zh-CN", {hour12:false});
     $("write").setAttribute("aria-checked", String(state.write));
     $("write").disabled = !paired;
+    $("permission").hidden = !!state.can_qr;
     $("access").textContent = !paired ? (state.can_login ? "首次登录默认只读，可在登录后授权。" : "首次登录请用 --login-via-trial 启动手机服务。") : paused ? "访问已暂停，恢复后按此设置生效。" :
       state.write ? "已开启写权限。" : "当前为只读模式。";
     $("account").hidden = paused || (paired && !!state.username) || !state.can_login;
@@ -165,6 +246,7 @@ footer { margin-top:20px }
     $("toggle").textContent = paused ? "恢复访问" : "暂停访问";
     $("toggle").classList.toggle("resume", paused);
     if (displayed && (changed || displayed !== state.username)) hideCode();
+    renderQR(state, action);
     if (action === "account" && state.password) {
       displayed = state.username;
       $("username").textContent = state.username;
@@ -179,6 +261,7 @@ footer { margin-top:20px }
     key = actionError = "";
     pending = null;
     hideCode();
+    renderQR({});
     notice("");
     for (const id of ["name", "status", "seen", "access", "toggle"]) $(id).textContent = "";
     delete $("status").dataset.state;
@@ -212,11 +295,12 @@ footer { margin-top:20px }
       const data = await response.json();
       if (request !== pending) return;
       if (response.ok) {
-        render(data, action);
+        render(data, request.hidden ? "snapshot" : action);
         $("controls").disabled = false;
         notice(actionError);
       } else {
         hideCode();
+        hideMatrix();
         if (action !== "snapshot") actionError = data.error;
         $("controls").disabled = action === "snapshot" || response.status >= 500;
         notice(data.error);
@@ -224,6 +308,7 @@ footer { margin-top:20px }
     } catch {
       if (request !== pending) return;
       hideCode();
+      hideMatrix();
       $("controls").disabled = true;
       notice("暂时无法连接电脑端，请检查服务或点击刷新状态。");
     } finally {
@@ -247,8 +332,17 @@ footer { margin-top:20px }
   }
 
   $("refresh").onclick = () => update();
+  $("generate").onclick = () => update("qr");
+  $("cancel").onclick = () => {
+    hideMatrix();
+    update("qr-cancel");
+  };
   $("account").onclick = () => {
-    if ($("account").textContent.startsWith("重置") && !confirm("旧账号将立即失效，继续吗？")) return;
+    const outdated = [];
+    if ($("account").textContent.startsWith("重置")) outdated.push("旧账号");
+    if (qrId && expires > Date.now()) outdated.push("配对码");
+    if (outdated.length && !confirm(outdated.join("和") + "将立即失效，继续吗？")) return;
+    hideMatrix();
     update("account");
   };
   $("hide").onclick = hideCode;
@@ -258,7 +352,12 @@ footer { margin-top:20px }
     if (confirm("确定解除设备？当前账号和设备凭据将同时失效。")) update("revoke");
   };
   document.onvisibilitychange = () => {
-    if (document.hidden) { clearTimeout(timer); hideCode(); }
+    if (document.hidden) {
+      clearTimeout(timer);
+      if (pending) pending.hidden = true;
+      hideCode();
+      hideMatrix();
+    }
     else update("snapshot", true);
   };
   window.onpagehide = lock;
