@@ -249,7 +249,7 @@ class Devices:
     def home(self):
         agents = mobile(self.api, {"action": "list"})["agents"]
         if not agents:
-            return {"agents": []}
+            return {"agents": [], "history_sync": 1, "writable": self.device["write"]}
         sid = next((a["sid"] for a in agents if a["name"] == "手机试用"), agents[0]["sid"])
         state = mobile(self.api, {"action": "state", "sid": sid})
         return dict(state, initial_sid=sid, writable=self.device["write"])
@@ -269,7 +269,7 @@ class Devices:
     def handle(self, link, request, nonce):
         with self.lock:
             if self.link is not link:
-                raise ValueError("设备已解除")
+                return {"error": "设备已解除", "access": "revoked"}
             if not self.fresh(nonce):
                 return None
             device = self.device_id(request)
@@ -277,11 +277,11 @@ class Devices:
             if device != self.device.get("id"):
                 raise ValueError("设备未获授权")
             if self.device["status"] != "active":
-                raise ValueError("电脑已暂停该设备")
+                return {"error": "电脑已暂停该设备", "access": "paused"}
             self.last_seen = int(time.time())
             if action == "pair":
                 return {"ok": True, "home": self.home()} if request.get("home") else {"ok": True}
-            if action not in ("list", "state") and not self.device["write"]:
+            if action not in ("list", "state", "history") and not self.device["write"]:
                 raise ValueError("设备只读，请在电脑端授权")
             return dict(mobile(self.api, request), writable=self.device["write"])
 

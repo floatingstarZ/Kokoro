@@ -36,3 +36,21 @@ gradle -p android :app:assemblePersonal :app:assembleRelease :app:lintPersonal
 本轮实机覆盖安装后，再经授权解除旧配对并清除应用数据，使用手机相机重新扫码。Wi-Fi 关闭，5G 网络，无 USB 端口转发。电脑从未绑定切换到只读且收到已认证请求，旧码失效。没有代用户开启写权限，也未通过真实会话发送测试指令。
 
 隔离验证覆盖两个客户端竞争同一码、过期、暂停、重启、撤销和原密码登录。另用 Chromium 在浅色和窄屏深色下渲染真实配对码，经 ZXing 和 Android 客户端的 Kotlin 解析器读取，在回环 QUIC 下完成配对、验证只读并解除。未测长期在线或不同厂商摄像头适配情况。
+
+### 2026-12-30 · 手机离线记录
+
+[Android 离线使用](../../android/README.md#离线看消息) · 版本码 6。沿用已配对的只读设备权限。电脑的手机服务通过现有 Web 历史接口分页，只投影会话列表和消息展示所需字段。手机先读取本地记录，连接后更新最近一页。每个可见会话先取近页，随后轮流补齐缺口。切到后台仍会关闭连接，下次打开继续同步。仅 Android App 使用持久缓存，浏览器不保存对话副本。
+
+按会话和记录标识更新同一条回复，保留重复发送的相同文本。分叉的继承记录按距继承末尾的距离编号。同轮追加输入与主消息一起取回，避免翻页时跳过主消息。缓存正文和会话列表使用 Android Keystore 密钥加密，存放在本机无备份目录。退出账号清理缓存。已认证的暂停响应锁定读取，恢复授权后解锁。离线手机无法保证收到解绑通知，电脑解除授权不能当作远程擦除。
+
+复验使用安装了手机服务依赖的 Python 环境、Android SDK 和带 Chromium 的 Playwright。测试数据为合成会话。
+
+```sh
+export PYTHONPATH=src
+python -B -m unittest discover -s tests -p test_phone.py
+for suite in iroh_link android_link phone_link ssh_link direct_link; do
+    python -B "tests/$suite.py" || exit 1
+done
+node --test tests/network/phone_app_checks.cjs tests/network/mobile_offline_checks.cjs
+gradle -p android :app:testDebugUnitTest :app:lintDebug :app:assemblePersonal :app:assembleRelease
+```

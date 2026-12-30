@@ -233,6 +233,18 @@ class PhoneIroh(unittest.IsolatedAsyncioTestCase):
             return await exchange(conn, keys, action=action, device=self.device, **kw)
         self.assertTrue((await call("pair", home=True))["ok"])
         self.assertEqual((await call("list"))["agents"], [])
+        agents = [dict(name="A", sid="one", closed_at=None)]
+        self.api.return_value = dict(agents=agents, selected="A", messages=[dict(id=str(i)) for i in range(32)])
+        tail = await call("history", sid="one")
+        self.assertFalse(tail["writable"])
+        self.assertTrue(tail["has_more"])
+        self.api.side_effect = [dict(agents=agents), dict(messages=[dict(id="0"), dict(id="1")], has_more=False)]
+        first = await call("history", sid="one", before=tail["messages"][0]["record"])
+        self.api.side_effect = None
+        self.api.assert_called_with("history", sid="one", before="msg:2", limit=30)
+        self.assertFalse(first["has_more"])
+        self.assertEqual([m["record"] for m in first["messages"] + tail["messages"]],
+                         [f"msg:{i}" for i in range(32)])
         args = dict(sid="one", text="hi", request_id="a"*32)
         self.assertIn("只读", (await call("send", **args))["error"])
         self.manager.action("write")

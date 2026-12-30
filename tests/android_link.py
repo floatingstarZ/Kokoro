@@ -169,6 +169,15 @@ class Android(unittest.TestCase):
         self.assertIsNone(self.request("pair"))
         self.api.assert_not_called()
 
+    def test_history_readonly(self):
+        self.api.return_value = dict(agents=[dict(name="A", sid="a", closed_at=None)],
+                                     messages=[dict(id="1", body="example", turn="private")])
+        self.assertEqual(self.request("pair", home=True)["home"]["history_sync"], 1)
+        self.assertEqual(self.request("history"), dict(history_sync=1, has_more=False, writable=False,
+                         messages=[dict(record="msg:1", id="1", body="example")]))
+        self.manager.action("pause")
+        self.assertEqual(self.request("history")["access"], "paused")
+
     def test_write_gate(self):
         self.request("pair")
         for action in ["send", "goal-pause", "goal-resume"]:

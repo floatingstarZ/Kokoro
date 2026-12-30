@@ -18,9 +18,10 @@ const templates=["现在进展怎么样？","继续推进，完成后告诉我�
 const drafts=new Map(),pending=new Map();
 let writable=!window.KoKoRo,agents=[],tab=0,sequence=0,timer,version,historyVersion,font=15;
 const initial=new URLSearchParams(location.hash.slice(1));
+const api=window.mobileRequest,cache=window.mobileCache;
 let key=initial.get("key"),sid=initial.get("agent");
 if(location.hash)history.replaceState(null,"",location.pathname);
-try{
+if(!cache)try{
   if(key)sessionStorage.setItem("mobile-key",key);
   else key=sessionStorage.getItem("mobile-key");
   sid=sid||sessionStorage.getItem("mobile-agent");
@@ -30,7 +31,17 @@ function notice(text=""){
   $("notice").textContent=text;
   $("notice").hidden=!text;
 }
-const api=window.mobileRequest;
+let offline=!!cache,locked=false,synced=0,view=0,live=0,records=[],more=false;
+const older=document.createElement("button");
+older.id="older";
+function offlineBanner(){
+  $("offline").hidden=!offline||!current();
+  if(!offline)return;
+  const time=synced?new Date(synced*1000).toLocaleString("zh-CN",{
+    month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false
+  })+" 同步":"暂无同步记录";
+  $("offline").innerHTML=icon("refreshIcon")+"离线只读 · "+esc(time)+" · 重连";
+}
 const nearEnd=()=>main.scrollHeight-main.scrollTop-main.clientHeight<36;
 function follow(){
   main.scrollTop=main.scrollHeight;
@@ -41,14 +52,14 @@ function resize(){
   const atEnd=nearEnd();
   input.style.height="auto";
   input.style.height=input.scrollHeight+"px";
-  $("send").disabled=!current()||!input.value.trim()||!!pending.get(sid)?.busy;
+  $("send").disabled=!writable||!current()||!input.value.trim()||!!pending.get(sid)?.busy;
   if(!tab&&atEnd)follow();
 }
 function showFrame(goal){
   const a=current(),g=a?.goal;
   $("who").innerHTML=tab?"<b>"+labels[tab]+"</b>":a?"<b>"+esc(a.name)+"</b>"+dot(a)+"<small>"+status(a.state)+"</small>":"KoKoRo";
   if(!writable&&a)$("who").insertAdjacentHTML("beforeend","<small>只读</small>");
-  $("goalStrip").hidden=!!tab||!g;
+  $("goalStrip").hidden=offline||!!tab||!g;
   if(g){
     const count=Math.min(100,Number(g.count)||0),done=Number(g.done)||0;
     const segments=Math.min(20,count);
@@ -57,7 +68,8 @@ function showFrame(goal){
       '<div class="progress">'+Array.from({length:segments},(_,i)=>'<i class="'+(i<count&&i<Math.floor(done*segments/count)?"done":"")+'"></i>').join("")+'</div>';
   }
   $("compose").hidden=!!tab||!a||!writable;
-  $("tabs").hidden=!a;
+  $("tabs").hidden=offline||!a;
+  if(cache)offlineBanner();
   for(const b of $("tabs").children)b.toggleAttribute("aria-current",+b.dataset.tab===tab);
 }
 function longText(value,n){
@@ -73,18 +85,25 @@ function row(m,a){
   return '<div class="bubble">'+longText(m.body,380)+'</div><div class="sent">'+esc(from)+' · '+t+' · '+status(m.state)+'</div>'+
     (answer||detail?'<div class="reply"><div class="who">'+av(a)+'<b>'+esc(a.name)+'</b></div><div class="answer">'+longText(answer,1200)+'</div>'+detail+'</div>':"");
 }
-function chat(rows){
-  const a=current(),atEnd=nearEnd()||!main.childElementCount;
+function chat(rows,prepend=false){
+  const a=current(),atEnd=!prepend&&(nearEnd()||!main.childElementCount);
   if(!rows.length){
-    main.innerHTML='<div id="empty">'+av(a)+'<b>'+esc(a.name)+'</b><small>消息会发送到电脑上的真实会话</small></div>';
+    main.innerHTML='<div id="empty">'+av(a)+'<b>'+esc(a.name)+'</b><small>'+
+      (offline?"本机暂未保存此会话的消息":"消息会发送到电脑上的真实会话")+'</small></div>';
     return;
   }
+  const top=main.getBoundingClientRect().top;
+  const anchor=cache&&!atEnd&&[...main.children].find(el=>el.dataset.key&&el.getBoundingClientRect().bottom>top);
+  const offset=anchor&&anchor.getBoundingClientRect().top;
   // Reuse stable rows and keep open details when a running answer changes.
   const old=new Map([...main.children].map(el=>[el.dataset.key,el]));
   const articles=rows.map((m,i)=>{
-    const id=String(m.id||m.ts+":"+i);
+    const id=String((cache&&m.record)||m.id||m.ts+":"+i);
     const el=old.get(id)||document.createElement("article");
     el.dataset.key=id;
+    old.delete(id);
+    if(cache&&el.message===m&&el.agent===a.name)return el;
+    if(cache){el.message=m;el.agent=a.name}
     const html=row(m,a);
     if(el.source!==html){
       const open=[...el.querySelectorAll("details")].map(d=>d.open);
@@ -93,11 +112,96 @@ function chat(rows){
     }
     return el;
   });
-  for(const el of old.values())if(!articles.includes(el))el.remove();
+  for(const el of old.values())el.remove();
   articles.forEach((el,i)=>{if(main.children[i]!==el)main.insertBefore(el,main.children[i]||null)});
+  if(more)main.prepend(older);
+  if(anchor?.isConnected)main.scrollTop+=anchor.getBoundingClientRect().top-offset;
   if(atEnd)follow();
   else $("latest").hidden=nearEnd();
 }
+
+// Keep only the pages opened by the reader in the DOM. The native store owns the full history.
+function pageOfMessages(page,before){
+  const rows=page.messages;
+  const ids=new Set(rows.map(m=>m.record));
+  const kept=records.filter(m=>!ids.has(m.record));
+  const at=before?kept.findIndex(m=>m.record===before):kept.length;
+  if(at<0)return;
+  records=[...kept.slice(0,at),...rows,...kept.slice(at)];
+  if(!at)more=page.has_more;
+  older.disabled=false;
+  older.textContent="查看更早消息";
+  chat(records,!!before);
+}
+async function readLocal(before){
+  const v=view,revision=live;
+  try{
+    const data=await api({action:"cache-read",sid,before,limit:30});
+    if(v!==view||tab||locked||(!before&&revision!==live))return;
+    synced=Math.max(synced,data.synced_at||0);
+    offlineBanner();
+    if(before&&!data.messages.length&&!data.complete){
+      older.textContent=offline?"更早消息尚未同步":"正在同步更早消息…";
+      return;
+    }
+    pageOfMessages(data,before);
+  }catch(e){
+    if(v===view)notice("无法读取本机记录 · 点此重试");
+  }finally{
+    if(v===view)older.disabled=false;
+  }
+}
+older.onclick=()=>{
+  older.disabled=true;
+  readLocal(records[0]?.record);
+};
+function disconnected(error){
+  cache.stop();
+  offline=true;
+  writable=false;
+  historyVersion=version=null;
+  if(tab){
+    tab=0;
+    initChat();
+    if(current())readLocal();
+  }
+  showFrame();
+  resize();
+  cache.progress();
+  if(!current())main.textContent="等待电脑连接 · 如已解除，请重新登录";
+  notice(!current()?error+" · 点此重连":pending.get(sid)?.error);
+}
+if(cache){
+  cache.lock=error=>{
+    ++sequence;
+    clearTimeout(timer);
+    locked=true;
+    closeSheet();
+    agents=[];
+    drafts.clear();
+    pending.clear();
+    tab=0;
+    initChat();
+    disconnected(error);
+    if(!document.hidden)timer=setTimeout(refresh,3000);
+  };
+  cache.saved=(id,before,page,saved)=>{
+    if(id!==sid||tab)return;
+    synced=saved.synced_at;
+    if(!before)return;
+    // A new tail can be separated from the visible older pages by a gap.
+    const at=records.findIndex(m=>m.record===before);
+    if(at>0)pageOfMessages(page,before);
+    if(at===0)older.textContent="查看更早消息";
+  };
+  cache.progress=()=>{
+    const label=$("syncProgress");
+    if(!label)return;
+    label.textContent=offline?"离线 · 仅显示已保存的消息":cache.status||"当前电脑端不支持历史同步";
+    label.disabled=!cache.retry;
+  };
+}
+let connecting;
 async function refresh(poll=false){
   clearTimeout(timer);
   const n=++sequence;
@@ -106,21 +210,32 @@ async function refresh(poll=false){
     return;
   }
   try{
-    let initialState;
-    if(!current()){
-      const list=await api({action:"list"});
+    let initialState,home;
+    if(!current()||offline){
+      const list=cache?await (connecting??=api({action:"list"}).finally(()=>{connecting=null})):await api({action:"list"});
       if(n!==sequence)return;
+      const previous=current();
       agents=list.agents.filter(a=>!a.closed_at);
-      if(!agents.length)throw Error("请先在电脑上创建会话");
+      if(!agents.length){
+        if(cache&&list.history_sync===1)cache.sync(agents,"");
+        throw Error("请先在电脑上创建会话");
+      }
       sid=(current()||agents.find(a=>a.name==="手机试用")||agents[0]).sid;
       if(!tab&&list.initial_sid===sid)initialState=list;
-      initChat();
+      else home=list;
+      if(!previous||previous.sid!==sid)initChat();
     }
     const extras=tab?window.mobilePanels.request(tab,agents,sid):{};
     const next=initialState||await api({action:"state",sid,...extras,state_version:poll?version:null,history_version:tab?null:historyVersion});
     if(n!==sequence)return;
     notice(pending.get(sid)?.error);
-    if(typeof next.writable==="boolean"&&writable!==next.writable){
+    const atEnd=cache&&!tab&&nearEnd();
+    if(cache){
+      const changed=offline||writable!==next.writable;
+      locked=offline=false;
+      writable=next.writable===true;
+      if(next.unchanged&&changed){showFrame();resize()}
+    }else if(typeof next.writable==="boolean"&&writable!==next.writable){
       writable=next.writable;
       showFrame();
       if(writable)resize();
@@ -131,14 +246,33 @@ async function refresh(poll=false){
     if(!current()){select(agents[0]?.sid);return}
     version=next.state_version;
     showFrame(next.goal);
+    if(cache){
+      resize();
+      if(next.history_sync===1)cache.sync(agents,sid,tab?null:next,home);
+      else cache.stop();
+    }
     if(tab)window.mobilePanels.render(tab,{...next,agents,selectedSid:sid},{select,refresh,api});
     else{
       historyVersion=next.history_version;
-      if(next.messages)chat(next.messages);
+      if(next.messages){
+        live++;
+        if(cache&&next.history_sync===1){
+          // On a cold start, keep a single recent page. Never discard pages opened by the reader.
+          if(atEnd&&records.length<=30&&next.messages.length>=30)records=[];
+          pageOfMessages(next);
+        }
+        else{
+          records=[];
+          more=false;
+          chat(next.messages);
+        }
+        if(atEnd)follow();
+      }
     }
   }catch(e){
     if(n!==sequence)return;
     version=null;
+    if(cache)return disconnected(e.message);
     if(window.KoKoRo){
       closeSheet();
       writable=false;
@@ -154,7 +288,11 @@ async function refresh(poll=false){
   }
 }
 function initChat(){
-  try{sessionStorage.setItem("mobile-agent",sid)}catch{}
+  ++view;
+  records=[];
+  more=false;
+  synced=0;
+  if(!cache)try{sessionStorage.setItem("mobile-agent",sid)}catch{}
   input.value=drafts.get(sid)||"";
   input.placeholder="给"+(current()?.name||"Agent")+"发消息…";
   historyVersion=version=null;
@@ -165,10 +303,18 @@ function initChat(){
   resize();
   notice(pending.get(sid)?.error);
 }
-function select(target,nextTab=0){
+async function select(target,nextTab=0){
+  if(offline&&nextTab)return;
+  if(cache&&target&&target!==sid)api({action:"cache-select",sid:target}).catch(()=>{});
   tab=nextTab;
   sid=target;
   initChat();
+  if(cache&&!tab&&current()){
+    const n=++sequence;
+    clearTimeout(timer);
+    await readLocal();
+    if(n!==sequence)return;
+  }
   refresh();
 }
 input.oninput=()=>{drafts.set(sid,input.value);resize()};
@@ -229,7 +375,9 @@ function sheet(title,html,drawer=false){
 }
 function options(act){
   if(act==="tree"){
-    sheet('<span class="line brand">'+icon("logo")+'KoKoRo</span>','<input id="filter" type="search" placeholder="搜索 '+agents.length+' 个会话" aria-label="搜索会话"><div id="tree"></div>',true);
+    const progress=cache?'<button id="syncProgress" data-act="retry" disabled></button>':"";
+    sheet('<span class="line brand">'+icon("logo")+'KoKoRo</span>',progress+'<input id="filter" type="search" placeholder="搜索 '+agents.length+' 个会话" aria-label="搜索会话"><div id="tree"></div>',true);
+    cache?.progress();
     $("filter").oninput=tree;
     tree();
     $("tree").querySelector(".active")?.scrollIntoView({block:"center"});
@@ -260,7 +408,31 @@ document.addEventListener("click",e=>{
 });
 document.onkeydown=e=>{if(e.key==="Escape")closeSheet()};
 document.addEventListener("visibilitychange",()=>{if(document.hidden)clearTimeout(timer);else refresh()});
-window.addEventListener("online",()=>refresh());
+window.addEventListener("online",()=>{cache?.stop();refresh()});
+if(cache)window.addEventListener("offline",()=>{
+  if(locked)return;
+  ++sequence;
+  clearTimeout(timer);
+  disconnected("网络不可用");
+  if(!document.hidden)timer=setTimeout(refresh,3000);
+});
 document.title="KoKoRo Mobile";
-refresh();
+async function start(){
+  if(cache){
+    const n=sequence;
+    try{
+      const list=await api({action:"cache-list"});
+      if(n!==sequence)return;
+      agents=list.agents.filter(a=>!a.closed_at);
+      if(agents.length){
+        sid=agents.find(a=>a.sid===list.sid)?.sid||agents[0].sid;
+        initChat();
+        await readLocal();
+      }
+    }catch{} // An unavailable cache must not prevent an online login.
+    if(n!==sequence)return;
+  }
+  refresh();
+}
+start();
 })();
