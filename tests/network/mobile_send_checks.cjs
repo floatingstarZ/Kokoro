@@ -5,7 +5,7 @@ const fs=require("node:fs");
 const path=require("node:path");
 const {chromium}=require("playwright");
 
-async function launch(t){
+async function launch(t,delta=false){
   const browser=await chromium.launch();
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:340,height:720}});
@@ -25,16 +25,26 @@ async function launch(t){
     if(!/^(app|panels|style)\.(css|js)$/.test(name))return route.abort();
     return route.fulfill({path:path.join(root,name)});
   });
-  await page.addInitScript(()=>{
+  await page.addInitScript(delta=>{
     const agents=["a","b"].map(sid=>({sid,name:"测试"+sid,state:"idle"}));
     const message=id=>"phone-"+id.replaceAll("-","");
     window.rows={a:[],b:[]};
     window.sends=[];
     window.offline=false;
-    window.KoKoRo={supportsCache:()=>true,request(id,json){
+    window.changes=[];
+    window.KoKoRo={supportsCache:()=>true,supportsDelta:()=>delta,request(id,json){
       const body=JSON.parse(json),{action,sid="a"}=body;
       const reply=data=>queueMicrotask(()=>mobileResult(id,structuredClone(data)));
       if(action==="send"){sends.push({...body,id});return}
+      if(delta&&action==="list")return reply({agents,delta:1,history_sync:1,writable:true});
+      if(delta&&action==="sync"){
+        if(!body.foreground)return reply({unchanged:true,writable:true});
+        const update=changes.shift()||{messages:null};
+        return reply({agents,delta:1,history_sync:1,writable:true,base_cursor:body.cursor,...update});
+      }
+      if(delta&&action==="cache-save"){
+        return reply({complete:true,cursor:body.cursor,synced_at:1});
+      }
       if(action==="cache-list")return reply({agents:[]});
       if(action==="cache-read")return reply({messages:[],complete:true});
       if(action.startsWith("cache-"))return reply({complete:true,synced_at:1});
@@ -47,7 +57,7 @@ async function launch(t){
       rows[sid]=[{id,record:"msg:"+id,sender:"user",ts:1,body:text,state:"running",...changes}];
       dispatchEvent(new Event("online"));
     };
-  });
+  },delta);
   await page.goto("https://mobile.invalid/index.html");
   await page.locator("#compose").waitFor();
   return page;
@@ -55,7 +65,7 @@ async function launch(t){
 async function send(page,text){
   await page.fill("#msg",text);
   await page.click("#send");
-  await page.locator('[data-delivery="sending"]').waitFor();
+  await page.locator('[data-delivery="sending"]').last().waitFor();
   assert.equal(await page.inputValue("#msg"),"");
 }
 
@@ -161,4 +171,68 @@ test("A delayed send stays in its session and never clears a different draft",as
   await page.getByText("迟到的回信").waitFor();
   assert.equal(await page.locator(".delivery").count(),0);
   assert.equal(await page.evaluate(()=>sends.length),1);
+});
+
+test("Two identical sends have independent receipts, even when history beats the ACK",async t=>{
+  const page=await launch(t,true);
+  await send(page,"继续");
+  await send(page,"继续");
+  await page.fill("#msg","第三条草稿");
+  assert.equal(await page.locator('[data-delivery="sending"]').count(),2);
+  const ids=await page.evaluate(()=>sends.map(s=>"phone-"+s.request_id.replaceAll("-","")));
+  assert.notEqual(ids[0],ids[1]);
+  await page.evaluate(()=>finish(1));
+  await page.locator('[data-delivery="sent"]').waitFor();
+  assert.deepEqual(await page.locator(".delivery span").allTextContents(),["你 · 发送中","你 · 已发送"]);
+  await page.evaluate(ids=>{
+    changes.push({cursor:"1",messages:ids.map((id,i)=>({
+      record:"msg:"+id,id,sender:"user",body:"继续",state:i?"queued":"running"
+    }))});
+    dispatchEvent(new Event("online"));
+  },ids);
+  await page.locator("article").nth(1).waitFor();
+  await page.evaluate(()=>finish(0,{error:"超时"}));
+  assert.deepEqual(await page.locator("article").evaluateAll(nodes=>nodes.map(n=>n.dataset.key)),ids.map(id=>"msg:"+id));
+  assert.equal(await page.locator(".bubble").count(),2);
+  assert.equal(await page.locator(".delivery").count(),0);
+  assert.equal(await page.inputValue("#msg"),"第三条草稿");
+  assert.equal(await page.evaluate(()=>sends.length),2);
+});
+
+test("A long conversation keeps the reader's place through streaming progress and final replacement",async t=>{
+  const page=await launch(t,true);
+  await page.evaluate(()=>{
+    window.update=(cursor,messages)=>{
+      changes.push({cursor:String(cursor),messages});
+      dispatchEvent(new Event("online"));
+    };
+    const history=Array.from({length:59},(_,i)=>({
+      id:String(i),record:"msg:"+i,sender:"user",body:"旧问题"+i,output:"历史答案".repeat(300),state:"completed"
+    }));
+    window.liveRow={id:"live",record:"msg:live",sender:"user",body:"当前问题",state:"running"};
+    update(1,[...history,liveRow]);
+  });
+  await page.locator("article").nth(59).waitFor();
+  const top=await page.evaluate(()=>{
+    const main=document.querySelector("#main");
+    main.scrollTop=320;
+    window.savedNodes=[...main.querySelectorAll("article")];
+    return main.scrollTop;
+  });
+  assert(top>0);
+  for(let i=1;i<=32;i++){
+    await page.evaluate(i=>update(i+1,[{...liveRow,output:"进行中".repeat(i*24),
+      steps:["查找文件和内容","修改文件","运行检查","步骤"+i]}]),i);
+    await page.waitForFunction(i=>
+      document.querySelector(".steps>ul li:last-child")?.textContent==="步骤"+i,i);
+  }
+  await page.evaluate(()=>update(34,[{...liveRow,state:"completed",output:"精简终答",steps:["查看文件","运行检查"]}]));
+  await page.getByText("精简终答",{exact:true}).waitFor();
+  assert.equal(await page.locator(".steps li:visible").count(),0);
+  assert.equal(await page.locator("#main").evaluate(el=>el.scrollTop),top);
+  assert(await page.evaluate(()=>savedNodes.every((n,i)=>n===document.querySelectorAll("article")[i])));
+  assert.equal(await page.locator(".answer").last().textContent(),"精简终答");
+  await page.click("#latest");
+  await page.click(".steps summary");
+  assert.deepEqual(await page.locator(".steps li:visible").allTextContents(),["查看文件","运行检查"]);
 });
