@@ -45,10 +45,10 @@ internal class Frames(tx: ByteArray, rx: ByteArray) {
 internal class AccountLogin(private val result: (JSONObject?, String) -> Unit) {
     private val worker = Handler(HandlerThread("KoKoRoLogin").apply { start() }.looper)
     private val main = Handler(Looper.getMainLooper())
-    private var relay: Relay? = null
+    private var relay: PhoneLink? = null
     @Volatile private var closed = false
 
-    fun start(user: String, password: String, device: String) {
+    fun start(user: String, password: String, device: String, address: String? = null, hint: String = "") {
         worker.post {
             try {
                 val spec = PBEKeySpec(password.toCharArray(), "kokoro-login-v1/$user".toByteArray(), 600_000, 512)
@@ -66,17 +66,24 @@ internal class AccountLogin(private val result: (JSONObject?, String) -> Unit) {
                     relay?.publish(packet)
                 }
                 if (closed) return@post
-                relay = Relay(worker, route, {
+                fun receive(packet: ByteString) {
+                    if (packet.size < 28 || packet.substring(0, 12) !in pending) return
+                    val reply = frames.open(packet) ?: return
+                    val config = reply.optJSONObject("config")?.put("device", device)
+                    if (address != null && config != null) {
+                        if (config.optString("endpoint") != address) return finish(null, "配对地址不匹配")
+                        config.put("irohRelay", hint)
+                    }
+                    finish(config, reply.optString("error", "登录失败"))
+                }
+                fun fail(reason: String) = finish(null, reason)
+                relay = if (address != null) {
+                    IrohLink(worker, address, hint, true, ::send, ::receive, ::fail)
+                } else Relay(worker, route, {
                     send()
                     worker.postDelayed({ if (!closed) send() }, 3500)
-                }, { packet ->
-                    if (packet.size >= 28 && packet.substring(0, 12) in pending) {
-                        frames.open(packet)?.let {
-                            finish(it.optJSONObject("config")?.put("device", device), it.optString("error", "登录失败"))
-                        }
-                    }
-                }, { finish(null, it) })
-                worker.postDelayed({ finish(null, "请检查用户名、密码和电脑端连接") }, 14_000)
+                }, ::receive, ::fail)
+                worker.postDelayed({ fail("请检查登录信息和电脑端连接") }, if (address == null) 14_000 else 30_000)
             } catch (_: Exception) {
                 finish(null, "登录失败，请检查网络后重试")
             }

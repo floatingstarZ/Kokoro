@@ -2,6 +2,7 @@
 import argparse
 import base64
 import fcntl
+import hashlib
 import hmac
 import json
 import os
@@ -19,7 +20,7 @@ from kokoro.runtime import machine_dir, space_dir
 from kokoro.tui.attach import api_client
 from kokoro.web.launcher import control
 from kokoro.web.phone import Link, connect, mobile
-from kokoro.web.phone_login import Login, new_account
+from kokoro.web.phone_login import Login, PairingCode, new_account
 
 TRIAL = "wss://broker.emqx.io:8084/mqtt"
 
@@ -30,12 +31,16 @@ class DeviceLink(Link):
 
 
 class Devices:
-    def __init__(self, path, relay, api, dial=connect, *, login_via_trial=False):
+    def __init__(self, path, relay, api, dial=connect, *, login_via_trial=False, iroh=None, reuse_ssh=False):
+        self.ssh_binding = None
+        self.iroh = iroh
+        self.login_via_trial = login_via_trial
         self.relay, self.api, self.dial = relay, api, dial
         self.lock = threading.RLock()
         self.client = self.link = self.last_seen = None
         self.login = self.listener = self.username = None
-        self.can_login = login_via_trial or relay.get("fallback", relay)["endpoint"] == TRIAL
+        self.qr = None
+        self.can_login = iroh is not None or login_via_trial or relay.get("fallback", relay)["endpoint"] == TRIAL
         self.db = sqlite3.connect(path, check_same_thread=False)
         if path != ":memory:":
             os.chmod(path, 0o600)
@@ -46,6 +51,10 @@ class Devices:
         self.device = json.loads(row[0]) if row else {"status": "unpaired"}
         if config := self.device.get("config"):
             try:
+                # Keep the paired SSH profile intact for rollback. Only replace the route in memory.
+                if reuse_ssh and iroh and config["endpoint"].startswith("ssh://"):
+                    self.ssh_binding = hashlib.sha256(config["channel"].encode()).hexdigest()
+                    config = self.connection_profile(config)
                 if config["endpoint"] != relay["endpoint"] or config.get("hostKey") != relay.get("hostKey"):
                     raise ValueError("中继已变更，请先用原配置解除设备")
                 if relay.get("fallback") and config.get("fallback", {}).get("endpoint") != relay["fallback"]["endpoint"]:
@@ -61,18 +70,20 @@ class Devices:
 
     def listen(self, username, keys, *, save=False):
         login = Login(username, keys, self.authorize)
-        client = self.dial(login, TRIAL, wait=False)
+        client = None if self.iroh and not self.login_via_trial else self.dial(login, TRIAL, wait=False)
         if save:
             try:
                 with self.db:
                     self.db.execute("REPLACE INTO account VALUES(1, ?, ?)", (username, keys))
             except Exception:
-                client.disconnect()
+                if client:
+                    client.disconnect()
                 raise
         self.stop_login()
         self.username, self.login, self.listener = username, login, client
 
     def stop_login(self):
+        self.qr = None
         self.username = self.login = None
         if self.listener:
             self.listener.disconnect()
@@ -89,6 +100,37 @@ class Devices:
                 raise ValueError("请先解除原设备")
             self.listen(username, keys, save=True)
             return {"username": username, "password": password}
+
+    def create_qr(self):
+        with self.lock:
+            if not self.iroh or self.device.get("config"):
+                raise ValueError("只能为尚未配对的 iroh 工作区生成配对码")
+            hint = self.iroh.relay_url()
+            self.qr, rows = PairingCode.issue(self.iroh.endpoint, hint, self.authorize_qr)
+            return dict(qr_id=self.qr.id, qr_rows=rows)
+
+    def exchange_login(self, packet):
+        # Both use the existing authenticated login protocol. The ephemeral
+        # credential is never registered with the password broker or SQLite.
+        with self.lock:
+            qr, login = self.qr, self.login
+        reply = qr.exchange(packet) if qr else None
+        if reply is None and login:
+            reply = login.exchange(packet)
+        return reply
+
+    def authorize_qr(self, code, request, nonce):
+        with self.lock:
+            if code is not self.qr or not code.remaining() or self.device.get("config"):
+                return None
+            device = self.device_id(request)
+            if not self.fresh(nonce):
+                return None
+            # Check availability before binding. Consume under the same lock as
+            # provision, so a simultaneous scan cannot retrieve the device keys.
+            hint = self.iroh.relay_url()
+            self.provision(device, request.get("name"))
+            return {"config": dict(self.device["config"], irohRelay=hint)}
 
     def authorize(self, login, request, nonce):
         with self.lock:
@@ -126,7 +168,12 @@ class Devices:
 
     def snapshot(self):
         with self.lock:
+            remaining = self.qr.remaining() if self.qr else 0
+            if not remaining:
+                self.qr = None
             return dict(name=self.device.get("name", ""), status=self.device["status"],
+                        can_qr=self.iroh is not None and not self.device.get("config"),
+                        qr_id=self.qr.id if self.qr else None, qr_seconds=remaining,
                         last_seen=self.last_seen, write=self.device.get("write", False),
                         username=self.username, can_login=self.can_login)
 
@@ -137,11 +184,14 @@ class Devices:
     def action(self, action):
         with self.lock:
             state = self.device["status"]
-            if action == "revoke":
+            if action == "qr-cancel":
+                self.qr = None
+            elif action == "revoke":
                 with self.db:
                     self.db.execute("DELETE FROM account")
                     self.db.execute("REPLACE INTO device VALUES(1, ?)", (json.dumps({"status": "revoked"}),))
                 self.device = {"status": "revoked"}
+                self.ssh_binding = None
                 self.stop_login()
                 self.detach()
             elif state in ("active", "paused") and action in ("readonly", "write"):
@@ -168,17 +218,26 @@ class Devices:
         try:
             self.save(dict(status="active", id=device, name=str(name or "Android")[:64],
                            write=False, config=config))
+            self.qr = None
         except Exception:
             self.detach()
             raise
 
+    def connection_profile(self, config):
+        if self.ssh_binding is not None:
+            return dict(endpoint=self.iroh.endpoint, channel=config["channel"], keys=config["keys"])
+        return config
+
     def profile(self, config):
+        config = self.connection_profile(config)
         def credentials(profile):
             return {k: profile[k] for k in ("user", "password") if k in profile}
 
         payload = {**config, **credentials(self.relay)}
         if "fallback" in payload:
             payload["fallback"] = {**payload["fallback"], **credentials(self.relay["fallback"])}
+        if self.iroh:
+            payload["irohRelay"] = self.iroh.relay_url()
         return payload
 
     def detach(self):
@@ -318,9 +377,12 @@ def main():
     from kokoro.web.phone_admin import start_admin
     p = argparse.ArgumentParser(description=__doc__)
     source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--iroh", action="store_true", help="Use iroh over QUIC")
     source.add_argument("--relay", type=Path, help="Private WSS MQTT profile")
     source.add_argument("--direct", metavar="WSS_URL", help="Public WSS URL ending in /link")
     source.add_argument("--ssh", metavar="HOST", help="Phone-reachable SSH hostname or IP")
+    p.add_argument("--reuse-ssh", action="store_true", help="Use the existing SSH device authorization over iroh")
+    p.add_argument("--adb", action="store_true", help="Save public iroh connection details on one USB phone")
     p.add_argument("--fallback", metavar="PROFILE", help="SSH backup via private MQTT profile or 'trial' (public test broker)")
     p.add_argument("--bind", help="SSH listen IP (default 127.0.0.1)")
     p.add_argument("--port", type=int, help="Listen port (direct 18781, SSH 18782)")
@@ -330,6 +392,10 @@ def main():
     p.add_argument("--login-via-trial", action="store_true", help="Allow encrypted sign-in via public EMQX")
     p.add_argument("--username", help="Create a phone login and print a generated password once to the terminal")
     args = p.parse_args()
+    if args.reuse_ssh and (not args.iroh or args.temporary):
+        p.error("--reuse-ssh 仅用于持久化的 --iroh")
+    if args.adb and not args.iroh:
+        p.error("--adb 仅用于 --iroh")
     if args.username and not sys.stdout.isatty():
         p.error("请在交互终端创建账号，防止密码写入日志")
     if args.fallback is not None and not args.ssh:
@@ -352,9 +418,16 @@ def main():
         except BlockingIOError:
             p.error("设备管理已在运行")
         temporary = args.temporary or args.trial
-        direct = None
+        direct = iroh = None
         try:
-            if args.ssh is not None:
+            if args.iroh:
+                try:
+                    from kokoro.web.phone_iroh import IrohServer
+                except ImportError:
+                    p.error("请先安装 pip install '.[phone-iroh]'")
+                iroh = IrohServer(None if temporary else directory / "iroh.key")
+                relay = {"endpoint": iroh.endpoint}
+            elif args.ssh is not None:
                 try:
                     from kokoro.web.phone_ssh import Tunnel, ssh_config
                 except ImportError:
@@ -367,8 +440,20 @@ def main():
             else:
                 relay = direct_config(args.direct) if args.direct is not None else relay_config(args.relay)
             manager = Devices(":memory:" if temporary else directory / "devices.sqlite",
-                              relay, project_api(cwd, root), login_via_trial=args.login_via_trial)
-            if args.ssh:
+                              relay, project_api(cwd, root), login_via_trial=args.login_via_trial,
+                              iroh=iroh, reuse_ssh=args.reuse_ssh)
+            if iroh:
+                iroh.start(manager)
+                direct = iroh
+                if args.adb:
+                    try:
+                        iroh.configure_android(manager.ssh_binding)
+                        print("已通过 USB 保存电脑地址，可以拔线。", flush=True)
+                    except (OSError, ValueError) as exc:
+                        iroh.shutdown()
+                        manager.close()
+                        p.error(str(exc))
+            elif args.ssh:
                 direct = Tunnel(manager, key, args.bind or "127.0.0.1", args.port or 18782)
             elif args.direct:
                 direct = start_direct(manager, args.port or 18781)
