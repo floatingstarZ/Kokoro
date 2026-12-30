@@ -20,7 +20,7 @@ android {
         applicationId = "io.kokoro.mobile"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
+        versionCode = 6
         versionName = "0.18.0"
     }
     buildFeatures { buildConfig = true }
@@ -48,5 +48,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.github.mwiede:jsch:2.28.10")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16.1")
 }
 tasks.named("preBuild") { dependsOn(mobileAssets) }

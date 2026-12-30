@@ -22,7 +22,8 @@ from kokoro.web.launcher import control
 STATIC = Path(__file__).with_name("mobile")
 FILES = {"index.html", "style.css", "panels.css", "panels.js", "app.js", "wire.js", "sw.js"}
 AGENT = "sid name state closed_at pinned updated queued goal parent_sid owner_sid decision_sid patrol_sid".split()
-MESSAGE = "id ts sender body output activity timer_id reply_to state".split()
+MESSAGE = "record id ts sender body output activity timer_id reply_to state".split()
+HISTORY_PAGE = 30
 
 
 def encode(data):
@@ -33,10 +34,32 @@ def pick(row, fields):
     return {k: row[k] for k in fields if k in row}
 
 
+def visible_agents(result):
+    return [pick(a, AGENT) for a in result["agents"] if not a["closed_at"]]
+
+
+def transcript(sid, rows, has_more=False):
+    # Match the desktop reader's suffix-based fork IDs. An input cursor skips
+    # its entire turn, so never cut between a message and its later inputs.
+    start = max(0, len(rows) - HISTORY_PAGE)
+    while start and rows[start].get("record", "").startswith("input:"):
+        start -= 1
+    page = [pick(row, MESSAGE) for row in rows[start:]]
+    distance = 0
+    for row, item in zip(reversed(rows), reversed(page)):
+        if "record" not in item:
+            if row.get("inherited"):
+                distance += 1
+                item["record"] = f"base:{sid}:{distance}"
+            else:
+                item["record"] = "msg:" + item["id"]
+    return dict(history_sync=1, messages=page, has_more=bool(start or has_more))
+
+
 def mobile(api, request):
     action, sid = request.get("action"), request.get("sid")
     if action == "list":
-        return dict(agents=[pick(a, AGENT) for a in api("list")["agents"] if not a["closed_at"]])
+        return dict(agents=visible_agents(api("list")), history_sync=1)
     if not isinstance(sid, str) or not sid or len(sid) > 128:
         raise ValueError("请重新选择会话")
     if action in ("goal-pause", "goal-resume"):
@@ -51,21 +74,29 @@ def mobile(api, request):
         # The desktop queue deduplicates user messages by their exact request ID.
         api("send", sid=sid, text=text, request_id="phone-" + key.replace("-", ""))
         return {"ok": True}
-    if action != "state":
+    if action == "history" and (before := request.get("before")) is not None:
+        if not isinstance(before, str) or len(before) > 512 or not before.startswith(("msg:", "input:", f"base:{sid}:")):
+            raise ValueError("记录位置无效")
+        if not any(a["sid"] == sid for a in visible_agents(api("list"))):
+            raise ValueError("请重新选择会话")
+        page = api("history", sid=sid, before=before, limit=HISTORY_PAGE)
+        return transcript(sid, page["messages"], page["has_more"])
+    if action not in ("state", "history"):
         raise ValueError("手机端未开放此操作")
-    args = pick(request, ["state_version", "history_version", "watch"])
-    if request.get("panel") == "network":
-        args["panel"] = "network"
-    else:
-        args["panel"] = ""
+    args = pick(request, ["state_version", "history_version", "watch"]) if action == "state" else {}
+    args["panel"] = "network" if action == "state" and request.get("panel") == "network" else ""
     result = api("state", sid=sid, **args)
     if result.get("unchanged"):
         return {"unchanged": True}
-    out = pick(result, ["selected", "goal", "history_version", "state_version", "watch", "flow"])
-    out["agents"] = [pick(a, AGENT) for a in result["agents"] if not a["closed_at"]]
+    agents = visible_agents(result)
+    if not any(a["sid"] == sid and a["name"] == result.get("selected", a["name"]) for a in agents):
+        raise ValueError("请重新选择会话")
     messages = result.get("messages")
-    out["messages"] = None if messages is None else [pick(m, MESSAGE) for m in messages[-30:]]
-    return out
+    data = transcript(sid, messages) if messages is not None else dict(history_sync=1, messages=None)
+    if action == "history":
+        return data
+    out = pick(result, ["selected", "goal", "history_version", "state_version", "watch", "flow"])
+    return dict(out, agents=agents, **data)
 
 
 class Link:

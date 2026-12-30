@@ -73,6 +73,12 @@ body{overflow:hidden}
 #who small,#goalStrip .right{flex:none;white-space:nowrap}
 #size{margin-left:auto}
 #notice{color:#ffc792;background:#382e25;padding:8px 14px;font-size:13px;flex:none;overflow-wrap:anywhere}
+#offline{flex:none;gap:6px;padding:9px 10px;color:#ffcd92;background:#382e25;font-size:13px}
+#offline .ico{width:16px;height:16px}
+#older{display:flex;margin:0 auto 15px;min-height:36px;font-size:13px;color:var(--accent)}
+#older:disabled{color:var(--muted)}
+#syncProgress{justify-content:start;margin:8px 0 0;font-size:13px;color:var(--accent)}
+#syncProgress:disabled{color:var(--muted);cursor:default}
 #latest{background:var(--soft);color:var(--accent);border:1px solid #49436c;border-radius:18px;align-self:center;padding:6px 15px;font-size:13px}
 #send:disabled{opacity:.48}
 #sheet.drawer{display:flex;flex-direction:column;min-height:0}

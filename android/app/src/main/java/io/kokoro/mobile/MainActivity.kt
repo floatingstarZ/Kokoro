@@ -374,11 +374,12 @@ class MainActivity : ComponentActivity() {
 
     private fun forget() {
         AlertDialog.Builder(this).setTitle("退出账号？")
-            .setMessage("这会删除手机上的连接信息。换手机时请在电脑上解除设备授权。")
+            .setMessage("将删除本机的离线消息和连接信息，电脑上的对话不受影响。换手机时请在电脑上解除设备授权。")
             .setNegativeButton("取消", null)
             .setPositiveButton("退出") { _, _ ->
                 closeSession()
                 runCatching {
+                    MessageCache.erase(this)
                     store.deleteEntry(ALIAS)
                     IrohSetup.clear(this)
                     check(!record.exists() || record.delete())

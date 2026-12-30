@@ -31,6 +31,14 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
     private var relay: PhoneLink? = null
     private var paired = false
     @Volatile private var closed = false
+    private val cache = MessageCache(activity, settings)
+
+    init {
+        worker.post { runCatching { cache.attach() } }
+    }
+
+    @JavascriptInterface
+    fun supportsCache(): Boolean = true
 
     internal enum class Stage(val label: String) {
         CONNECT("连接中"), PAIR("验证设备"), READY("已连接"), REPLY("已响应"),
@@ -51,9 +59,20 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
         worker.post {
             if (closed) return@post
             try {
-                require(id.length in 1..128 && json.length <= 100_000)
+                require(id.length in 1..128 && json.length <= 12 * 1024 * 1024)
                 val body = JSONObject(json)
-                require(body.getString("action") in setOf("list", "state", "send", "goal-pause", "goal-resume"))
+                val action = body.getString("action")
+                if (action.startsWith("cache-")) {
+                    if (!paired && action in setOf("cache-index", "cache-save")) {
+                        return@post reject(id, "尚未连接电脑")
+                    }
+                    return@post try {
+                        respond(id, cache.request(body))
+                    } catch (_: Exception) {
+                        reject(id, "无法读写本机消息")
+                    }
+                }
+                require(json.length <= 100_000 && action in setOf("list", "state", "history", "send", "goal-pause", "goal-resume"))
                 if (calls.size >= 32) return@post reject(id, "请求过多，请稍后重试")
                 // Change networks between requests. Never cancel or repeat a pending write.
                 if (backup != null && paired && calls.isEmpty() && network != networks.activeNetwork) {
@@ -183,8 +202,19 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
             call.id == null -> Stage.READY
             else -> Stage.REPLY
         }, SystemClock.elapsedRealtime() - call.started, attempts - 1)
+        val denial = result.optJSONObject("home")?.takeIf { it.has("access") } ?: result
+        val access = denial.optString("access")
+        if (access == "paused" || access == "revoked") {
+            runCatching { cache.access(access) }
+            dropLink()
+            call.id?.let { respond(it, denial) }
+            calls.values.forEach { pending -> pending.id?.let { respond(it, denial) } }
+            calls.clear()
+            return
+        }
         if (call.id != null) return respond(call.id, result)
         if (!result.optBoolean("ok")) return disconnect(result.optString("error", "设备未授权，请重新登录"))
+        runCatching { cache.access("") }
         paired = true
         val home = result.optJSONObject("home")
         for ((token, waiting) in calls.toMap()) {
@@ -214,6 +244,7 @@ class NativeBridge(private val activity: Activity, private val webView: WebView,
 
     fun close() {
         closed = true
+        cache.close()
         trace = null
         worker.post {
             dropLink()
