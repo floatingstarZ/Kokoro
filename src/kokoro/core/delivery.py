@@ -6,6 +6,7 @@ import time
 import traceback
 
 from kokoro.core import chat, chat_activity, decision, experiment, heartbeat, long_memory, patrol, profiles, subscriptions
+from kokoro.core.progress import step_label
 from kokoro.errors import RequestError
 from kokoro.infra.app_server import AppServerRpcError
 from kokoro.runtime import uid
@@ -192,6 +193,10 @@ def handle_event(space, event, client=None):
             and item.get("phase") in (None, "final_answer")
         ):
             view["final"] = item.get("text", "")
+        if method == "item/started":
+            label = step_label(item["type"], str(item.get("command") or item.get("tool") or ""))
+            if label and view.get("steps", [])[-1:] != [label]:
+                view["steps"] = [*view.get("steps", []), label][-8:]
         view["activity"] = (
             str(item.get("command") or item.get("tool") or item["type"])[:140]
             if method == "item/started"

@@ -16,13 +16,13 @@ from urllib.parse import urlsplit
 import zlib
 
 from kokoro.runtime import space_dir
-from kokoro.tui.attach import api_client
+from kokoro.tui.attach import ApiError, api_client
 from kokoro.web.launcher import control
 
 STATIC = Path(__file__).with_name("mobile")
 FILES = {"index.html", "style.css", "panels.css", "panels.js", "app.js", "wire.js", "sw.js"}
 AGENT = "sid name state closed_at pinned updated queued goal parent_sid owner_sid decision_sid patrol_sid".split()
-MESSAGE = "record id ts sender body output activity timer_id reply_to state".split()
+MESSAGE = "record id ts sender body output activity steps timer_id reply_to state".split()
 HISTORY_PAGE = 30
 
 
@@ -38,10 +38,10 @@ def visible_agents(result):
     return [pick(a, AGENT) for a in result["agents"] if not a["closed_at"]]
 
 
-def transcript(sid, rows, has_more=False):
+def transcript(sid, rows, has_more=False, *, limit=HISTORY_PAGE):
     # Match the desktop reader's suffix-based fork IDs. An input cursor skips
     # its entire turn, so never cut between a message and its later inputs.
-    start = max(0, len(rows) - HISTORY_PAGE)
+    start = max(0, len(rows) - limit)
     while start and rows[start].get("record", "").startswith("input:"):
         start -= 1
     page = [pick(row, MESSAGE) for row in rows[start:]]
@@ -56,6 +56,10 @@ def transcript(sid, rows, has_more=False):
     return dict(history_sync=1, messages=page, has_more=bool(start or has_more))
 
 
+class SendRejected(ValueError):
+    """The request was rejected before it could enter the desktop queue."""
+
+
 def mobile(api, request):
     action, sid = request.get("action"), request.get("sid")
     if action == "list":
@@ -68,12 +72,13 @@ def mobile(api, request):
     if action == "send":
         text, key = request.get("text"), request.get("request_id")
         if not isinstance(text, str) or not text.strip() or len(text) > 10000:
-            raise ValueError("消息应为 1–10000 个字符")
+            raise SendRejected("消息应为 1–10000 个字符")
         if not isinstance(key, str) or not re.fullmatch("[a-f0-9]{32}", key.replace("-", "")):
-            raise ValueError("缺少消息标识")
+            raise SendRejected("缺少消息标识")
         # The desktop queue deduplicates user messages by their exact request ID.
-        api("send", sid=sid, text=text, request_id="phone-" + key.replace("-", ""))
-        return {"ok": True}
+        message_id = "phone-" + key.replace("-", "")
+        api("send", sid=sid, text=text, request_id=message_id)
+        return {"ok": True, "id": message_id}
     if action == "history" and (before := request.get("before")) is not None:
         if not isinstance(before, str) or len(before) > 512 or not before.startswith(("msg:", "input:", f"base:{sid}:")):
             raise ValueError("记录位置无效")
@@ -91,7 +96,7 @@ def mobile(api, request):
     agents = visible_agents(result)
     if not any(a["sid"] == sid and a["name"] == result.get("selected", a["name"]) for a in agents):
         raise ValueError("请重新选择会话")
-    messages = result.get("messages")
+    messages = None if action == "state" and request.get("panel_only") is True else result.get("messages")
     data = transcript(sid, messages) if messages is not None else dict(history_sync=1, messages=None)
     if action == "history":
         return data
@@ -131,6 +136,12 @@ class Link:
             body = self.handle(request, nonce)
             if body is None:
                 return None
+        except ApiError as exc:
+            body = {"error": str(exc)}
+            if request.get("action") == "send" and exc.code in ("session_missing", "invalid_request", "conflict"):
+                body["rejected"] = True
+        except SendRejected as exc:
+            body = {"error": str(exc), "rejected": True}
         except ValueError as exc:
             body = {"error": str(exc)}
         except Exception:

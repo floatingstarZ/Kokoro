@@ -19,7 +19,8 @@ from urllib.parse import urlsplit
 from kokoro.runtime import machine_dir, space_dir
 from kokoro.tui.attach import api_client
 from kokoro.web.launcher import control
-from kokoro.web.phone import Link, connect, mobile
+from kokoro.web.phone import Link, SendRejected, connect, mobile
+from kokoro.web.phone_sync import PhoneSync
 from kokoro.web.phone_login import Login, PairingCode, new_account
 
 TRIAL = "wss://broker.emqx.io:8084/mqtt"
@@ -44,6 +45,7 @@ class Devices:
         self.db = sqlite3.connect(path, check_same_thread=False)
         if path != ":memory:":
             os.chmod(path, 0o600)
+        self.sync = PhoneSync(self.db, api)
         self.db.execute("CREATE TABLE IF NOT EXISTS device (id INTEGER PRIMARY KEY, data TEXT)")
         self.db.execute("CREATE TABLE IF NOT EXISTS seen (nonce BLOB PRIMARY KEY, ts INTEGER)")
         self.db.execute("CREATE TABLE IF NOT EXISTS account (id INTEGER PRIMARY KEY, username TEXT, keys BLOB)")
@@ -188,6 +190,7 @@ class Devices:
                 self.qr = None
             elif action == "revoke":
                 with self.db:
+                    self.sync.clear()
                     self.db.execute("DELETE FROM account")
                     self.db.execute("REPLACE INTO device VALUES(1, ?)", (json.dumps({"status": "revoked"}),))
                 self.device = {"status": "revoked"}
@@ -279,10 +282,17 @@ class Devices:
             if self.device["status"] != "active":
                 return {"error": "电脑已暂停该设备", "access": "paused"}
             self.last_seen = int(time.time())
+            if action == "pair" and request.get("delta") == 1 and request.get("home"):
+                home = mobile(self.api, {"action": "list"})
+                return dict(ok=True, home=dict(home, delta=1, writable=self.device["write"]))
             if action == "pair":
                 return {"ok": True, "home": self.home()} if request.get("home") else {"ok": True}
-            if action not in ("list", "state", "history") and not self.device["write"]:
-                raise ValueError("设备只读，请在电脑端授权")
+            if action == "sync":
+                return dict(self.sync.pull(request), writable=self.device["write"])
+            if action == "list":
+                return dict(mobile(self.api, request), delta=1, writable=self.device["write"])
+            if action not in ("state", "history") and not self.device["write"]:
+                raise SendRejected("设备只读，请在电脑端授权")
             return dict(mobile(self.api, request), writable=self.device["write"])
 
     def close(self):
