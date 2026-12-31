@@ -1,0 +1,13 @@
+#!/bin/sh
+# Use one isolated interpreter and the existing verified AMB adapters.
+set -eu
+umask 077
+cd "$(dirname "$0")"
+N="$PWD"
+P="$(cd ../../.. && pwd)"
+export PYTHONPATH="$N:$P/benchmarks/filesearch:$P/benchmarks:$P" GIT_NO_LAZY_FETCH=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1
+if [ "${1:-}" = reserve_mab.py ]; then
+  export PYTHONPATH="$P/.kokoro/benchmarks/expansion/mab/deps:$PYTHONPATH"
+  exec python3.13 -B "$@"
+fi
+exec "$P/.kokoro/benchmarks/alignment/env/bin/python" -B "$@"

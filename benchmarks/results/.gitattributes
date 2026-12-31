@@ -1,0 +1,6 @@
+# Preserve the byte-exact checksums published by the frozen ledgers.
+*.csv -text whitespace=cr-at-eol
+*.json -text
+*.gz binary
+*.sha256 -text
+SHA256SUMS -text

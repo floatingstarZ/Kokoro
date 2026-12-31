@@ -118,7 +118,7 @@ def check_dependencies(plan, full):
                 sys.exit(f"missing Chromium launch: {path}")
     with tempfile.TemporaryDirectory() as home:
         env = environment(home)
-        imports = "import psutil, websockets, yaml, textual" + (", pyte" if full else "")
+        imports = "import psutil, websockets, yaml, textual, agentrecall" + (", pyte" if full else "")
         subprocess.run([sys.executable, "-B", "-c", imports], cwd=ROOT, env=env, check=True)
         if full:
             for tool in ("git", "codex", "node"):

@@ -76,7 +76,16 @@ screen_reader_detection_done = true
     def processes(self):
         row = self.lab.manifest
         owner = psutil.Process(row["owner_identity"]["pid"])
-        (app,) = [p for p in owner.children() if "app-server" in p.cmdline() and p.cwd() == str(self.work)]
+        servers = []
+        for child in owner.children():
+            try:
+                if "app-server" in child.cmdline() and child.cwd() == str(self.work):
+                    servers.append(child)
+            except psutil.NoSuchProcess:
+                # A short-lived helper may exit between listing and inspection.
+                continue
+        self.assertEqual(len(servers), 1)
+        (app,) = servers
         return (row["native_identity"]["pid"], app.pid)
 
     def state(self):

@@ -1,0 +1,8 @@
+{
+  "status": "draft",
+  "stage": "retrieval",
+  "arms": ["A", "B", "C"],
+  "max_sources": 3,
+  "max_chars_including_sources": 180,
+  "model_calls": 0
+}

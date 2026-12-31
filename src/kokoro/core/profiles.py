@@ -166,6 +166,8 @@ def resolve(space, data, sender, memory=None):
             "Choose installed skills. Enable User Preferences and KoKoRo Private Memory separately."
         )
     servers(space, p["mcp"])
+    if memory and memory.get("workspace"):
+        raise RequestError("Luna workspaces require an independent daily agent.")
     if memory and memory["source"]:
         raise RequestError("Experiment profiles require an empty memory store.")
     if memory and (memory["worker"] or memory["heartbeat"]):

@@ -1,0 +1,580 @@
+{
+ "46a3abf7": {
+  "sessions": [
+   8,
+   48,
+   17
+  ],
+  "mixed": {
+   "value": 1,
+   "old": 0,
+   "input_hash": "64914772d21ed87595dd18a2aada33fd4d085f029a7758ae080568fff278d57e"
+  },
+  "user": {
+   "value": 3,
+   "old": 1,
+   "input_hash": "881164b2c5f21402aabaf6ad18a59528c49a49fdfd8ed7b51a039d0b86b7dee6"
+  }
+ },
+ "2e6d26dc": {
+  "sessions": [
+   4,
+   17,
+   49
+  ],
+  "mixed": {
+   "value": 4,
+   "old": 0,
+   "input_hash": "ce07824a1b3d1b7da680359e03fc8cc7e418f39572cd3b8a0041704386aa4587"
+  },
+  "user": {
+   "value": 4,
+   "old": 0,
+   "input_hash": "6b47718b4355ccb2f670874c82c3d37e215af2936b721f84328e5aa183a0913b"
+  }
+ },
+ "gpt4_15e38248": {
+  "sessions": [
+   42,
+   32,
+   28
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "2c9211c64d1588ea70b5466608d3c0b609ae63e4e717a7cfb916740e522c26bb"
+  },
+  "user": {
+   "value": 3,
+   "old": 0,
+   "input_hash": "694445940942e8b34b2aae386fc9ef5e05b9910351d79700fbf5cc458dc9d6a3"
+  }
+ },
+ "88432d0a": {
+  "sessions": [
+   42,
+   19,
+   27
+  ],
+  "mixed": {
+   "value": 1,
+   "old": 0,
+   "input_hash": "272cb85766e41e7cb909c163759ec5ac2a7a6ec1a181640ed7d4513e057ecda6"
+  },
+  "user": {
+   "value": null,
+   "old": 0,
+   "input_hash": "caf92ba73b825d2c797cce95c87f90874be8ea33bed3beb046099a6f0bf20b1b"
+  }
+ },
+ "80ec1f4f": {
+  "sessions": [
+   27,
+   34,
+   32
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "bb2b8056e3903e4632e5d7fc7cd9b52515715c49e5aa9f13df7b677ca0e0deda"
+  },
+  "user": {
+   "value": null,
+   "old": 0,
+   "input_hash": "071e1087ab2b62da05bca9b11157d4b6dd0d062d4d0f8f04be69d9a55742895b"
+  }
+ },
+ "d23cf73b": {
+  "sessions": [
+   20,
+   43,
+   32
+  ],
+  "mixed": {
+   "value": 3,
+   "old": 0,
+   "input_hash": "837ff7758f34d9459bb0c0c43b4f2cc5c2ea4853efe9f434e6a2400bb04ab1f2"
+  },
+  "user": {
+   "value": null,
+   "old": 0,
+   "input_hash": "74200641f52d583c3d2f3710f38b5344e43134606e591ededee5f31e27280515"
+  }
+ },
+ "00ca467f": {
+  "sessions": [
+   40,
+   1,
+   12
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "7ec062b4f2e198b3c1d34fcc054418376917dba14ff60373ebe17a3fb432794b"
+  },
+  "user": {
+   "value": 1,
+   "old": 0,
+   "input_hash": "b9dcd32eb7bfab0b11e4cbbbe43bc1007439010eed87b025000055fc90f9c444"
+  }
+ },
+ "eeda8a6d": {
+  "sessions": [
+   10,
+   35,
+   31
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "41ba8a3e022554498e6157e3421a4e92e56a39ed96196efe1b6f4a14fe32c93d"
+  },
+  "user": {
+   "value": null,
+   "old": 0,
+   "input_hash": "25472fb12dbf88f70866995dbe655b89c8de3df4d38e8bc5d429ec9f30243e04"
+  }
+ },
+ "2788b940": {
+  "sessions": [
+   43,
+   41,
+   25
+  ],
+  "mixed": {
+   "value": 2,
+   "old": 0,
+   "input_hash": "b6445b1213121f8db1bab7db55e3514d8e3110ca6ec57c79fe2953a1794901fc"
+  },
+  "user": {
+   "value": 2,
+   "old": 0,
+   "input_hash": "103277617fe7b9087a58b5ec064ff388e75591c09fb630fd7ac24dcfe9b72ee5"
+  }
+ },
+ "9d25d4e0": {
+  "sessions": [
+   33,
+   14,
+   6
+  ],
+  "mixed": {
+   "value": 1,
+   "old": 0,
+   "input_hash": "83821a5dd4109c03399740bd16116d23bcecd5af71c08e5b4a8ec378b45cef20"
+  },
+  "user": {
+   "value": null,
+   "old": 0,
+   "input_hash": "62e4462c691ee54afc68aebeded4a102feef1f391f0ac3ed4aef5fdf44a9aa6b"
+  }
+ },
+ "60472f9c": {
+  "sessions": [
+   24,
+   29,
+   37
+  ],
+  "mixed": {
+   "value": 2,
+   "old": 1,
+   "input_hash": "dff0718abc0c839d55df42fc935fd6e37d7020a9654b04e2e431332852eecbb1"
+  },
+  "user": {
+   "value": 2,
+   "old": 1,
+   "input_hash": "b92fd4d5fcc8327f19fffef3aaba6e2aa03a4fd3fbca51aac6bb941aacdf3f99"
+  }
+ },
+ "e3038f8c": {
+  "sessions": [
+   9,
+   25,
+   15
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "426041ea07b9725d320ac3df87524f33c160cdc51ddb5b5eda496ed424ea56f2"
+  },
+  "user": {
+   "value": null,
+   "old": 0,
+   "input_hash": "a97c5faeed16aed2c2194371b8b28be949e7f4ece3a1d5dedb9abcccdef36817"
+  }
+ },
+ "bf659f65": {
+  "sessions": [
+   3,
+   47,
+   32
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "d0b6173a4b34fabb303ce6f25e9b60cbbee248db4c8b944fdb85ab71b1fae013"
+  },
+  "user": {
+   "value": 1,
+   "old": 0,
+   "input_hash": "e23473ae3217026e8432a5ce3ab7cd2b292dd42845f10ec5c581809f721d88e7"
+  }
+ },
+ "81507db6": {
+  "sessions": [
+   31,
+   16,
+   27
+  ],
+  "mixed": {
+   "value": 1,
+   "old": 0,
+   "input_hash": "2dc755e68db401aed16b5300374fe155d17909acc422cb566f5705c0f0c39c1c"
+  },
+  "user": {
+   "value": 2,
+   "old": 0,
+   "input_hash": "a38f331b5d81f08752c2a782f9b857b37f4414eb1d5364b2aa032b69b4664e85"
+  }
+ },
+ "a11281a2": {
+  "sessions": [
+   23,
+   37,
+   7
+  ],
+  "mixed": {
+   "value": 350,
+   "old": 0,
+   "input_hash": "c05ab10876464865621ddbcf1d0e3ae5a35700412a862cb2830d4d1ea5ab50f7"
+  },
+  "user": {
+   "value": 100,
+   "old": 1,
+   "input_hash": "a5e461e8886969b8fe5d383e4d57e37965cb32af98ba47776581e65f1045b761"
+  }
+ },
+ "4f54b7c9": {
+  "sessions": [
+   42,
+   21,
+   36
+  ],
+  "mixed": {
+   "value": 2,
+   "old": 0,
+   "input_hash": "dc64ca1ce324bec6de59fdc87241c655eff3bb6c9411829202b69d620bae38b5"
+  },
+  "user": {
+   "value": 4,
+   "old": 0,
+   "input_hash": "ce80be11a994a7bdf1431cf32597dd4cfbcd4e77c884fc6f7376e40c6be675d7"
+  }
+ },
+ "f35224e0": {
+  "sessions": [
+   32,
+   45,
+   12
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "cb6eea86e3759fc8c625591c9da763161d63c0791fb571d8ad620d53c3bcac32"
+  },
+  "user": {
+   "value": null,
+   "old": 0,
+   "input_hash": "9fde8b8d54ee3844a68807d2b349d2993003ffc7dee43a3ce42c1dcae9eefde9"
+  }
+ },
+ "6456829e": {
+  "sessions": [
+   32,
+   41,
+   38
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "5e5e0d6e350e09102ee8f79f1711e44d2ee5e9fc2b3cb46e34e22202f5041a49"
+  },
+  "user": {
+   "value": 8,
+   "old": 1,
+   "input_hash": "dcff99b75af3ebec92c210f09a000b7eeea1fd3258366204401f52ee2d0ac0c3"
+  }
+ },
+ "a4996e51": {
+  "sessions": [
+   43,
+   19,
+   1
+  ],
+  "mixed": {
+   "value": 50,
+   "old": 1,
+   "input_hash": "daa9da1dc709a4221d20b313eebd4bdf411f1cf350eb039d5bf9dc2c9f9c4576"
+  },
+  "user": {
+   "value": null,
+   "old": 0,
+   "input_hash": "c1c31aad421abbb3c11ecdf02459db35513e2a2e162979ac24f9efb6cf38a5de"
+  }
+ },
+ "4adc0475": {
+  "sessions": [
+   27,
+   37,
+   5
+  ],
+  "mixed": {
+   "value": 5,
+   "old": 1,
+   "input_hash": "50a35506708caf87b829e1a64b080bb7ecafffc0e072e0786812134a389c7d00"
+  },
+  "user": {
+   "value": 5,
+   "old": 1,
+   "input_hash": "264cd927cc69d629138693a0b648386f066b6ed97d84c0d115da9268f98abc36"
+  }
+ },
+ "a1cc6108": {
+  "sessions": [
+   9,
+   0,
+   42
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "9729b264ca6a777dc2568228a9f9d8ccf3f04813bb6f4876f7141b142c140ad3"
+  },
+  "user": {
+   "value": null,
+   "old": 0,
+   "input_hash": "1e527116681b8b43d3e7bcdd0623b27e96bf73c473a50f89e2ec2503292e66d0"
+  }
+ },
+ "67e0d0f2": {
+  "sessions": [
+   37,
+   6,
+   21
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "96f17269b3da95c305e86a8c6893052eb86479b7487290b6595b82609dfb024b"
+  },
+  "user": {
+   "value": 20,
+   "old": 1,
+   "input_hash": "6f6cc445a20f6d4d95ec73cf62599c80572ed691e82316435c4e820d9f3e33cb"
+  }
+ },
+ "157a136e": {
+  "sessions": [
+   11,
+   37,
+   31
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "8742364f5a5d6e650b2d6a2f7b7cf56718f6ccf1b657f3d55ac5bd34a408a6c2"
+  },
+  "user": {
+   "value": null,
+   "old": 0,
+   "input_hash": "5840fc6d75a72523287b77e53142ec653df1e96401636ff8185ba2f48b58c850"
+  }
+ },
+ "c18a7dc8": {
+  "sessions": [
+   28,
+   23,
+   11
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "646f4ba8a4229933b5fe068f4b4914714333fd5319d36dd0e90edce300abaa08"
+  },
+  "user": {
+   "value": null,
+   "old": 0,
+   "input_hash": "ed8d7d15c62f6c36d9cd2bad9352ac8167c6822e7481ca31cb91dfff331ab3db"
+  }
+ },
+ "37f165cf": {
+  "sessions": [
+   9,
+   33,
+   32
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "2a80fd70fed938478c5c8b9cbf0b2c869c412a15c99d7c72303175b2e9e8f23e"
+  },
+  "user": {
+   "value": null,
+   "old": 0,
+   "input_hash": "e7e7103978db0d812061355a68c7bf0718b50ffa9d3c9366a0c3c28be8afe309"
+  }
+ },
+ "8e91e7d9": {
+  "sessions": [
+   39,
+   33,
+   41
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "56f22fcd86cd04277261662fd29c4724f8d835e67d11b61a9770a4aaacc9122c"
+  },
+  "user": {
+   "value": null,
+   "old": 0,
+   "input_hash": "6fd932883e3ae28ca6422027bda6bfe349f2c3ad88fc9fd19ba0efd36f66da43"
+  }
+ },
+ "21d02d0d": {
+  "sessions": [
+   30,
+   3,
+   26
+  ],
+  "mixed": {
+   "value": 1,
+   "old": 0,
+   "input_hash": "877b73a3e18658b86a8258e94095b12861c610b420a6ed40663909eccf87f3ce"
+  },
+  "user": {
+   "value": 2,
+   "old": 1,
+   "input_hash": "8557856d81501da619a74e853e33d015fb5b07d3612370d8cc44da3f46152082"
+  }
+ },
+ "184da446": {
+  "sessions": [
+   40,
+   1,
+   13
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "bb1079d29ca96075dd012eb2c703fbf1c9119f73d71df2e3c43d38a2ececee4f"
+  },
+  "user": {
+   "value": 220,
+   "old": 1,
+   "input_hash": "6d46ecd72d0be7d881d79dc593c1f8195a7909fb438838110c318dbd9ee906ff"
+  }
+ },
+ "6a27ffc2": {
+  "sessions": [
+   19,
+   43,
+   3
+  ],
+  "mixed": {
+   "value": 30,
+   "old": 1,
+   "input_hash": "caf4542d68fe02e5347cded9d4b90764cadaf52b2a603f57ea1191a3b6eda5d6"
+  },
+  "user": {
+   "value": 30,
+   "old": 1,
+   "input_hash": "2f5dd76979b15137d5a5c6beacc614142b41af59e182e4b5f4a71f76c1a8c103"
+  }
+ },
+ "1cea1afa": {
+  "sessions": [
+   47,
+   2,
+   17
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "20a2adeeb739863177bee2d895d744a55311dae4e5824ce38fdf93540158a5df"
+  },
+  "user": {
+   "value": null,
+   "old": 0,
+   "input_hash": "f9d40a4805870659f63e42b898ab111bd2e46e6e17824858826d88b7e27e8157"
+  }
+ },
+ "ed4ddc30": {
+  "sessions": [
+   1,
+   40,
+   13
+  ],
+  "mixed": {
+   "value": 20,
+   "old": 1,
+   "input_hash": "301a6e78a7d4681f795dbb549a66169e0b6e8081d6c01ed1de83f856d879062e"
+  },
+  "user": {
+   "value": 20,
+   "old": 1,
+   "input_hash": "b2a4cdec8f028fc35fda93c3e16dceae6b6448d3c10687871796b663978355d5"
+  }
+ },
+ "603deb26": {
+  "sessions": [
+   46,
+   1,
+   43
+  ],
+  "mixed": {
+   "value": 10,
+   "old": 1,
+   "input_hash": "49e8f884c29fa83ab37cf87a468870f02baa1a65792bd9f14c0685077b992b8b"
+  },
+  "user": {
+   "value": 10,
+   "old": 1,
+   "input_hash": "5cd8ab8c5dec924d8df5df5a8058e38b38d684bdfb67be2f657af4f075d6655e"
+  }
+ },
+ "a2f3aa27": {
+  "sessions": [
+   12,
+   39,
+   26
+  ],
+  "mixed": {
+   "value": null,
+   "old": 0,
+   "input_hash": "631943da893ebc74a3cd610b1d83632769b6d2283b00c6826e8e28ce552e525b"
+  },
+  "user": {
+   "value": 1250,
+   "old": 0,
+   "input_hash": "5416f3fb1288d96a2260cdf3d634d5b54aad3416ab17e5f3e224e35ecb0752db"
+  }
+ },
+ "ba61f0b9": {
+  "sessions": [
+   13,
+   40,
+   39
+  ],
+  "mixed": {
+   "value": 6,
+   "old": 1,
+   "input_hash": "f9178d9a86acde1cfcd1e770461436aeae849f94433e7ad4d0b6deac49be56f4"
+  },
+  "user": {
+   "value": 6,
+   "old": 1,
+   "input_hash": "2b2417e8c71782155fbd4f19ffb9315cfe87d2ad80d14c05b2293b20e44df7f1"
+  }
+ }
+}

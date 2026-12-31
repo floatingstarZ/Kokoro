@@ -68,6 +68,8 @@ class ProfileTests(unittest.TestCase):
             self.create(memory={"worker": False})
         with self.assertRaises(RequestError):
             self.create(profile="Researcher", memory={"worker": False, "heartbeat": 1})
+        with self.assertRaises(RequestError):
+            self.create(profile="Researcher", memory={"worker": False, "workspace": True})
         self.assertFalse(self.s.agents())
 
     def test_no_backdoors_through_terminal_chat_or_fork(self):

@@ -11,6 +11,7 @@ license-files = ["THIRD_PARTY_NOTICES.md"]
 requires-python = ">=3.11"
 
 [project.optional-dependencies]
+memory-semantic = ["membukkit==0.1.1", "onnxruntime>=1.20,<2", "tokenizers==0.22.2", "transformers>=4.50,<5", "sentence-transformers>=5,<6"]
 feishu = ["lark-oapi==1.10.0"]
 phone = ["asyncssh>=2.25,<3", "cryptography>=44", "paho-mqtt>=2.1,<3", "certifi", "PySocks>=1.7"]
 
@@ -28,7 +29,7 @@ kokoro-control-ui = "kokoro.infra.control_ui:main"
 package-dir = {"" = "src", "kokoro._defaults" = "shared"}
 py-modules = ["kokoro_web"]
 packages = [
-    "kokoro", "kokoro.codex", "kokoro.core", "kokoro.tui", "kokoro.web",
+    "kokoro", "kokoro.codex", "kokoro.core", "kokoro.memory", "kokoro.tui", "kokoro.web",
     "kokoro.infra", "kokoro.infra.agent", "kokoro.infra.llm", "kokoro.infra.trajectory",
     "kokoro._defaults",
 ]

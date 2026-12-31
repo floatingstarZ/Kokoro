@@ -451,6 +451,13 @@ class PersonalMemory(unittest.TestCase):
         config = self.s.thread_options("本体")["config"]
         self.assertIn(thread, self.s.client.hook)
         self.assertIn("feedback", config["mcp_servers.kokoro_memory"]["tools"])
+        with patch.object(long_memory.hindsight, "binding", return_value=0):
+            tools = self.s.thread_options("本体")["config"]["mcp_servers.kokoro_memory"]["tools"]
+            self.assertEqual(set(tools), {"recall", "remember", "reflect"})
+            with self.db:
+                self.db.execute("INSERT INTO meta VALUES(?,?)", (long_memory.recall_feedback.START, "1"))
+            tools = self.s.thread_options("本体")["config"]["mcp_servers.kokoro_memory"]["tools"]
+            self.assertEqual(set(tools), {"recall", "remember", "reflect", "feedback"})
 
     def test_incremental_native_recovery_is_idempotent_and_preserves_ids(self):
         self.create()

@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+export PYTHONPATH="$PWD/.kokoro/benchmarks/expansion/mab/deps:$PWD"
+exec python3.13 -B -m benchmarks.expansion.mini900 "$@"

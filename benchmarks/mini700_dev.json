@@ -1,0 +1,132 @@
+{
+  "plan": "2e91df5975f3a02a2707fe3fbfa18822f3dcd30bfc868e3795cae4cc820a0524",
+  "amb": "9905feb48f7f0a820629ac06a88b75ecfef77b7f",
+  "cli": "codex-cli 0.180.0",
+  "source": {
+    "alignment_amb.py": "7a244d6ef8d9a47e5b2137462db935034eb505f8d24b92173901018f1e50cf99",
+    "matrix_reader.py": "3831483562be88e74db54262fe2ad267a84a34f8dff2012464230e45ba288d49",
+    "codex_reader.py": "6158403252d57bde54d41b103dbdb7f68a69eea34362e27b9548be379fe2c3d8",
+    "codex_amb.py": "db1a36c96651df45978b38ea521cd93819ac7df954fad1f79b1f9ea9a98c314c"
+  },
+  "panels": {
+    "long": {
+      "split": "s",
+      "ids": [
+        "031748ae_abs",
+        "06f04340",
+        "195a1a1b",
+        "6aeb4375",
+        "6b168ec8",
+        "73d42213",
+        "ad7109d1",
+        "dc439ea3",
+        "e48988bc",
+        "gpt4_2487a7cb",
+        "gpt4_9a159967",
+        "gpt4_a56e767c"
+      ],
+      "ref": {
+        "path": "outputs/longmemeval/hindsight/rag/s.json.gz",
+        "sha256": "d0bcc75fb4060f0a395239a353d2066d3f7d252bbe16d674c951d9855deaf9cf",
+        "oid": "c21c1cd29e1783a79083bae19b260aa56f324f7a"
+      }
+    },
+    "locomo": {
+      "split": "locomo10",
+      "ids": [
+        "conv-30_q44",
+        "conv-30_q9",
+        "conv-41_q14",
+        "conv-41_q57",
+        "conv-42_q91",
+        "conv-44_q56",
+        "conv-47_q17",
+        "conv-47_q47",
+        "conv-49_q109",
+        "conv-49_q22",
+        "conv-50_q21",
+        "conv-50_q67"
+      ],
+      "ref": {
+        "path": "outputs/locomo/locomo-hindsight/rag/locomo10.json.gz",
+        "sha256": "2c70253b80555de105d19ceaca6cea3fd10a0ddee030623991f597bc8007dc1c",
+        "oid": "f7575b15fc294c45049d6de1b35d5a227e0c458d"
+      }
+    },
+    "replay": {
+      "split": "32k",
+      "ids": [
+        "09575047-a54e-42fe-a649-468917e3934b",
+        "18a6e2f5-460f-4fdf-a987-82364fb0ba81",
+        "27ad7552-b0e8-440b-b0e1-19c3c216e36a",
+        "2bfdcdc8-1052-4c38-902f-1a023d41509d",
+        "2cef53ac-c165-41b5-a31f-c3064106471f",
+        "34e7e867-7730-4bb9-9dcf-bc5a93389b3a",
+        "3ce11d11-1daf-4765-96da-67f46f612496",
+        "3e4cc77a-0434-4dd4-a89a-de7c34c5826e",
+        "5b19b568-0c8f-43ac-8fdc-7f0ce67604e5",
+        "5e856191-b76f-47ec-b5a4-f04893d8a313",
+        "6664ebb1-75e6-4e1a-9752-1fad2516c5c7",
+        "7d35c867-43e3-4456-afd9-22a76b136162",
+        "8c6f3412-d822-4131-9a51-184e6da3f476",
+        "8d52f6de-0bc5-4cac-8873-ca57060186b3",
+        "aa30e98f-93a4-4456-8924-a69f13416b89",
+        "b0dc6adf-9f55-4acd-a8f4-55fb55a5f9e9",
+        "c2bcd7cb-2a3c-4318-bb92-7fc102da9b69",
+        "c2c223e2-36e7-4af5-89b5-6caf6fa0c877",
+        "cd8f66f9-1da2-47c0-8a26-4cfbd29fc593",
+        "f39c5ab8-1ac1-4212-b505-5aed88cbb5dc"
+      ],
+      "ref": {
+        "path": "outputs/personamem/hindsight/rag/32k.json.gz",
+        "sha256": "7e77d078c82558d1e1b2def44634f6299d9662a056f22ec35333cdebceb44a26",
+        "oid": "6e261ddba12904e8cc74f81bccb298b24e856df3"
+      }
+    },
+    "beam": {
+      "split": "100k",
+      "ids": [
+        "10_event_ordering_0",
+        "11_contradiction_resolution_1",
+        "12_instruction_following_0",
+        "13_information_extraction_0",
+        "14_abstention_1",
+        "15_summarization_1",
+        "16_knowledge_update_1",
+        "2_abstention_0",
+        "4_contradiction_resolution_1",
+        "5_preference_following_1",
+        "6_temporal_reasoning_0",
+        "7_multi_session_reasoning_1"
+      ],
+      "ref": {
+        "path": "outputs/beam/hindsight/single-query/100k.json.gz",
+        "sha256": "ee26d546c98b828a47046fc2374e9dd1531f68d0f27eaca12a68eb0f18e32cdc",
+        "oid": "e440d4dd02fcda914ce824414699538f48f12fc5"
+      }
+    },
+    "life": {
+      "split": "en",
+      "ids": [
+        "于晓薇_q22",
+        "于晓雯_q123",
+        "于晓雯_q81",
+        "冯浩然_q121",
+        "叶明轩_q34",
+        "孙雨薇_q17",
+        "宋雅静_q51",
+        "宋雅静_q66",
+        "尹浩_q175",
+        "陆明强_q92",
+        "雷明轩_q33",
+        "马秀兰_q221"
+      ],
+      "ref": {
+        "path": "outputs/lifebench/hindsight/rag/en.json.gz",
+        "sha256": "d60e7c38a20a173412abc257d3b0ad126a70525ba4e17aa73802312fc93986b1",
+        "oid": "1d1e71f8fb24e0709747f054441260d162a02db4"
+      }
+    }
+  },
+  "frozen_at": "2026-12-29T15:48:08.136609+08:00"
+}

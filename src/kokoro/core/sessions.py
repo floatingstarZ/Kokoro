@@ -42,7 +42,9 @@ class Sessions:
         try:
             if memory:
                 turns = space.archive.comparison_turns(space.by_sid(memory["source"])) if memory["source"] else []
-                memory["count"] = long_memory.initialize(graph, turns)
+                memory["count"] = long_memory.initialize(
+                    graph, turns, use_workspace=memory.pop("workspace", False)
+                )
             with space.db:
                 space.db.execute(
                     "INSERT INTO agents(name,sid,owner_sid,decision_sid,naming_id,goal) VALUES(?,?,?,?,?,?)",

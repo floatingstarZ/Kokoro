@@ -1,0 +1,72 @@
+#!/bin/sh
+# One command for the prepared local lab. Only run/infer/judge start model calls.
+set -eu
+umask 077
+cd "$(dirname "$0")/.."
+D=.kokoro/benchmarks
+PY="$D/alignment/env/bin/python"
+stage=${1:-help}
+if [ "$#" -gt 0 ]; then shift; fi
+case "$stage" in
+  help|-h|--help)
+    cat <<'EOF'
+Usage: ./benchmarks/mini700 COMMAND [options]
+  io        [--revision v1]     Verify original frames and archive earlier reconstructed inputs.
+  run       [--workers 16]      Resume inference, freeze answers, judge and verify.
+  infer     [--workers 16]      Only generate missing answers.
+  judge     [--workers 16] [--revision v1]   Use frozen answers. A NEW revision costs calls.
+  test                          Model-free retry, integrity and replay checks.
+  prepare                       Rebuild and verify the sample from local public artifacts.
+  status    [--revision v1]     Count receipts without making requests.
+  inspect   SUITE QID [--revision v1]       Inspect a public case and evidence.
+  verify    [--revision v1]     Offline replay and independent scoring.
+  check                         Compare v1 artifact with the HTML catalog.
+  export                        Verify and update the local v1 HTML data.
+Only run, infer, judge contact Codex. See benchmarks/MINI700.md.
+EOF
+    exit 0 ;;
+esac
+[ -x "$PY" ] || { echo "Missing alignment environment. See benchmarks/MINI700.md" >&2; exit 1; }
+case "$stage" in
+  test) exec "$PY" -B benchmarks/test_mini700.py ;;
+  status|inspect) exec "$PY" -B benchmarks/mini700_status.py "$stage" "$@" ;;
+  prepare)
+    "$PY" -B benchmarks/mini700_data.py
+    exec "$PY" -B benchmarks/mini700_sample.py ;;
+  run|infer)
+    if [ ! -f "$D/mini700/sample.json" ]; then ./benchmarks/mini700 prepare; fi
+    if [ "$stage" = infer ]; then
+        "$PY" -B benchmarks/mini700_run.py infer --run "$@"
+        exec "$PY" -B benchmarks/mini700_io.py infer
+    fi
+    for arg in "$@"; do case "$arg" in --rev*) echo 'Use judge for a separate revision.' >&2; exit 2;; esac; done
+    "$PY" -B benchmarks/mini700_run.py all --run "$@"
+    "$PY" -B benchmarks/mini700_io.py all
+    exec "$PY" -B benchmarks/mini700_verify.py ;;
+  io) exec "$PY" -B benchmarks/mini700_io.py all "$@" ;;
+  judge)
+    "$PY" -B benchmarks/mini700_run.py judge --run "$@"
+    revision=v1
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+          --revision) shift; revision="$1" ;;
+          --revision=*) revision=${1#*=} ;;
+        esac
+        shift
+    done
+    exec "$PY" -B benchmarks/mini700_io.py judge --revision "$revision" ;;
+  verify)
+    revision=v1
+    if [ "$#" -ne 0 ]; then
+      [ "$#" -eq 2 ] && [ "$1" = --revision ] || exit 2
+      revision="$2"
+    fi
+    "$PY" -B benchmarks/mini700_run.py all --revision "$revision"
+    "$PY" -B benchmarks/mini700_io.py all --revision "$revision"
+    exec "$PY" -B benchmarks/mini700_verify.py --revision "$revision" ;;
+  check) exec "$PY" -B benchmarks/mini700_verify.py --check ;;
+  export)
+    "$PY" -B benchmarks/mini700_verify.py --write
+    exec "$PY" -B benchmarks/mini700_report.py ;;
+  *) echo "Unrecognized command. Try ./benchmarks/mini700 help" >&2; exit 2 ;;
+esac

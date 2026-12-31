@@ -1,0 +1,62 @@
+#fsBoard .r2 {color:var(--fc-deep);font-size:14px}
+#fsBoard .r2 label {font-weight:500}
+#fsBoard .r2 .r2Lead {display:grid;grid-template-columns:1.9fr 1fr 1fr;align-items:start;gap:14px 26px;margin:6px 0 18px}
+#fsBoard .r2Lead>div {min-width:0}
+#fsBoard .r2Lead>div+div {padding-left:20px;border-left:1px solid var(--fc-line)}
+#fsBoard .r2Lead span,#fsBoard .r2 .r2Note {display:block;font-size:12px;color:var(--fc-dim);line-height:1.65}
+#fsBoard .r2Lead strong {display:block;font-size:24px;line-height:1.55;font-variant-numeric:tabular-nums;letter-spacing:-.6px;color:var(--fc-deep)}
+#fsBoard .r2Lead div:first-child strong {color:var(--fc-accent)}
+#fsBoard .r2 tr>th:first-child {min-width:116px}
+#fsBoard .r2 :is(th,td) {padding:10px 13px}
+#fsBoard .r2 .r2Ref :is(th,td) {color:var(--fc-dim);background:#fafbf9}
+#fsBoard .r2 .r2Ref:nth-last-child(2) :is(th,td) {border-top:1px dashed #a0abbf}
+#fsBoard .r2 .r2Bar {min-width:168px}
+#fsBoard .r2 .r2Axis {width:100%;height:12px;position:relative;background:linear-gradient(90deg,transparent calc(50% - .5px),#97a0b6 calc(50% - .5px),#97a0b6 calc(50% + .5px),transparent calc(50% + .5px))}
+#fsBoard .r2 .r2Axis span {height:6px;position:absolute;top:3px;background:var(--bar);border-radius:2px;}
+#fsBoard .r2 .r2Axis b {height:2px;position:absolute;top:5px;background:var(--fc-deep)}
+#fsBoard .r2 .r2Axis b:before,#fsBoard .r2 .r2Axis b:after {content:"";height:8px;position:absolute;top:-3px;border-right:1px solid var(--fc-deep)}
+#fsBoard .r2 .r2Axis b:before {left:0}
+#fsBoard .r2 .r2Axis b:after {right:0}
+#fsBoard .r2 .r2Pos {--bar:#79c7b5;color:var(--fc-up)}
+#fsBoard .r2 .r2Neg {--bar:#f2a68c;color:var(--fc-down)}
+#fsBoard .r2 .r2Neutral {--bar:#a9b1c7}
+#fsBoard .r2 .r2Body {padding:15px 19px;line-height:1.82}
+#fsBoard .r2 .r2Body p+p,#fsBoard .r2 .r2Body h3+p {margin-top:7px}
+#fsBoard .r2 .r2Body h3 {line-height:1.55;margin:0 0 5px}
+#fsBoard .r2 .r2Split {display:grid;grid-template-columns:1fr 1fr;gap:18px}
+#fsBoard .r2 .r2Split>div {min-width:0}
+#fsBoard .r2 .r2Body :is(p,li) {overflow-wrap:anywhere}
+#fsBoard .r2 .r2Body ul {margin:4px 0 0;padding-left:20px}
+#fsBoard .r2 .r2Body code {color:#303b64;font:12px/1.7 ui-monospace,monospace;word-break:break-all}
+#fsBoard .r2 pre {max-width:100%;white-space:pre;overflow:auto;line-height:1.63;font-size:13px;background:#f5f7ff;border-radius:7px;padding:16px}
+#fsBoard .r2 .r2Body pre+p {margin-top:8px}
+#fsBoard .r2 .r2Body pre code {word-break:normal}
+#fsBoard .r2 .r2Case {color:var(--fc-dim);font-size:13px}
+#fsBoard .r2 .r2Stamp {font-weight:650;color:var(--fc-accent);font-size:12px}
+#fsBoard .r2 .r2Em {font-weight:680}
+#fsBoard .r2 .fsBar>h2 {line-height:1.45}
+#fsBoard .r2 .fsSub {font-size:13px}
+#fsBoard .r2 .fsSamples {gap:8px 18px}
+#fsBoard .r2 .fsMatrix .fsCore {border-left:none}
+@media (max-width:800px) {
+  #fsBoard .r2 .r2Lead {grid-template-columns:1fr 1fr;gap:12px;margin:0 0 15px}
+  #fsBoard .r2 .r2Lead>div:first-child {grid-column:1/-1}
+  #fsBoard .r2 .r2Lead>div:nth-child(2) {padding-left:0;border-left:0}
+  #fsBoard .r2 .r2Lead strong {font-size:21px}
+  #fsBoard .r2 .r2Split {grid-template-columns:1fr}
+  #fsBoard .r2 .fsBar label {width:100%;flex-wrap:wrap}
+  #fsBoard .r2 .r2Body {padding:14px}
+  #fsBoard .r2 tr>th:first-child {min-width:82px;max-width:104px;white-space:normal}
+  #fsBoard .r2 :is(td,th){padding:9px 10px}
+  #fsBoard .r2 .fsControls {gap:6px}
+}
+@media print {
+  #fsBoard .r2 .fsBox {break-inside:auto}
+  #fsBoard .r2 tr {break-inside:avoid}
+  #fsBoard .r2 .fsControls,#fsBoard .r2 .fsJump {display:none}
+  #fsBoard .r2 :is(th,td) {padding:4px 5px;font-size:10px;min-width:0}
+  #fsBoard .r2 .fsX {overflow:visible}
+}
+#fsBoard .r2 .fsTop time {white-space:nowrap}
+#fsBoard .r2 .fsTop p {text-wrap:balance}
+#fsBoard .r2 .fsX:focus-visible {outline:2px solid var(--fc-accent);outline-offset:-2px}

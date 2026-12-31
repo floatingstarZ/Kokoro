@@ -1,0 +1,29 @@
+#!/bin/sh
+# Mini700 five-method ledger. Run stages serially, never publish partial cells.
+set -eu
+umask 077
+cd "$(dirname "$0")/.."
+py=.kokoro/benchmarks/alignment/env/bin/python
+lab=.kokoro/benchmarks/lab/bench/bin/python
+stage=${1:-check}
+workers=${2:-15}
+case "$workers" in [1-9]|1[0-6]) ;; *) echo 'workers must be 1..16' >&2; exit 2;; esac
+case "$stage" in
+  run)
+    "$lab" -B benchmarks/mem0_560.py run --workers "$workers"
+    "$lab" -B benchmarks/mem0_560_audit.py --write
+    "$lab" -B benchmarks/complete_raw.py replay beam long life
+    "$lab" -B benchmarks/rawrag560_audit.py replay beam long life
+    for method in mem0 rawrag; do
+      "$py" -B benchmarks/complete_qa.py infer "$method" --workers "$workers"
+      "$py" -B benchmarks/complete_qa.py judge "$method" --workers "$workers"
+    done
+    stage=report ;;
+  check|report|export) ;;
+  *) echo 'Usage: ./benchmarks/complete run|report|export|check [workers]' >&2; exit 2;;
+esac
+"$lab" -B benchmarks/mem0_560_audit.py
+"$lab" -B benchmarks/complete_raw.py --verify replay beam long life
+"$lab" -B benchmarks/rawrag560_audit.py replay beam long life
+for method in mem0 rawrag; do "$py" -B benchmarks/complete_qa.py check "$method"; done
+exec "$py" -B benchmarks/complete_report.py "$stage"

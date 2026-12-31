@@ -1,0 +1,49 @@
+{
+  "core": "e84a41e6d4fb5ef6a4669d35ef5b23043e6066ca1f91e80e49c3da20fb71c17d",
+  "mab": {
+    "driver": "62289a34a36aaf5438686afbe7299eb32628c95d0714b562cbf5f1941d71c887",
+    "gold": "f68bde666338ce25d9ce4fa777df4a5340402d85a9870ca36eabf9ddbd001099",
+    "histories": 24,
+    "probe": "78bd0f7d5b698873748ffa89e10661d6b503399ff5164fc85398678982e352f8",
+    "profile": "asof",
+    "questions": 56,
+    "quota": 4,
+    "revision": "7ea066982b140a19337e17e60d45d4076e042faf",
+    "seed": "mini900-v1/mab/42",
+    "sources": 14
+  },
+  "meme": {
+    "after": {
+      "Abs": 15,
+      "Agg": 12,
+      "Cas": 21,
+      "Del": 12,
+      "ER": 12,
+      "Tr": 12
+    },
+    "before": 60,
+    "driver": "0ef57442e3e9547b2406aa602471d82165a72d599a5d8be06abffe9973540376",
+    "episodes": [
+      "pl_009",
+      "pl_029",
+      "pl_010",
+      "pl_023",
+      "pl_048",
+      "pl_028",
+      "sw_004",
+      "sw_049",
+      "sw_020",
+      "sw_001",
+      "sw_039",
+      "sw_002"
+    ],
+    "gold": "815c45706b76c8b38e13d8054d403e13f5a20d54c9c5df24f73695f1257869eb",
+    "probe": "2af9d07904e49d884be8bad45f1159b95385561a68e29309b48620da9cd93d94",
+    "questions": 144,
+    "revision": "7d02962893e7274cd76405b537516ecb824dfc9f",
+    "seed": "mini900-v1/meme/",
+    "variant": "filler32k"
+  },
+  "name": "Mini900",
+  "version": 1
+}

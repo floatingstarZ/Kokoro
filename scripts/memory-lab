@@ -1,0 +1,28 @@
+#!/bin/sh
+# The desktop launcher and manual commands use the same checkout and runtime.
+set -eu
+umask 077
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+cd "$root"
+if [ "${1-}" = web ]; then
+    [ "$#" -eq 6 ] && [ "$3" = -C ] && [ "$4" = "$root" ] && [ "$5" = --port ] && [ "$6" = 8786 ] || exit 2
+    set -- "$2"
+fi
+[ "$#" -eq 1 ] || exit 2
+py="$root/nightly/.venv/bin/python"
+# A session invoking this script may itself be in another Space.
+unset KOKORO_SPACES KOKORO_SPACE KOKORO_PORT KOKORO_MEMORY_LINK KOKORO_CODEX
+unset PYTHONHOME CODEX_HOME CODEX_SESSION_ID CODEX_THREAD_ID CODEX_TOOL_CALL_ID
+export KOKORO_CODE="$root" KOKORO_PREFERENCES="$root/shared/preferences" KOKORO_NATIVE_HOME="$HOME/.codex"
+export PYTHONPATH="$root/src" KOKORO_NO_BROWSER=1
+case "$1" in
+    test)
+        mkdir -p runs/memory-lab/test-home
+        exec env -i PATH="$root/nightly/.venv/bin:$PATH" HOME="$root/runs/memory-lab/test-home" \
+            PYTHONPATH="$root/src" LANG=C.UTF-8 "$py" -B -m unittest tests.test_long_memory \
+            tests.test_hindsight_memory tests.test_thoughts tests.test_luna_workspace tests.test_luna_study tests.test_web_refresh tests.test_memory_library ;;
+    check) exec "$py" -B scripts/check_memory_lab.py ;;
+    start|status|stop|open|path)
+        exec ./nightly.sh web "$1" --global -C "$root" --port 8786 ;;
+    *) echo "usage: scripts/memory-lab start|status|stop|open|path|test|check" >&2; exit 2 ;;
+esac

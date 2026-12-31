@@ -25,7 +25,9 @@ def peer_responses(self):
     """Let the real Codex shell execute the script advertised in the skills catalog."""
     data = self.rfile.read(int(self.headers["Content-Length"]))
     body = json.loads(data)
-    if body.get("tools"):
+    probe = getattr(self.server, "wire_probe_model", None)
+    available = body.get("tools") or (probe and body.get("model") == probe)
+    if available:
         self.server.inputs.append(json.dumps(body))
     if body.get("tools") and "fail-this-request" in str(body["input"]):
         self.send_error(400, "synthetic failure")
@@ -38,7 +40,7 @@ def peer_responses(self):
             if marker in str(last):
                 command = steps(last) if callable(steps) else steps
                 break
-    if body.get("tools") and (
+    if available and (
         command or legacy or ("peer-probe" in str(body["input"]) and not self.server.called)
     ):
         if legacy:

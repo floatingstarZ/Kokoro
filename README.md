@@ -16,16 +16,24 @@
 <p align="center">
   <a href="#数据与迁移">数据与迁移</a> ·
   <a href="android/README.md">Android 连接</a> ·
-  <a href="docs/v0.17.0/memory-design.html">记忆架构图</a> ·
+  <a href="docs/v0.18.0/memory-workspace.html">Luna 时序与评测</a> ·
   <a href="#开发与验证">开发与验证</a> ·
   <a href="docs/guide.md">首次使用与排障</a> ·
   <a href="docs/feishu.md">飞书自用机器人</a> ·
-  <a href="docs/v0.17.0/README.md">v0.17.0 版本日志</a>
+  <a href="docs/v0.18.0/README.md">v0.18.0 开发记录</a>
 </p>
+
+> **KoKoRo Memory · 公开研究分支 memory/v0.00.0**
+>
+> [查看主榜、实验记录和数据 URL](benchmarks/results/README.md) · [下载离线 HTML](https://github.com/floatingstarZ/Kokoro/blob/memory/v0.00.0/benchmarks/leaderboard/standalone.html?raw=1) · [浏览各方案实现](benchmarks/filesearch/README.md)
+>
+> 本分支提供 v039 研究快照，基于 KoKoRo v0.17.0 分出。这里收录 Mini900 七套问答、第二轮留出结果和独立编码任务。打开 HTML 可按题单和方法类型筛选，查看执行时序、证据差异与成本。Track B 的同一 Agent 自主搜索保留为待测设计。已下载仓库时可直接打开 `benchmarks/leaderboard/standalone.html`，在根目录运行 `python3 -B benchmarks/memory_release.py` 离线复算。
 
 **KoKoRo** 是在本机或服务器上运行的 Codex 协作工作空间。你可以在新建 Agent 时启用 **KoKoRo 长期记忆**，让它从之前的讨论接着工作。也可以从对话记录创建 **Goal 代理**，让它把目标拆给各有独立上下文的 **Worker**，再根据回信决定下一步。
 
-**[下载交互式记忆设计文档](https://raw.githubusercontent.com/floatingstarZ/Kokoro/main/docs/v0.17.0/memory-design.html)**，保存为 HTML 后用浏览器打开。可以逐轮查看 Luna 选了哪些记录、主 Agent 如何查阅原文，也可以在离线沙盒中试写。页面保留了设计阶段的模拟场景和实验结果，当前实现见[版本说明](docs/v0.17.0/README.md)。
+**[Luna 工作区](docs/v0.18.0/README.md)** 是 v0.18 的可选记忆模式。本地先把候选原文交给主 Agent，Luna 在后台复核，主 Agent 可以逐条评分和追评。打开已有本体的 **记忆助手** 即可启用或恢复经典模式。[交互时序和 34 道题](docs/v0.18.0/memory-workspace.html) 可下载后离线浏览，也可直接看[逐题差异](docs/v0.18.0/benchmark.md)。
+
+默认的**经典联想**仍能使用。[下载 v0.17 记忆设计图](https://raw.githubusercontent.com/floatingstarZ/Kokoro/main/docs/v0.17.0/memory-design.html) 可查看原有记忆图、Luna 选择记录和主 Agent 查阅原文的流程。[经典模式说明](docs/v0.17.0/README.md)
 
 比如发布前，你只问了一句「第一次用的人，能顺利收到第一条回复吗？」发布助手可以分头检查安装、窄屏界面和 README。下图里，安装和文档已查完，**还差手机上能否点到发送按钮**。点「界面体验」就能看它的原始记录。
 
@@ -42,6 +50,7 @@
 | 离开一阵后追进展 | 在 **聊天 → 收件箱** 看谁在等你，进群点 **补看** 查目标与新进展，按话题回到原文。[收件箱与 Agent 工具](docs/v0.16.0/README.md) |
 | 一个窗口看整个小组 | 点 **并排看**，勾选 1–4 位 Agent。摘要只读，点卡片标题看原文。窄屏上下排列。 |
 | 从昨天的结论接着做 | 在问答旁点 **☆**，打开 **记忆点** 写一句备注。下次按备注找回原文和相邻讨论。 |
+| 看一条记忆为什么出现 | 在独立本体的 **记忆助手** 打开 Luna 工作区，查看来源、首包、修订和每条反馈。[协议与回退](docs/v0.18.0/README.md) |
 | 反复交代相同的验收要求 | 在 **记录 → 任务模板** 选「独立验收」，或把自己的草稿保存为模板。内容会追加到输入框，修改后再发送。 |
 
 **[v0.17.0](docs/v0.17.0/README.md)** · [v0.14.0 macOS 与 Linux 验收范围](docs/verification.md#合入前复验) · [新手入门与六项变化](docs/v0.14.0/README.md) · [多开与草稿的边界](docs/guide.md#多开和并排看) · [核对正在运行的版本](docs/guide.md#更新已有项目的运行代码)
@@ -295,7 +304,7 @@ P="$PWD"
 | 管理终端工作台 | [dashboard.py](src/kokoro/tui/dashboard.py) · [rows.py](src/kokoro/tui/rows.py) · [inputs.py](src/kokoro/tui/inputs.py) · [goals.py](src/kokoro/tui/goals.py) | 快捷键、会话树、表单和 Goal 控制 |
 | 恢复历史和自动化 | [archive.py](src/kokoro/core/archive.py) · [triggers.py](src/kokoro/core/triggers.py) | 线程绑定、会话清单、事件及文件触发 |
 
-遇到启动失败或页面与后台不一致时，先看[维护与排障](docs/maintenance.md)。本次变化见[版本日志](docs/v0.17.0/README.md)。
+遇到启动失败或页面与后台不一致时，先看[维护与排障](docs/maintenance.md)。本次变化见[版本日志](docs/v0.18.0/README.md)。
 
 ### 运行隔离专项测试
 

@@ -1,0 +1,134 @@
+{
+  "referent": {
+    "source": "github",
+    "repo": "jarkeeper/my-mom-is-not-your-mom",
+    "revision": "b0cdf4fc5ebd5423b3cab3e15ac77ac2939a080e",
+    "files": {
+      "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "README.md": "c6a5f0246d679d9fccfbfe376d0b5acbab8a19181a87c9d7e96a856b5e8d7535",
+      "data/probes/main/bases.jsonl": "67b85010a75fc97ea17aa635ce1d7afcbaa549ce05649a08c9dfe97b10d78c30",
+      "data/probes/main/histories.jsonl": "b8a1c97ae67e6aea0f33e267e8e7dd906c2b5274bebefeb3c222e00a719cc030",
+      "data/probes/main/manifest.json": "840020c1bb16bfac928716229d8d76cbbaecfd3a3026f858808cba134949ea76"
+    }
+  },
+  "cognoscenti": {
+    "source": "github",
+    "repo": "Achiral-AI/cognoscenti",
+    "revision": "83eb80a4ed73ddc07869dcf6c109afbbf9a34640",
+    "files": {
+      "LICENSE": "875b05b0ae3b6ae086f99b964ff3d484a6ba229d49689cb5a6451cb235786175",
+      "README.md": "57fcaa2660895e2ddd3deb63bd4cf7124b9d80c2cfe51189f53e7f2807acb145",
+      "datasets/generated/team-seed-0/CHECKSUMS.txt": "49ffd9e45ad6137097581f82077efa9880207de943432b6fea1b11cebfe9b2a9",
+      "datasets/generated/team-seed-0/items.jsonl": "54ba1973c74db50ef9a9c188bcc3083af87c517b951240a604cf48aa11827bd6",
+      "datasets/generated/team-seed-0/stream.jsonl": "83dc903c2bc6249f97901e18e5f9b724e8a169600c53b05923857b632639670b"
+    }
+  },
+  "dc-retail": {
+    "source": "hf",
+    "repo": "dc-bench-memory/dc-bench",
+    "revision": "52512929c51b722a80d0b452dd6af67c07d3f8c7",
+    "files": {
+      "README.md": "c36414783ebbe570dd11a8171a1fdf3eb1826425d3e31f3a1335d94e20090d76",
+      "dc_bench_pairs.jsonl": "60195c2cabba0677ee851d21334950dc774d90ba99efe87d4129b6ddb16e735a",
+      "retaildesk/retaildesk_release_arms.jsonl": "f02ebc86394bb912400112cd082562fb34e573c8285da9f020cdc5c0a453bf6d",
+      "retaildesk/retaildesk_release_blind.jsonl": "9041d7bdc01534e66e0157fe83d49db99476a236bfc89a488d457f339da66a5d",
+      "retaildesk/retaildesk_release_ids.jsonl": "04f444a0af4ed4b2c6cd6aaf869375cb7513e28bd0108f57c7292a4c62a00a2e",
+      "retaildesk/retaildesk_release_mem.jsonl": "8ef9db7d267d1100ec2ab8d08b738afd7a0e448f0431376e889588d1907ec5d5",
+      "retaildesk/retaildesk_release_oracle.jsonl": "f25c59e4b5747f458197d384f832bb24621f06c30925da7494d435a4d02bbc76",
+      "retaildesk/retaildesk_release_pages.jsonl": "b7bfb38826d2d5524fe3e7ebd49054aa2dd7d0a7ae170392619c1865935e850a",
+      "retaildesk/retaildesk_release_pairs.jsonl": "ed3ca3dd587184a2b20ac2f7d4c8b8fed1a09500d805320f78cff1b8fea82c85",
+      "retaildesk/retaildesk_release_probes.jsonl": "fe120040916b8eed8217077e51154f9ec89a57c3cd7074e5854e74a2b552fae1",
+      "retaildesk/retaildesk_release_trajectories.jsonl": "58d2f96f4fd4131e1ffe6a4550f0436d948a939744d04ccb1fcc4644727e4f8e"
+    },
+    "harness": "https://github.com/dc-bench-memory/dc-bench/tree/ccd5fca193e3a46cee8efc6b01b6244ac179dd36"
+  },
+  "groupassist": {
+    "source": "hf",
+    "repo": "tencent/GroupAssistBench",
+    "revision": "a2f96cdc11087b4f8c18a2ebb2cab76f3ab77e4e",
+    "files": {
+      "LICENSE_Dataset.txt": "09e6c39ff09db72cd8b5bcbc684e62d7b9c2113b09b770d8110116774696188e",
+      "README.md": "b78ddbbd43df816cae1a364c90fbf5608dcac44ac84a498da265a5aa679a276e",
+      "dataset/contexts.json": "e92559be90323cbee2a2d5eacab8cab8c8c7938d345728c0388424140fbcfb9f",
+      "dataset/cutoffs.json": "467ee0cea8e3c486e93b1727f696cfde36307ca100ee40f8d1c5b52f4db3cb9e",
+      "dataset/dataset_meta.json": "ca07b64d848160439b9ae82bfb8983e7aca50b754c77f0f599ef44b5dbb29905",
+      "dataset/items.jsonl": "3bfea2e0ec259b0eaf7681ffb622b736aff17b62e3422e8c65ffd17dce0f3ad8",
+      "dataset/items_full.jsonl": "6364f1b3ec16c4b31b36e222bd50e618b23051f876a08007b4603abc13602a8a",
+      "dataset/manifest.json": "d040af5f0fccad229b0ea85d50298d5875f80df2a9353cb7beb27809bc0ee19e",
+      "dataset/profiles.json": "84e8fc107f602a807b23887181c07371d71c2ad3fc145e3bab30af850dbbc847"
+    },
+    "harness": "https://github.com/Tencent/GroupAssistBench/tree/851911b391ac1e91a929ca709cd48da3e3576bf7"
+  },
+  "forget": {
+    "source": "archive",
+    "repo": "QCLyu/agentforgetbench",
+    "revision": "64f01cf9f5921cfd3195295f8f3d29c38735d9e9",
+    "files": {
+      "release.tar.gz": "cf27a8f77b5b177651af4a8cbf383c2345a3f4a8993f960cab6cf0af90046bef"
+    }
+  },
+  "drift": {
+    "source": "github",
+    "repo": "dududuck00/agent-memory-boundaries",
+    "revision": "83afa5e7886d9cd9ff164e649201b2924e716763",
+    "files": {
+      "LICENSE": "a16ff365f6ba11f71c3779c578590abf064f3bd582854e94cf17a1b3e7b5b0bd",
+      "README.md": "0fa403c68cac030b2250f92b070488dc68aab4a809ad9c4ce2664a40ea4307a4",
+      "artifacts/cards/rq4_matched_budget_cards.json": "bbdc807544006e9082f739f3172d4bbb4ab59610f3bc46cf4c6dc6fd10ab6da8",
+      "artifacts/cards/rulearena_airline_v2_cards.json": "4e35a58a11aee50d8c369713485fe7e269e02cdbf0b9362b199f219fdeb87236",
+      "artifacts/cards/rulearena_tax_cards.json": "12afb7b28faf673dd491942e8f8ac118a66ab54d054d106afe4c4236bcc143f5",
+      "benchmarks/rulearena-airline-v2/frozen/manifest.json": "99888cf8f7dcfac3bf128d6e50edaa45ccfcb9e686d4741fe64c4ea8ac37841e",
+      "benchmarks/rulearena-airline-v2/frozen/manuals.json": "89fa41f65402fd38a16a4aa036c1e069de070f8cdd985a9b05cb4c4ff6416158",
+      "benchmarks/rulearena-airline-v2/frozen/tasks.json": "4b174a88d6dba6037c0086f221206f0eeebf5347741b1e41bd651620a9f1874a",
+      "benchmarks/rulearena-tax/frozen/gold_and_counterfactuals.json": "6f3d064fb2deac87c768fd5bbe6d5bade822159ffb618810b72256b67384a956",
+      "benchmarks/rulearena-tax/frozen/manifest.json": "5733f53d24e69b7745ac3f6727068e6c2696b9b89ae8758f763fcf632657cebe",
+      "benchmarks/rulearena-tax/frozen/tasks.json": "55f9f1b2c1f8e61a7ed11a8265f1d31d24af0fd3a6a5d3d0b8887e8db7aad4a1"
+    }
+  },
+  "longmemeval-s": {
+    "source": "hf",
+    "repo": "xiaowu0162/longmemeval-cleaned",
+    "revision": "98d7416c24c778c2fee6e6f3006e7a073259d48f",
+    "files": {
+      "README.md": "fe31783d4e5d132681a25e4192e85def8edd214094939879f5283818c0a4a3e0",
+      "longmemeval_s_cleaned.json": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442"
+    },
+    "harness": "https://github.com/xiaowu0162/LongMemEval/tree/9e0b455f4ef0e2ab8f2e582289761153549043fc"
+  },
+  "longmemeval-v2": {
+    "source": "hf",
+    "repo": "xiaowu0162/longmemeval-v2",
+    "revision": "f152293e235517d504809563c833d7190b8c713b",
+    "files": {
+      "README.md": "c5de92eadfd8238802b476e446b05a766c312ab0f07518dbda434f914aa4df37",
+      "SCHEMA.md": "0672cf47cf16c30365648770628b433076bb3f5b73edded673af7dd6d5f3246f",
+      "checksums.sha256": "b17a18daa52873f915808502217c3c5fab39d20638544f986401155c9e8d67a6",
+      "haystacks/lme_v2_small.json": "9b5301defb23a088a5f06e45ff8d5f35e569d78305a66d492046a9fff9b46593",
+      "questions.jsonl": "0a3ae5ebea938c24d7800e1e0b0828e08ae1646f939a53853b2b8cdc08e292b7"
+    },
+    "harness": "https://github.com/xiaowu0162/LongMemEval-V2/tree/2cc8c540bdb87fe6761629b585e727e1c4704520"
+  },
+  "namr": {
+    "source": "hf",
+    "repo": "agent-mem-lab-101/namr-bench-review",
+    "revision": "dd9c2ed75103771daca2623bdc4f6c7d4f89d9f2",
+    "files": {
+      "DATA_CARD.md": "4ee2158d1d310930e745ba993d12cf61f0dc11698ab83a346ae05d6bc0448e53",
+      "LICENSE": "dbc58fffd62fdf5e6c1186cc79d17bafdde744f92b10cbcc9e461dd716d99987",
+      "LICENSE_DATA.md": "d2ffb2ddf940e3b086d4ab4c83dbe648594e3f9209230e9392df1b2334523fb7",
+      "README.md": "8e4e6b3f0409bea562fa0b290ba49e734a5094dc1255165b4c5e16a3e6e702be",
+      "data/namr_bench/v1/ablation_full.jsonl": "70ecab6e0bd5fc8dd29d6f5936fc3e74bc1f5f42482d7963422f551f14df240d",
+      "data/namr_bench/v1/ablation_no_complementarity.jsonl": "e74ced7e761791e810e5a7192b628d52c3678c57a34a25e249b7cddf2841a6be",
+      "data/namr_bench/v1/confirm_test.jsonl": "b250c6a4f27576c75fa00d80bcbbd812d3d0bc8640623beedd2814d54813ad88",
+      "data/namr_bench/v1/dev.jsonl": "34780e8980ec61667d163ed60ea4becf998e4219c4b967e1859a2734a02eeac0",
+      "data/namr_bench/v1/dose_comp_0.jsonl": "d6566837146800b22f317833bd686f816fcf9265889947fe6406f3b8ca07eac5",
+      "data/namr_bench/v1/dose_comp_25.jsonl": "05e41e0960cea5d5c5f6d3908e1bb8c631bcc72bdd4064f7c12775c81840bad5",
+      "data/namr_bench/v1/dose_comp_50.jsonl": "5eaf7a2c17b229e7d403250fa4da5dd3d10842933e9c9d6c0a753114388e4753",
+      "data/namr_bench/v1/dose_comp_75.jsonl": "c74bc2e1f93a074ab8303bb2b19d8227b515c93ff9d8e58c03317bbd81b23b0a",
+      "data/namr_bench/v1/manifest.json": "86589708e5b4dd6fd1db2a560b9e034b14d70408330b042a0ece7f5e865394b8",
+      "data/namr_bench/v1/robust_k3.jsonl": "d41893e7309f92a37653d1970ecd92288c383bdd3d5cab1f9774da6b07718d74",
+      "data/namr_bench/v1/robust_k5.jsonl": "6582e44bf414713b1aae8c7dd0c1502861b376aaa0c6e2ce69176b43beccbd7b",
+      "data/namr_bench/v1/robust_long.jsonl": "5e58bc22468fb3f6ba3ed073f6e174cf27f80bd51e8de49095ba0dfca4b864a7"
+    }
+  }
+}

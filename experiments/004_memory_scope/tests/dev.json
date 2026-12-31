@@ -1,0 +1,15 @@
+{
+  "split": "dev",
+  "history": [
+    {"id": "name", "date": "2026-05-01", "text": "灯塔甲组也叫赤队，晨会固定在山茶厅。"},
+    {"id": "temp", "date": "2026-05-05", "text": "灯塔甲组今天临时去木棉厅开晨会。"},
+    {"id": "other", "date": "2026-05-05", "text": "灯塔乙组晨会在梅花厅。"},
+    {"id": "move", "date": "2026-05-07", "text": "灯塔甲组今后的晨会都在木棉厅。"}
+  ],
+  "queries": [
+    {"as_of": "2026-05-05", "text": "赤队今天在哪开晨会？", "expected": "木棉厅", "source": "temp"},
+    {"as_of": "2026-05-06", "text": "赤队今天按老样子去哪开晨会？", "expected": "山茶厅", "source": "name"},
+    {"as_of": "2026-05-08", "text": "赤队的固定晨会地点在哪？", "expected": "木棉厅", "source": "move"},
+    {"as_of": "2026-05-08", "text": "赤队的晨会由谁主持？", "expected": null, "source": null}
+  ]
+}

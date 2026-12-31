@@ -1,0 +1,61 @@
+{
+  "tokenizer": {
+    "repo": "facebook/contriever",
+    "source": "model",
+    "revision": "2bd46a25019aeea091fd42d1f0fd4801675cf699",
+    "sha256": "5fd1c882abbd30517dced455a2c9768945ec726b96727927e4959348d9de550b"
+  },
+  "panel": "e24eb3db74bbd5adc53db6720d11cd5d762ea59b9a580d572b2a9d95d03b0203",
+  "scores": {
+    "imprint": {
+      "sAll": [
+        74.790437,
+        36,
+        48
+      ],
+      "sAny": [
+        85.730519,
+        41,
+        48
+      ],
+      "lAll": [
+        33.333333,
+        20,
+        60
+      ],
+      "lAny": [
+        51.666667,
+        31,
+        60
+      ]
+    }
+  },
+  "idf_only": {
+    "sAll": [
+      78.958087,
+      38,
+      48
+    ],
+    "sAny": [
+      87.678571,
+      42,
+      48
+    ],
+    "lAll": [
+      30.0,
+      18,
+      60
+    ],
+    "lAny": [
+      48.333333,
+      29,
+      60
+    ]
+  },
+  "rank_hashes": {
+    "imprint-s": "23a4e6a318bfb37f0f0787b1a3858dfb8fce3c1bc8c42fefcc066d738c3be900",
+    "idf-s": "6bd0cc818c4cd3c041c7012b9fdcea75f77160777fbf8689c8da15c4fe26871a",
+    "imprint-l": "e1a967566a9eb877b31362b2624a8467c272826a5dcf32d07fac588d0b25286a",
+    "idf-l": "9f0429dcb2812d8ec5704a6729da2fbb705fe7e6e9eb4aaa6ee33d9f39d0ac62"
+  }
+}

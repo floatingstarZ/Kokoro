@@ -1,0 +1,43 @@
+{
+  "config": {
+    "sample": "99f1957639176ea2c5a5d5f278be8e28dabc3c5ecf68bf8aee3207b6486f738d",
+    "reader": "qwen2.5vl:7b",
+    "digest": "5ced39dfa4bac325dc183dd1e4febaa1c46b3ea28bce48896c8e69c1e79611cc",
+    "runtime": "0.17.5",
+    "options": {
+      "temperature": 0,
+      "num_ctx": 4096,
+      "num_predict": 48,
+      "seed": 20261229
+    },
+    "source": "b63e80002c6fd28907117ccf4b272a576dc7c9ab0f6c249d54da9c539f13d01e",
+    "trajectories": "363cec9a8e87aa8d9101ce4e600aadbf7031d674056ebe4f969e8424abc5f3c6",
+    "scorer": "f8ba659e237c4282a07a92538090ea500ce8483820b390b1d19af187c01417ac",
+    "retrieval": {
+      "benchmarks/mini.py": "bbec34d9430a5b2aeaed5c0f6dffce75442fe8c3070c0aaabc4e38967b636c60",
+      "benchmarks/reproduce.py": "74f112b5fbf9bc20e655903871aef7677424ef2b26fd79a2f4e4b1eeefcfb1a1",
+      "src/kokoro/memory/retrieval.py": "fe02f268f0a767db328617fff78b0c3f032af0f6b1f2e27c2b885fb1aba5363b",
+      "src/kokoro/core/long_memory.py": "ef52becd6cc6e05aeea3d1fed4c167eb0a6db8d65ec3be2488617741839a6a0d"
+    }
+  },
+  "scores": {
+    "none": [
+      1,
+      0,
+      0,
+      0
+    ],
+    "BM25": [
+      1,
+      1,
+      1,
+      0
+    ],
+    "Workspace": [
+      3,
+      2,
+      0,
+      0
+    ]
+  }
+}

@@ -1,0 +1,243 @@
+{
+  "schema": "mab-sources-v1",
+  "reviewed": "2026-12-30",
+  "dataset": {
+    "repo": "ai-hyz/MemoryAgentBench",
+    "revision": "7ea066982b140a19337e17e60d45d4076e042faf",
+    "modified": "2026-06-21T10:21:33.000Z",
+    "card_license": "mit",
+    "paper_ethics": "CC BY 4.0 intended for benchmark artifacts. Third-party material retains original licenses. Conflict unresolved. Local research only here.",
+    "url": "https://huggingface.co/datasets/ai-hyz/MemoryAgentBench/resolve/7ea066982b140a19337e17e60d45d4076e042faf/",
+    "dir": "raw",
+    "files": {
+      "README.md": {
+        "bytes": 9883,
+        "sha256": "5a9fd0dc2fbab5beb081eae40f24964ad1e47da75b9a7a01f0007791845b1580",
+        "git_blob": "8c0fbca5f5583bee4f702935af95a46c484cf75a"
+      },
+      "data/Accurate_Retrieval-00000-of-00001.parquet": {
+        "bytes": 20024386,
+        "sha256": "56c3cd80fb6731a3e53cd1a6be3148f54df60ff2d290ee50e28f8acebf9655c1",
+        "lfs": true
+      },
+      "data/Conflict_Resolution-00000-of-00001.parquet": {
+        "bytes": 1491588,
+        "sha256": "24d5c3f09ce0ce15625cb9f8a98f44f0d864ca6c94d7b4ad04eb697ca3a5ff45",
+        "lfs": true
+      },
+      "data/Long_Range_Understanding-00000-of-00001.parquet": {
+        "bytes": 49342452,
+        "sha256": "5ab175461954db67770d4a4cb69e569b513ebb96aceb9ee79b57f67488bcd539",
+        "lfs": true
+      },
+      "data/Test_Time_Learning-00000-of-00001.parquet": {
+        "bytes": 3947476,
+        "sha256": "5338753be48f925d03318eed66117286e3489025fabe050a547bd086cd7d79c0",
+        "lfs": true
+      },
+      "entity2id.json": {
+        "bytes": 1758081,
+        "sha256": "63353aca481bc9558b502f91cb98f6fa26438796fdd7e0bc06b5a1532126e8b5",
+        "git_blob": "e606112a016723934f796127fb5784c4a430a0d2"
+      }
+    }
+  },
+  "official": {
+    "repo": "HUST-AI-HYZ/MemoryAgentBench",
+    "revision": "477003a471ba343a0ca54058c5dff2545656aae0",
+    "license": "MIT",
+    "url": "https://raw.githubusercontent.com/HUST-AI-HYZ/MemoryAgentBench/477003a471ba343a0ca54058c5dff2545656aae0/",
+    "dir": "sources/official",
+    "files": {
+      "LICENSE": {
+        "bytes": 1067,
+        "sha256": "94d735aad92355b4880c969fa309e824eb12fdeeb271ae51cf6143866cf78cf7"
+      },
+      "README.md": {
+        "bytes": 6905,
+        "sha256": "a71d5730d1ada9e0471cbb3e2cd2d36e343d751298a69e3d368af878753eab7f"
+      },
+      "conversation_creator.py": {
+        "bytes": 12924,
+        "sha256": "9a527e88c9791b37d378b59adac50d9308aac49e714f1d8ddaf3e14bb3f3bec5"
+      },
+      "main.py": {
+        "bytes": 8802,
+        "sha256": "f33b87cbdac4cb45f4e3510a08fecc53970bd03de9b8e14578219198c61aa5a7"
+      },
+      "utils/templates.py": {
+        "bytes": 11961,
+        "sha256": "148c40d48d19f155ae845482c4417ba59cfa7ae4e194019509e023bd3a8755dd"
+      },
+      "utils/eval_data_utils.py": {
+        "bytes": 13034,
+        "sha256": "f5d564996d63a07454999e94ab01087d4d07939f69936045c700fd57d338cb68"
+      },
+      "utils/eval_other_utils.py": {
+        "bytes": 23895,
+        "sha256": "d77976be409298970614d477a9d8003850caddb0510e56a7e821a037d98493a2"
+      },
+      "llm_based_eval/longmem_qa_evaluate.py": {
+        "bytes": 11898,
+        "sha256": "ceca59bddea4203a78b417be635e63fe3f685bd957e3df12150978e21972c540"
+      },
+      "llm_based_eval/summarization_evaluate.py": {
+        "bytes": 63584,
+        "sha256": "6951d19644cdb1972bcf6cdb272f4757aa995ae07099bf74012925158c376dd4"
+      },
+      "utils/audit_factconsolidation.py": {
+        "bytes": 4427,
+        "sha256": "182f745130129613f1de5e34d18e3cf78267adbb6306bf770b4de8539d1afa43"
+      },
+      "tests/test_factconsolidation.py": {
+        "bytes": 3270,
+        "sha256": "e69941e774bb48b2ea151d2eb1974bf33525ddc337e7c3120ecd8f5ecacd198c"
+      },
+      "bash_files/configs/rag_agents.txt": {
+        "bytes": 19706,
+        "sha256": "2b520bdc67a55339f88911ceb860bdf7d03096e0a9bff4ee9423b0b26618b055"
+      }
+    }
+  },
+  "tokenizers": {
+    "dir": "resources",
+    "files": {
+      "fb374d419588a4632f3f557e76b4b70aebbca790": {
+        "bytes": 3613922,
+        "sha256": "446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d",
+        "url": "https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken"
+      },
+      "punkt_tab.zip": {
+        "bytes": 4319076,
+        "sha256": "e57f64187974277726a3417ca6f181ec5403676c717672eef6a748a7b20e0106",
+        "url": "https://raw.githubusercontent.com/nltk/nltk_data/550b6625bcef1f2abff2ff770a5a0d272c9c6b2a/packages/tokenizers/punkt_tab.zip"
+      },
+      "english/abbrev_types.txt": {
+        "bytes": 619,
+        "sha256": "92a3e070f43d9b4c5534758ca40ad7343b04e7e29bfe0c2eb658a39445a4f779",
+        "member": "punkt_tab/english/abbrev_types.txt"
+      },
+      "english/collocations.tab": {
+        "bytes": 594,
+        "sha256": "8e2da1225e4dd2cc9dba261ee231ccb134859e21b46006e7f472c5ee269af0cf",
+        "member": "punkt_tab/english/collocations.tab"
+      },
+      "english/ortho_context.tab": {
+        "bytes": 236303,
+        "sha256": "4bbcca25ed3d3f06c02402abf8419b9f033b8adc06e7b482eca4e45f81a5dc4c",
+        "member": "punkt_tab/english/ortho_context.tab"
+      },
+      "english/sent_starters.txt": {
+        "bytes": 241,
+        "sha256": "f3f8535483e1dba487241b764945168123bca3209a9645e59acd1225dc76edac",
+        "member": "punkt_tab/english/sent_starters.txt"
+      }
+    }
+  },
+  "papers": {
+    "dir": "sources",
+    "url": "https://arxiv.org/pdf/",
+    "files": {
+      "2507.05257v4.pdf": {
+        "bytes": 2002070,
+        "sha256": "022d3771fd643d3bece04841e71331ef6963ff0eba43166849072caeb1b79508",
+        "remote": "2507.05257v4",
+        "first_submitted": "2025-07-07"
+      },
+      "2610.30755v1.pdf": {
+        "bytes": 1505124,
+        "sha256": "7e5d208d9af9a44f3ad1e65b57576e0ddb9855330e16340c5d0063193366a042",
+        "remote": "2610.30755v1",
+        "first_submitted": "2026-10-22"
+      }
+    }
+  },
+  "comparison": {
+    "repo": "Litmeb/RAW-RAG",
+    "revision": "95639191e9547219b426710e50fe1a36235e26fc",
+    "url": "https://raw.githubusercontent.com/Litmeb/RAW-RAG/95639191e9547219b426710e50fe1a36235e26fc/",
+    "dir": "sources/comparison",
+    "files": {
+      "LICENSE": {
+        "bytes": 1077,
+        "sha256": "be0451801981dbe552595f89381515ab1d57ebc686756f32c4dd0ada2883add7"
+      },
+      "README.md": {
+        "bytes": 12451,
+        "sha256": "34236f0dd07ea6d314da706ab59c41dae64474654a4bc670983b7c0171b31beb"
+      },
+      "scripts/paper/conditions.json": {
+        "bytes": 6376,
+        "sha256": "0b0cf6ae015d4c6f6b5ce369595a7f1c6231216e79f69d035420fe94c2f2231b"
+      },
+      "scripts/paper/configs/datasets/mab-gpt4omini.yaml": {
+        "bytes": 437,
+        "sha256": "7925b7ce969d6279bbb4a1298b0e93d74cc6e0867ce927b9be897a7398c9d9c3"
+      },
+      "scripts/paper/configs/datasets/mab-flash.yaml": {
+        "bytes": 448,
+        "sha256": "fc006175f2c4d5f1de0102a39426d7e6d4113cbc557728789c0cb37ac1f441d4"
+      },
+      "scripts/paper/configs/systems/textemb3-gpt4omini.yaml": {
+        "bytes": 1586,
+        "sha256": "9d7ec314dd66e1019c19514b7da50b7a87799f8d3e456ae869a4feb312f18737"
+      },
+      "scripts/paper/configs/systems/textemb3-flash.yaml": {
+        "bytes": 1604,
+        "sha256": "5b4a4c57d4e3cff0cc2732b70d9c14aa969c1e99f5c9224226f7f0726b7d08ea"
+      },
+      "methods/EverCore/evaluation/src/datasets/memoryagentbench.py": {
+        "bytes": 18329,
+        "sha256": "13e4f280164f3b3c0034c0a59c23ace957d9cfe27f79053127f91b34f4e48cc0"
+      },
+      "methods/EverCore/evaluation/src/converters/memoryagentbench_converter.py": {
+        "bytes": 20124,
+        "sha256": "2076384000ba6472ce9e8af770f402651a7ceaa68576df4a86eca4361a7194b9"
+      },
+      "methods/EverCore/evaluation/src/evaluators/memoryagentbench.py": {
+        "bytes": 19330,
+        "sha256": "2dd89236d60a2213c71c738de0ad0b75fa99bdbc5baddb380d52cdc39948e912"
+      }
+    }
+  },
+  "mquake": {
+    "repo": "princeton-nlp/MQuAKE",
+    "revision": "fb43dadc2d8cd19d08ce81c63d957b59deb3f3cd",
+    "license": "MIT (repository)",
+    "url": "https://raw.githubusercontent.com/princeton-nlp/MQuAKE/fb43dadc2d8cd19d08ce81c63d957b59deb3f3cd/",
+    "dir": "sources/mquake",
+    "files": {
+      "LICENSE": {
+        "bytes": 1094,
+        "sha256": "8872dbf8660b00890b5e07ce1ea1f7a44fa7ae4e1857da56caba172b51dab3cb",
+        "remote": "LICENSE"
+      },
+      "README.md": {
+        "bytes": 7963,
+        "sha256": "e48f96772d1a39a07a3e8cd34272a545a5ddd33685f0d2cbd6a98a98d9bc0e6e",
+        "remote": "README.md"
+      },
+      "MQuAKE-CF.json": {
+        "bytes": 44662559,
+        "sha256": "fbf1ab9e5243e52da429f7636990096ae0b5f8fbf60f1d4d3a4bf0c9214cd6ea",
+        "remote": "datasets/MQuAKE-CF.json"
+      },
+      "MQuAKE-CF-3k-v2.json": {
+        "bytes": 15383628,
+        "sha256": "f82091cbb668cef8f2537f79f1768af1840184450b347ff8c344336090ddc71e",
+        "remote": "datasets/MQuAKE-CF-3k-v2.json"
+      }
+    },
+    "witness_sha256": "b0c1d10167fa8ff4ec7ff80e3b15edbd99e1a5664fb233342abfe3fa6de46a5d"
+  },
+  "project": {
+    "benchmarks/mini700.lock.json": "e84a41e6d4fb5ef6a4669d35ef5b23043e6066ca1f91e80e49c3da20fb71c17d",
+    "benchmarks/mini700_dev.json": "933337a9883f693ec4ac7950a23081e03c2dd9fe1710558b9f44407877bbeb22",
+    "benchmarks/qa.py": "451a7f5ad6371f32b0de9b481a6c368deef186b28976f77b407a2a5d71b4cffb",
+    ".kokoro/benchmarks/mini-v1/panels.json": "b0b4a1a788b5240fa6477671a71cab4220d6a232d4cbb9cd0043cd0dd3290fce",
+    ".kokoro/benchmarks/mini-v1/longmemeval-s.json": "8fbbc75820ffd35053edf02ddb9de1b2a15c99366d41a02d24f30f9c0b8c6428",
+    ".kokoro/benchmarks/data/2026-12/longmemeval-s/longmemeval_s_cleaned.json": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442",
+    "experiments/003_luna_memory/panel.json": "0d0ca587d47a929628893121f749b201fbd7c06b2ae270fe762b9c41980b821a",
+    ".kokoro/benchmarks/lab/qa/judge/key.json": "2ae10bdfe8aec806f8644dced60cbf54e0bfebe650fbe924b7062c1b56ae21e3"
+  }
+}

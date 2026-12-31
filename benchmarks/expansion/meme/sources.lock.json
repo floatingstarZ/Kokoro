@@ -1,0 +1,150 @@
+{
+  "format": 1,
+  "as_of": "2026-12-30",
+  "default": {
+    "revision": "v1.1",
+    "variant": "filler32k"
+  },
+  "papers": [
+    "https://arxiv.org/abs/2605.12477v3",
+    "https://arxiv.org/abs/2610.30755v1"
+  ],
+  "licenses": {
+    "evaluation": "https://creativecommons.org/licenses/by/4.0/",
+    "filler_curation": "https://huggingface.co/datasets/meme-benchmark/MEME-fillers#license",
+    "personal_life": "https://huggingface.co/datasets/xiaowu0162/longmemeval",
+    "software_project": "https://huggingface.co/datasets/RyokoAI/ShareGPT52K"
+  },
+  "rawrag_publication": {
+    "revision": "03932fd33a08debf182ad01a47504024201d86f2",
+    "url": "https://huggingface.co/api/datasets/meme-benchmark/MEME/revision/03932fd33a08debf182ad01a47504024201d86f2?blobs=true",
+    "filler32k_sha256": "a88d28374a002b3e5b1683fb7201d06a1ce739d2ebf94c971c37bb65cf6ebdd3"
+  },
+  "sources": {
+    "v1.1": {
+      "repo": "https://huggingface.co/datasets/meme-benchmark/MEME",
+      "revision": "7d02962893e7274cd76405b537516ecb824dfc9f",
+      "date": "2026-11-27T10:51:59.000Z",
+      "license": "CC-BY-4.0",
+      "url": "https://huggingface.co/datasets/meme-benchmark/MEME/resolve/7d02962893e7274cd76405b537516ecb824dfc9f/",
+      "files": {
+        "README.md": {
+          "bytes": 8297,
+          "sha256": "6bd17ac88e7c292a02dee56c1a1015f29de86c3c2d8653673311476055a4e7dd"
+        },
+        "meme_filler128k.json": {
+          "bytes": 26817749,
+          "sha256": "c8838b30994ffa5b6fc953390238ebecc673ce7e0e09809d19d8c1987c4b0a90"
+        },
+        "meme_filler32k.json": {
+          "bytes": 20166162,
+          "sha256": "b3c910f4a00848fa4a4dba5b088208114627dc5a94c457c2888fd98b6b5087a8"
+        },
+        "meme_nofiller.json": {
+          "bytes": 4588602,
+          "sha256": "6f70485c6c8368f28ce7125aa5d5adca21cc170838b66d023578f99c84cb1bce"
+        }
+      }
+    },
+    "v1.0": {
+      "repo": "https://huggingface.co/datasets/meme-benchmark/MEME",
+      "revision": "e14c4e685772014deb96f91dc7eddfbeb21d90d8",
+      "date": "2026-11-03T09:09:31.000Z",
+      "license": "CC-BY-4.0",
+      "url": "https://huggingface.co/datasets/meme-benchmark/MEME/resolve/e14c4e685772014deb96f91dc7eddfbeb21d90d8/",
+      "files": {
+        "README.md": {
+          "bytes": 7206,
+          "sha256": "0efbc01a65fecf2f436324ffa48c91a456fc5be8766aadf5137ec003fdbba5be"
+        },
+        "meme_filler128k.json": {
+          "bytes": 26822497,
+          "sha256": "eb861f866dde067e6c7ea6db9bdf17b83a56cdc578dcca57d9d8809dc22747fe"
+        },
+        "meme_filler32k.json": {
+          "bytes": 20177963,
+          "sha256": "a88d28374a002b3e5b1683fb7201d06a1ce739d2ebf94c971c37bb65cf6ebdd3"
+        },
+        "meme_nofiller.json": {
+          "bytes": 4600403,
+          "sha256": "1687d028cc1638986df9f58f0c3f072f614cf13d72a791541b4439fddf701636"
+        }
+      }
+    },
+    "MEME-public": {
+      "repo": "https://github.com/SeokwonJung-Jay/MEME-public",
+      "revision": "c34f44be3a99078e9fb2afeb355abd6325083333",
+      "url": "https://raw.githubusercontent.com/SeokwonJung-Jay/MEME-public/c34f44be3a99078e9fb2afeb355abd6325083333/",
+      "files": {
+        "LICENSE": {
+          "bytes": 1073,
+          "sha256": "247b5de7aa12ee533beed0c9d5641873faacaaf0224f719c8f7b27e692b44fd4"
+        },
+        "README.md": {
+          "bytes": 8269,
+          "sha256": "2c39e910a596b7b8f7dd9724f4335a5ffd5fb61f313cf61aaa9c20187745feab"
+        },
+        "code/agents/base.py": {
+          "bytes": 5607,
+          "sha256": "0816bbd3f0c0bacb6828f8a9e8b9b2ad5a313b184fc048771d57baa612fa4c0e"
+        },
+        "code/eval/run_agent.py": {
+          "bytes": 19326,
+          "sha256": "25d6f872365d66bec222f3573de03ef0f1785eb1397de7e1dac6aca7cb261048"
+        },
+        "code/eval/judge.py": {
+          "bytes": 22451,
+          "sha256": "4d19e4a8acc4f3143ace3b5933aeeb92a91e019d57cd0bba42c3bcba7c91a218"
+        },
+        "code/data/assemble_episodes.py": {
+          "bytes": 25162,
+          "sha256": "5d799a7388854e872db846e8ba5399fe883574b69bb92c091d4463752523eaa5"
+        },
+        "results/judge_audit_144.json": {
+          "bytes": 94257,
+          "sha256": "1e5649b4919c7f21c157f16eeab532e5fa8404f6039ea89a6af877779387b654"
+        }
+      },
+      "code_license": "MIT"
+    },
+    "RAW-RAG": {
+      "repo": "https://github.com/Litmeb/RAW-RAG",
+      "revision": "95639191e9547219b426710e50fe1a36235e26fc",
+      "url": "https://raw.githubusercontent.com/Litmeb/RAW-RAG/95639191e9547219b426710e50fe1a36235e26fc/",
+      "files": {
+        "methods/EverCore/evaluation/src/adapters/rag_adapter.py": {
+          "bytes": 80998,
+          "sha256": "997c35db93feea77eed897b3d5640bd9cd6f114da40bff5128efae65a6466637"
+        },
+        "methods/EverCore/evaluation/src/converters/meme_converter.py": {
+          "bytes": 6869,
+          "sha256": "6e98dbd2589975396d372b5d7702a5099d1808d3c137d61bf66593f6edf1b174"
+        },
+        "methods/EverCore/evaluation/src/evaluators/meme_judge.py": {
+          "bytes": 23698,
+          "sha256": "b03eaff3ce4199faab70922b0d3c34c3a89a924bf180eee5ba35291224769fc2"
+        },
+        "scripts/paper/conditions.json": {
+          "bytes": 6376,
+          "sha256": "0b0cf6ae015d4c6f6b5ce369595a7f1c6231216e79f69d035420fe94c2f2231b"
+        },
+        "scripts/paper/configs/datasets/meme-flash.yaml": {
+          "bytes": 361,
+          "sha256": "7299165923816e4eb97e6ac232a8a04390af9d918485c6abe3ef2f90ca17122d"
+        },
+        "scripts/paper/configs/datasets/meme-gpt4omini.yaml": {
+          "bytes": 361,
+          "sha256": "bcfdf1d7d50783a0355760362b57c090ec4108e2af119c4dcee7471ca43fe89e"
+        },
+        "scripts/paper/configs/systems/textemb3-flash.yaml": {
+          "bytes": 1604,
+          "sha256": "5b4a4c57d4e3cff0cc2732b70d9c14aa969c1e99f5c9224226f7f0726b7d08ea"
+        },
+        "scripts/paper/configs/systems/textemb3-gpt4omini.yaml": {
+          "bytes": 1586,
+          "sha256": "9d7ec314dd66e1019c19514b7da50b7a87799f8d3e456ae869a4feb312f18737"
+        }
+      }
+    }
+  }
+}

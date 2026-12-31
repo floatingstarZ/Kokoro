@@ -1,0 +1,140 @@
+{
+  "long": {
+    "name": "LongMemEval-S",
+    "revision": "9905feb48f7f0a820629ac06a88b75ecfef77b7f",
+    "n": 140,
+    "url": "https://github.com/hindsightai/agent-memory-benchmark/tree/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/longmemeval/s",
+    "files": [
+      {
+        "name": "queries.json.gz",
+        "url": "https://github.com/hindsightai/agent-memory-benchmark/blob/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/longmemeval/s/queries.json.gz",
+        "sha256": "a7777506d72f747662174cc3c09860713be5fca790e5eccad76eeeab66480593"
+      },
+      {
+        "name": "documents.json.gz",
+        "url": "https://github.com/hindsightai/agent-memory-benchmark/blob/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/longmemeval/s/documents.json.gz",
+        "sha256": "429c949738911ad887e89756d68b40da66c81c82367ca6c59f66ef746b5c1a13"
+      }
+    ]
+  },
+  "locomo": {
+    "name": "LoCoMo 10",
+    "revision": "9905feb48f7f0a820629ac06a88b75ecfef77b7f",
+    "n": 140,
+    "url": "https://github.com/hindsightai/agent-memory-benchmark/tree/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/locomo/locomo10",
+    "files": [
+      {
+        "name": "queries.json.gz",
+        "url": "https://github.com/hindsightai/agent-memory-benchmark/blob/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/locomo/locomo10/queries.json.gz",
+        "sha256": "d74b7a7c4c2de0369091952d29f83b395a91c23694da7740260cc523aefa1ed1"
+      },
+      {
+        "name": "documents.json.gz",
+        "url": "https://github.com/hindsightai/agent-memory-benchmark/blob/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/locomo/locomo10/documents.json.gz",
+        "sha256": "ac1cbc4f58f41888c7f2bd77993a2ed3ada5b5eb9c143a8d535c1cf531da9912"
+      }
+    ]
+  },
+  "replay": {
+    "name": "PersonaMem 32K",
+    "revision": "9905feb48f7f0a820629ac06a88b75ecfef77b7f",
+    "n": 140,
+    "url": "https://github.com/hindsightai/agent-memory-benchmark/tree/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/personamem/32k",
+    "files": [
+      {
+        "name": "queries.json.gz",
+        "url": "https://github.com/hindsightai/agent-memory-benchmark/blob/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/personamem/32k/queries.json.gz",
+        "sha256": "a5207c2c29a5b60cf2311c2413b14dcc67e8f889a75f1e3760dc931ee09f866a"
+      },
+      {
+        "name": "documents.json.gz",
+        "url": "https://github.com/hindsightai/agent-memory-benchmark/blob/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/personamem/32k/documents.json.gz",
+        "sha256": "26b7eaa63a55c8957f411360b2dcd1e898a9dcdd14885c43bf063a4e431262b5"
+      }
+    ]
+  },
+  "beam": {
+    "name": "BEAM 100K",
+    "revision": "9905feb48f7f0a820629ac06a88b75ecfef77b7f",
+    "n": 140,
+    "url": "https://github.com/hindsightai/agent-memory-benchmark/tree/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/beam/100k",
+    "files": [
+      {
+        "name": "queries.json.gz",
+        "url": "https://github.com/hindsightai/agent-memory-benchmark/blob/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/beam/100k/queries.json.gz",
+        "sha256": "f58e001b3aeb0f13c894aa0ca6896a8181addbec4c140cc982cd0de9c0f0c465"
+      },
+      {
+        "name": "documents.json.gz",
+        "url": "https://github.com/hindsightai/agent-memory-benchmark/blob/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/beam/100k/documents.json.gz",
+        "sha256": "fc0e64bac38fcde26eece776e818f70374338d4591ecc75346cb27b613d4c128"
+      }
+    ]
+  },
+  "life": {
+    "name": "LifeBench EN",
+    "revision": "9905feb48f7f0a820629ac06a88b75ecfef77b7f",
+    "n": 140,
+    "url": "https://github.com/hindsightai/agent-memory-benchmark/tree/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/lifebench/en",
+    "files": [
+      {
+        "name": "queries.json.gz",
+        "url": "https://github.com/hindsightai/agent-memory-benchmark/blob/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/lifebench/en/queries.json.gz",
+        "sha256": "d2fd1eda1bc5272eb1762067cde4033218c6739ccd7df47504c9119396a63b38"
+      },
+      {
+        "name": "documents.json.gz",
+        "url": "https://github.com/hindsightai/agent-memory-benchmark/blob/9905feb48f7f0a820629ac06a88b75ecfef77b7f/data/lifebench/en/documents.json.gz",
+        "sha256": "68fdcb2f6e932f3308acdfbab9622cbd817803380a0255f69db9c0edd5d428fd"
+      }
+    ]
+  },
+  "meme": {
+    "name": "MEME v1.1 · 32K",
+    "n": 144,
+    "revision": "7d02962893e7274cd76405b537516ecb824dfc9f",
+    "url": "https://huggingface.co/datasets/meme-benchmark/MEME/tree/7d02962893e7274cd76405b537516ecb824dfc9f",
+    "files": [
+      {
+        "name": "meme_filler32k.json",
+        "url": "https://huggingface.co/datasets/meme-benchmark/MEME/resolve/7d02962893e7274cd76405b537516ecb824dfc9f/meme_filler32k.json",
+        "sha256": "b3c910f4a00848fa4a4dba5b088208114627dc5a94c457c2888fd98b6b5087a8"
+      }
+    ]
+  },
+  "mab": {
+    "name": "MemoryAgentBench",
+    "n": 56,
+    "revision": "7ea066982b140a19337e17e60d45d4076e042faf",
+    "url": "https://huggingface.co/datasets/ai-hyz/MemoryAgentBench/tree/7ea066982b140a19337e17e60d45d4076e042faf",
+    "files": [
+      {
+        "name": "Accurate_Retrieval-00000-of-00001.parquet",
+        "url": "https://huggingface.co/datasets/ai-hyz/MemoryAgentBench/resolve/7ea066982b140a19337e17e60d45d4076e042faf/data/Accurate_Retrieval-00000-of-00001.parquet",
+        "sha256": "56c3cd80fb6731a3e53cd1a6be3148f54df60ff2d290ee50e28f8acebf9655c1"
+      },
+      {
+        "name": "Conflict_Resolution-00000-of-00001.parquet",
+        "url": "https://huggingface.co/datasets/ai-hyz/MemoryAgentBench/resolve/7ea066982b140a19337e17e60d45d4076e042faf/data/Conflict_Resolution-00000-of-00001.parquet",
+        "sha256": "24d5c3f09ce0ce15625cb9f8a98f44f0d864ca6c94d7b4ad04eb697ca3a5ff45"
+      },
+      {
+        "name": "Long_Range_Understanding-00000-of-00001.parquet",
+        "url": "https://huggingface.co/datasets/ai-hyz/MemoryAgentBench/resolve/7ea066982b140a19337e17e60d45d4076e042faf/data/Long_Range_Understanding-00000-of-00001.parquet",
+        "sha256": "5ab175461954db67770d4a4cb69e569b513ebb96aceb9ee79b57f67488bcd539"
+      },
+      {
+        "name": "Test_Time_Learning-00000-of-00001.parquet",
+        "url": "https://huggingface.co/datasets/ai-hyz/MemoryAgentBench/resolve/7ea066982b140a19337e17e60d45d4076e042faf/data/Test_Time_Learning-00000-of-00001.parquet",
+        "sha256": "5338753be48f925d03318eed66117286e3489025fabe050a547bd086cd7d79c0"
+      }
+    ]
+  },
+  "sde": {
+    "name": "SDE-Bench · 独立编码任务",
+    "n": 61,
+    "revision": "afcce15c1f608242e28e48832c301f39c5aed708",
+    "url": "https://github.com/hindsightai/hindsight-datasets/tree/afcce15c1f608242e28e48832c301f39c5aed708",
+    "files": []
+  }
+}

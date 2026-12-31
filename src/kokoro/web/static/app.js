@@ -284,6 +284,7 @@ async function refresh(poll=false){
     }
     const initial=!data;
     data=snapshot(next);
+    $("memoryPanel")?.syncMemory?.();
     data.checkedAt=Date.now();
     renderRestartCheck(data);
     if(initial){

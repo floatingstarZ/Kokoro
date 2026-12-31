@@ -1,0 +1,172 @@
+{
+  "memory-benchmarks": {
+    "source": "github",
+    "repo": "mem0ai/memory-benchmarks",
+    "revision": "4b61c5d31b9c668a12b4f5e78064248a02c82d2b",
+    "files": {
+      "results/platform/locomo_results.json": "36338fa6c1ca38bcf9e3fc33a5cbc3b6e53bdc4bafaeeaee0947cf13b5527911",
+      "README.md": "ed4ee055be417ca6896aab00b2ad62d4b3c67205ed32f496544803492faffae2",
+      "results/platform/locomo_top50_results.json": "b4bc12d41b9864aaac747a9b58d8609ba3a0d7780ea39857d5b87a83ef3dc45a",
+      "results/platform/longmemeval_results.json": "58bd6d8934a54d8cd568ef481bbd3e37270c2c74a5d59713b661d4c3ddb332a1",
+      "results/platform/longmemeval_top50_results.json": "8bbf06e4205dce1df9c2dff9a9ddf99074865ca40019e1c5a10f0d3a37b4275c"
+    }
+  },
+  "graphiti": {
+    "source": "github",
+    "repo": "getzep/graphiti",
+    "revision": "dddb835bc26cfe84eec5d9e83816bf904bf06f68",
+    "files": {
+      "graphiti_core/search/search_utils.py": "3739f7294bd9dc0462f2def389bbdebd2167f20d18d8501e62fea2a4f88f7e65",
+      "README.md": "c6d93e6dc509113f07deafd10eb03bf4ea7aa61075c7cdb67a41054b82bcde71"
+    }
+  },
+  "A-mem": {
+    "source": "github",
+    "repo": "WujiangXu/A-mem",
+    "revision": "f9a173dec325d84fcc97e7828775c7b241c33466",
+    "files": {
+      "memory_layer.py": "dd8f871da00a57a2218de63ba9792336dd5bf040ec4502beaea22739bd865d3c",
+      "README.md": "e0825d6e3ae360150d1996505d4084ebebdd497482f1acd8bbf7af99b8f29efd"
+    }
+  },
+  "LightMem": {
+    "source": "github",
+    "repo": "zjunlp/LightMem",
+    "revision": "80211869f55e9c2276a7e7f564356d6cb03b7d8c",
+    "files": {
+      "src/lightmem/factory/retriever/embeddingretriever/qdrant.py": "09704ee891894745c061ce522db34fbac43e7953a7336d5edf428246b443ab70",
+      "README.md": "15baa878856a0a612663005171c89a21a787ccccf2c513127f094895500224b3"
+    }
+  },
+  "SimpleMem": {
+    "source": "github",
+    "repo": "aiming-lab/SimpleMem",
+    "revision": "db80b6a7c591e0ea730a058e9f5fc4eb06572299",
+    "files": {
+      "simplemem/core/hybrid_retriever.py": "63d6a3522e8a4c5d3a073b5dbf8ac003844c37993bf16033bb5c9a3807db5381",
+      "README.md": "420cdf2a5c22d74354d11e7617fdd24a1ce60eeba8e0d21b51ed4442b7149001"
+    }
+  },
+  "hindsight": {
+    "source": "github",
+    "repo": "vectorize-io/hindsight",
+    "revision": "f96517530ee95852d5a47dcee320c6f61d1c493a",
+    "files": {
+      "hindsight-api-slim/hindsight_api/engine/search/fusion.py": "5db6743d61c20e2975b13dfd222abe6a7efda42397c09d1874aed2e1b28140b1",
+      "README.md": "62c0f1ee9f42c5fc97b8408c29d177f4639996e66fbf5e82fd19e667f99b530a"
+    }
+  },
+  "MemOS": {
+    "source": "github",
+    "repo": "MemTensor/MemOS",
+    "revision": "6c63b6eb8c0345c3075d00014899736b527d9073",
+    "files": {
+      "src/memos/memories/textual/tree_text_memory/retrieve/reranker.py": "408d35913ff5a137c07ef3cd1a21486a821c9f52e0cc5042ba93249a79b29fc8",
+      "README.md": "01ea4a4be61b7e4742c8411e2373f84d9383aa058f9f267845e52414c3480bcc"
+    }
+  },
+  "RAW-RAG": {
+    "source": "github",
+    "repo": "Litmeb/RAW-RAG",
+    "revision": "95639191e9547219b426710e50fe1a36235e26fc",
+    "files": {
+      "methods/EverCore/evaluation/src/adapters/evermemos/stage3_memory_retrivel.py": "5d93cac6d401f6dd513b8a4492e2239a0d063c7b28153e7d077a37378fb18263",
+      "scripts/paper/README.md": "aa5125fe4b42e9a82d7be029bd8fa33d9cfe324e66b417c7722ce6747c885e52",
+      "README.md": "34236f0dd07ea6d314da706ab59c41dae64474654a4bc670983b7c0171b31beb"
+    }
+  },
+  "MemoryAgentBench": {
+    "source": "hf",
+    "repo": "ai-hyz/MemoryAgentBench",
+    "revision": "7ea066982b140a19337e17e60d45d4076e042faf",
+    "files": {
+      "README.md": "5a9fd0dc2fbab5beb081eae40f24964ad1e47da75b9a7a01f0007791845b1580",
+      "data/Conflict_Resolution-00000-of-00001.parquet": "24d5c3f09ce0ce15625cb9f8a98f44f0d864ca6c94d7b4ad04eb697ca3a5ff45"
+    }
+  },
+  "kinmem-benchmark": {
+    "source": "hf",
+    "repo": "rdudov/kinmem-benchmark",
+    "revision": "8e966221db2f73fb46f8e0b018fedba3b258249e",
+    "files": {
+      "README.md": "84b93867807ece6a8561ab06b2d0cdcda851361560c7836807c89f327ce91925",
+      "en/messages.jsonl": "873ffb7a413f01ee390e42e86cf782bd585e396e072fa6cdd8d5540dc6b77401",
+      "en/questions.jsonl": "7f995b9b2bb9661d9b0142c517eaa909d214bfe913eb19c92abc17c634207358",
+      "hashes.sha256": "5adec06d3ebeecceb2b3e681f0c5032c066e9aff55d0b81388f75195769525b3"
+    }
+  },
+  "mini-lm": {
+    "source": "model",
+    "repo": "Xenova/all-MiniLM-L6-v2",
+    "revision": "751bff37182d3f1213fa05d7196b954e230abad9",
+    "files": {
+      "onnx/model_quantized.onnx": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
+      "tokenizer.json": "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0"
+    }
+  },
+  "dsh-twin-memory-retrieval-eval": {
+    "source": "hf",
+    "repo": "kabuda2004/dsh-twin-memory-retrieval-eval",
+    "revision": "b952de7b9c86432d9696138c7488ff2840c4b443",
+    "files": {
+      "README.md": "5413ee34a66452ee1f76f4113e03be58ca40a5e98ecaad0355dc7b272d11114f",
+      "data/corpus.jsonl": "319cf662f8811cbbe2415e2a0d984a625bfee5b6396ccf4c3e1133e9d3cff544",
+      "data/queries.jsonl": "37912e302cd6765b8ea15e8ec19b41e0d88b0e8509576f730f90b4c1bd8640e7",
+      "reports-baseline.json": "a19010a582c049c9682c5cf834bbc6de14976dd811ee4ea325ab852ac5d6173d",
+      "scripts/run_baseline.mjs": "458b08475c5d647c1e94dbeebdc57566cf0f424dac690e67186ec9e0e3a8e982"
+    }
+  },
+  "memory-sharing-benchmark": {
+    "source": "hf",
+    "repo": "Sowmith-tsr/memory-sharing-benchmark",
+    "revision": "bf64aab4de15c3305d41d939827988a646aec787",
+    "files": {
+      "NOTICE.md": "f541205e1da7fbcee17f641ac32dbaddca7dc6d7e7255b96e8f02289d52bd6a4",
+      "README.md": "9b1e75597054f8540acddadef09bad02f6dbfb4d03c616edeb19975704d5991c",
+      "RUBRIC.md": "2fedb6be075559a19c2bd061d902329cfda9bdb227d0ef18aa0e66bae646f4a8",
+      "facts.jsonl": "2420454193abc7f991a6e94af0e22e6f9847e1fad809c690bdca5a403a7cf0cd",
+      "human-checked.jsonl": "0cbbec824fa8987d8246b8b7484e1aa9011bf8e63d7efb631b7614071a5d933d"
+    }
+  },
+  "PersonaMem-v2": {
+    "source": "hf",
+    "repo": "bowen-upenn/PersonaMem-v2",
+    "revision": "ed956dea41521fc4499acbc63f966e0fd3c053ba",
+    "files": {
+      "README.md": "18b068b91e3bfc5615806ebf5c74b143b79cbce22d41e7e26df50bbf5cc7b98a",
+      "benchmark/text/benchmark.csv": "95f2a8a324aab7baf2af937feae12731369e2abf7cad5ab3e170594cb25a3e52",
+      "data/chat_history_32k/chat_history_250913_163134_persona199.json": "d856eb005b7070f2038b5ed4194e2d9345d7bee1976b4bc3c19476664af241cf",
+      "data/chat_history_32k/chat_history_250913_163134_persona23.json": "e2fcc999ca483a2269d47264b1f4fce9884d8f93b7efc50e9b386ea66952ef0d",
+      "data/chat_history_32k/chat_history_250913_163134_persona261.json": "d0d2cd1454f8d302f37847dd4001f94637ad5d618e99e08f40504fd6f6c0d856",
+      "data/chat_history_32k/chat_history_250913_163134_persona265.json": "428f41867f3b407c6ec4a6d2cfe2490fbe0fc2dfba77cd7eacc2d2b999453cde",
+      "data/chat_history_32k/chat_history_250913_163134_persona281.json": "e81c6092a428580f3a1978633dfadde1f4ac73c703d964b3fa902dd2438d006e",
+      "data/chat_history_32k/chat_history_250913_163134_persona298.json": "ae893ba2333431f731779232a0d23b14b3adbc9b7eff2bb458a312bdf83e9cb9",
+      "data/chat_history_32k/chat_history_250913_163134_persona377.json": "e0ec7524c4f2489469571bd1e8e41150a2eec35625f2f1ea5fc4ff7334df18ec",
+      "data/chat_history_32k/chat_history_250913_163134_persona589.json": "98e45d0e6225924a7970bc8b58ec17669b1be919edfca167611dcebea0923f10",
+      "data/chat_history_32k/chat_history_250913_163134_persona66.json": "73744bd77ced34dae4cd10ff4a258f52d89c7e62bb43c32bed6fac321bdd38ec",
+      "data/chat_history_32k/chat_history_250913_163134_persona692.json": "13d526bc5417c53fe89825e1dfe634dab73d9dcffce6971e2816a33869ea51ea",
+      "data/chat_history_32k/chat_history_250913_163134_persona697.json": "f8ca8d88c55baaf784db6f933e0e93e3bca9460c51ea9b7004b40ac07104ce65",
+      "data/chat_history_32k/chat_history_250913_163134_persona859.json": "2c7bbe4b57176f0fde3ca39dd47a8c09245374f1492c497cc9ed6ae637b7a2c1",
+      "data/chat_history_32k/chat_history_250913_163134_persona914.json": "07eb8af2938d34c8576988bb9d57ac5c3115a862807f4621f479a212aa82843f",
+      "data/chat_history_32k/chat_history_250913_163134_persona978.json": "f3df523ba9a67e71ab9c72bc4762f6550535f44f6765fdcba607aa6bb6aa8ce0"
+    }
+  },
+  "BEAM": {
+    "source": "hf",
+    "repo": "Mohammadta/BEAM",
+    "revision": "3205395e897e7318c7b094ef4e6047b9b82dbb03",
+    "files": {
+      "README.md": "30b9ff56f4ca52e4078754e91f5e8dd8cd73b1b1246a42a000f11ce6b940400d",
+      "data/100K-00000-of-00001.parquet": "c0519be25907005ba873c927c50877471d550873039d96c041554d0075a78ace"
+    }
+  },
+  "rerank": {
+    "source": "model",
+    "repo": "onnx-community/bge-reranker-v2-m3-ONNX",
+    "revision": "6f5ff65298512715a1e669753bc754d2bc8f367b",
+    "files": {
+      "tokenizer.json": "8bf8afbfd11306bd872018c53bfdf2e160a56f8edbcf49933324404791c148d3",
+      "onnx/model_quantized.onnx": "912fc1215c2dbff6499700534bd8d31253af01573861abbfc43afd1fab6cce5d"
+    }
+  }
+}

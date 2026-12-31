@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+umask 077
+cd "$(dirname "$0")"
+P="$(cd ../.. && pwd)"
+export PYTHONPATH="$P/benchmarks/filesearch:$P/benchmarks:$P" GIT_NO_LAZY_FETCH=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1
+# All supported foreground model launch paths consult the same live Weekly gate.
+# Historical scripts still replay offline. A stale bare invocation cannot start a model batch.
+case " $* " in
+  *" --run "*|*" --ru "*|*" --r "*)
+    case "${1##*/}" in
+      engine.py|grade.py)
+        cmd=${1##*/}; shift; set -- allowance.py "$cmd" "$@" ;;
+      locked.py)
+        shift
+        case "${1:-}" in
+          all|infer) set -- meter.py "$@" ;;
+          judge) set -- allowance.py locked.py "$@" ;;
+          *) echo 'Unsupported live stage' >&2; exit 2 ;;
+        esac ;;
+      allowance.py|meter.py)
+        cmd=${1##*/}; shift; set -- "$cmd" "$@" ;;
+      *) echo 'For a model run use the gated development or frozen launcher.' >&2; exit 2 ;;
+    esac ;;
+esac
+exec "$P/.kokoro/benchmarks/alignment/env/bin/python" -B "$@"

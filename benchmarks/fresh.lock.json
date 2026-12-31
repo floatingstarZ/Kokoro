@@ -1,0 +1,65 @@
+{
+  "artifacts": {
+    "LongMemOS": {
+      "repo": "LongmemOS/longmemos-benchmarks",
+      "revision": "7d0c4aa2474e70ca8c6d804bbd9e65b428905ef9",
+      "source": "github",
+      "files": {
+        "public-audit-kit/README.md": "c26f31f5fefc612bf534e8540fbc94531030734edd9cdd1484244a41f83a63bf",
+        "public-audit-kit/verify_public_kit.py": "f693816f0374960c6202d3cd2e0ce36fdbaf002cb36290375cebed83a0414673",
+        "public-audit-kit/longmemeval/FINAL_REPORT.sanitized.json": "975075b1efade00266c02fe1d52b47f6157f338b64fe51de22adbc3e1d05e790",
+        "public-audit-kit/longmemeval/RUN_LOCK.sanitized.json": "c88757cd439e44f37c4619d37359b8f850807ab4c79d3ac093523aebf16df4ae",
+        "public-audit-kit/longmemeval/predictions_and_judgments.sanitized.jsonl": "a025a651a7358e64f470d634eb13e113df6da937c9754c242fc14ea8bbbeb851"
+      }
+    },
+    "GrepMem": {
+      "repo": "limenlp/GrepMem",
+      "revision": "b7e3744c2f7489feac4060b379be6936960dc7bd",
+      "source": "github",
+      "files": {
+        "README.md": "c262feb4204f54a52732b2f79c779de9387c5a839af6903f241d7e5bc9bc862a",
+        "agents/common.py": "4076e7849bc71f8e83cc3f4fffcce4b603fcdd6c4647fb1d8fd75c4e26533c92"
+      }
+    }
+  },
+  "scores": {
+    "longmemos": {
+      "auditS": [
+        95.4,
+        477,
+        500
+      ],
+      "auditM": [
+        92.4,
+        462,
+        500
+      ]
+    },
+    "grepmem": {
+      "sAll": [
+        53.505018,
+        26,
+        48
+      ],
+      "sAny": [
+        89.647285,
+        43,
+        48
+      ],
+      "lAll": [
+        23.333333,
+        14,
+        60
+      ],
+      "lAny": [
+        33.333333,
+        20,
+        60
+      ]
+    }
+  },
+  "ranks": {
+    "longmemeval-s": "a6bd3b9e90de9b000f0206457aa38bfe0f8592dc997c641a21b6ecf6710e14b4",
+    "locomo": "c332f78d31e7dda8c000d7c428c2d778f6fb7e59d642424baee6973aa54f2987"
+  }
+}

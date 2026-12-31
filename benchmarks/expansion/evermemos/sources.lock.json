@@ -1,0 +1,144 @@
+{
+  "legacy": {
+    "repo": "EverMind-AI/EverOS",
+    "commit": "679f20ee5fdffb0283066dec50b6a80ef997832f",
+    "evaluation_tree": "96d7db9eb1aa70a903ce362c4da885a09558a305",
+    "sha256": {
+      "LICENSE": "348894226f41573907d120f8796c91c6951656459a98be955c7bc2ab8f73e0f2",
+      "NOTICE": "da8d928d925b16b99eee6adf33dcc7201ccd3ee95018a91b465d3f266ab37ed6",
+      "env.template": "dcd64a55cfb7b1bdbb524f446435bac29b4476f608476c1bddf34f7888b0e5ff",
+      "evaluation/README.md": "dfdf619391e33afec453866e132309f815bf774942e6f493deff14eeac2ddc78",
+      "evaluation/cli.py": "2184fbbfbebfca702e351dbdca831f4c347ed59e42d709feaf3fb7c9e7e2efd4",
+      "evaluation/config/datasets/longmemeval.yaml": "036b0e2db9aaf8215e98ebcf665a142f593c99bb0cfb2f6ddfbb0ee9424274ab",
+      "evaluation/config/prompts.yaml": "ba4f668e72c3fba74a58b8ee56064568fb9c6aae1441e4f0f7a8f5edba498ee9",
+      "evaluation/config/systems/evermemos.yaml": "fa9efebda339b72c982143e5896ec2415708fec7658d3a86001b83d76d46a734",
+      "evaluation/src/adapters/evermemos/config.py": "a5af98e3ddf1a487ff42a7581a234fcf4f0299578dfcd76e5c9510f07af97612",
+      "evaluation/src/adapters/evermemos/prompts/answer_prompts.py": "74e3affa1e7434f504fd88cb6a8aba3536774819e6bf54fbd44a8c0110179b50",
+      "evaluation/src/adapters/evermemos/prompts/multi_query_prompts.py": "8d8bcce9c74d43454dea9f01666f493fde29577312d66dcc052df5fd248f288b",
+      "evaluation/src/adapters/evermemos/prompts/refined_query_prompts.py": "47025e855ef0aed5f4a48cef4c0899f5fabd093e46566c61415730269fd04f74",
+      "evaluation/src/adapters/evermemos/prompts/sufficiency_check_prompts.py": "ca00426ff002f0e434b564114c712962fab2a26612bfef719e25e10967d12815",
+      "evaluation/src/adapters/evermemos/stage1_memcells_extraction.py": "b4d261db44d1e684127598e45b3e6b059a02d57a829a4ca8e75b34f8be78b529",
+      "evaluation/src/adapters/evermemos/stage2_index_building.py": "ef4aac3c31688136e59597b6e94cc8edbf4c50e7735e7518886b225ae1e45f27",
+      "evaluation/src/adapters/evermemos/stage3_memory_retrivel.py": "a4ceff8f3cde2a4706e87ebc4834730ba1d7fb497bd70c02e2ca461cf6f37786",
+      "evaluation/src/adapters/evermemos/stage4_response.py": "62f9eefc5f6f87fe431234a5af5a9631c04c4b1021b1674c6a15a0b0d0e337bd",
+      "evaluation/src/adapters/evermemos/tools/agentic_utils.py": "cc02afd6c697105ca73bcc2169029ca6423cf4c33383ad25f79e9cd46d88731e",
+      "evaluation/src/adapters/evermemos/tools/in_memory_cluster_storage.py": "58a3f89d4c58d4c1659a7c109bc36e017d45ad9591dbdefffbf083652d79c38b",
+      "evaluation/src/adapters/evermemos_adapter.py": "962f8e094f9184aff710802c02a78f709e9605b3c9565bee631ec8d941561a51",
+      "evaluation/src/converters/base.py": "e6f6e96ba46d360d28faac02d9a2acbe373cabe369f2ac284aeb27dfcd629aaa",
+      "evaluation/src/converters/longmemeval_converter.py": "de7583559512ac0b9c514ea9e4f17712a879ef7970f1505e0238635a4b8fead6",
+      "evaluation/src/core/data_models.py": "ff85234ba4284e92a532e1fe297798fcfca75d5ac53fb88c0d3f21df4506d19c",
+      "evaluation/src/core/loaders.py": "4e32dbaf62ca5d4656a64ab2c2beaa018865815ee2ff62319664698a0f89aaa4",
+      "evaluation/src/core/pipeline.py": "7309f5782a8f4f79dbcd33481e91f7041ec0d1d3155d4c0c543e2ac4b2e04582",
+      "evaluation/src/core/stages/add_stage.py": "c0f8d3e8357fe010e52d288b7128ceb5ef18fe7d462c875ba6a07b8c1bd1e0ab",
+      "evaluation/src/core/stages/answer_stage.py": "19f701c528a1b5eb04f10ee159cc1c50ae628ed0cb1af09e4cfa3116c4391ec0",
+      "evaluation/src/core/stages/evaluate_stage.py": "e2937efcfef39db97bd20c9faeb18c9e126a03625a355c523a0e8b454cd24143",
+      "evaluation/src/core/stages/search_stage.py": "b76b6d82e0617c7e04e27f572efeb1af5b7fc0272d347318b3fa38ab6189c177",
+      "evaluation/src/evaluators/llm_judge.py": "d837bd7cd02eaf564efd663df41b0da2a3ce87c34527dcb3ae85f56fea01b572",
+      "evaluation/src/utils/checkpoint.py": "2884b9b0fb2d34afb38b32f8efb5222f5917b48087233eb685f309b651d0ee5c",
+      "evaluation/src/utils/config.py": "18382be0c3d52f68c4a46e33b8166096f3f22d190928ab6dfb67d02c8263b875",
+      "pyproject.toml": "a3cea9153fef468e45ea654a31c1e12606b7e8de34b7c49368fa6bfdc6438dfd",
+      "src/agentic_layer/rerank_service.py": "a66f2cab5b0be89994d5879fc82b6c25e37f714acc11ca74786053d409eb242d",
+      "src/agentic_layer/rerank_vllm.py": "5ccf8fb3007ffd0d894861e02983dc36a341704420555c5c2895b2fab985bffe",
+      "src/agentic_layer/vectorize_base.py": "5513f23ca11b2eaed6a9cc84a055a44495fb84f43f50dc97ec31756755d67572",
+      "src/agentic_layer/vectorize_service.py": "048067f967a6726dfe9a58aacd71ebc6766726c32c4b38328cd30537545b20fb",
+      "src/agentic_layer/vectorize_vllm.py": "983e0dd38afe6186d4312565ac04430022e5694af30f9971de96df9689b76aa2",
+      "src/common_utils/datetime_utils.py": "96a2d62e5f04256e75e72a7f00e6fe75e384c1b5a5f2a46e06b6d1b62065050e",
+      "src/common_utils/language_utils.py": "a52b4e42948f3adf55836508b27252d19f10f5175de812e5723542ca87dc4ad3",
+      "src/common_utils/load_env.py": "0c30e1168b5d11019500040ec93a2673a7861f14d25c98c2df1153f87b338395",
+      "src/core/component/llm/tokenizer/tokenizer_factory.py": "4650ee1c66ff1520f88e5b91e2942f6f6b7a619cdc6c0a419518eec213de56ac",
+      "src/memory_layer/cluster_manager/manager.py": "1ebd2d255b5553616a8e8795a4f6d7b67dd3a2dc251e49d5cde4692082519fa6",
+      "src/memory_layer/llm/llm_provider.py": "b1b6b0d0433ab2e1cba8d4d6b8f82f2f925a284747649c837cbb21cb877a739c",
+      "src/memory_layer/llm/openai_provider.py": "e99db91cea154f627886605fe428760b92b3cb43ec9ff02d8b5e36ef433b925e",
+      "src/memory_layer/memcell_extractor/conv_memcell_extractor.py": "84f646f2af0e38ecc489654ee6cf2ace20475b3374b22cda8f47013b9ac5d1aa",
+      "src/memory_layer/memory_extractor/episode_memory_extractor.py": "4e69e8daa906f5fb19017a512422f085659f1721cc94a44670f08f698786dad7",
+      "src/memory_layer/memory_extractor/event_log_extractor.py": "19110ce781a45e8c79eeda0221acca994fe527e99f04c512b3567f6064686dd4",
+      "src/memory_layer/prompts/__init__.py": "718a360e502b099c7ccdb2b25d37272ed6facb86d2f9ed4d02c2fb89ea989521",
+      "src/memory_layer/prompts/en/__init__.py": "32df8b8417cd79db50bf5642af3539908a492d25888b49942306887baea68bb2",
+      "src/memory_layer/prompts/en/conv_prompts.py": "e4ef16b28cb1aac5456e824800e82dd362835fb659c94c6497fb637522625bc6",
+      "src/memory_layer/prompts/en/episode_mem_prompts.py": "be5a1e8aaec2184664061416c1f61a454698fb3f66d5b8838e3fa2ce5b5e0fb0",
+      "src/memory_layer/prompts/en/event_log_prompts.py": "81aa97b61b2b86ce6416165483d4200c253bccbe5862da52619b41e9513f00b4",
+      "uv.lock": "41b6314d6b445be1a6378e9bd7b072eeb7b557af47539361470f3d483ce381e0"
+    }
+  },
+  "raw_rag": {
+    "repo": "Litmeb/RAW-RAG",
+    "commit": "95639191e9547219b426710e50fe1a36235e26fc",
+    "sha256": {
+      "methods/EverCore/evaluation/config/systems/evermemos.yaml": "d4e560e446b86cdc9328ea9fcf733e61049ed83f750effa6a197b59b86fc7ba2",
+      "methods/EverCore/evaluation/src/adapters/evermemos/stage3_memory_retrivel.py": "5d93cac6d401f6dd513b8a4492e2239a0d063c7b28153e7d077a37378fb18263",
+      "methods/EverCore/evaluation/src/adapters/evermemos_adapter.py": "52430027950cdd8838d85a019b640e45a34796756fe8300940d6936bba288021",
+      "methods/EverCore/evaluation/src/adapters/rag_adapter.py": "997c35db93feea77eed897b3d5640bd9cd6f114da40bff5128efae65a6466637",
+      "methods/EverCore/evaluation/src/converters/longmemeval_converter.py": "55218433c8e11b87d73822f12d80dbf055c1da4f7c1adae9f7a1efdf885e040b",
+      "methods/EverCore/evaluation/src/core/loaders.py": "8bfe67fa3dcd47b2521c3f8d80d34967b47510b50aa7708f8612895841222e41",
+      "methods/EverCore/evaluation/src/core/stages/answer_stage.py": "fc31e9603685783fdffe2b36a9e5551431184d2c46027b40353d92af6b0ae9c0",
+      "methods/EverCore/evaluation/src/core/stages/search_stage.py": "9549a8eeab6d75601db6a164f2a994948f71b052849551ce81a674b030208e55",
+      "scripts/paper/README.md": "aa5125fe4b42e9a82d7be029bd8fa33d9cfe324e66b417c7722ce6747c885e52",
+      "scripts/paper/conditions.json": "0b0cf6ae015d4c6f6b5ce369595a7f1c6231216e79f69d035420fe94c2f2231b",
+      "scripts/paper/configs/datasets/longmemeval.yaml": "32f0e945caea1976f2c59d9775083dc0d48ee022a87de99fbdeec0ac25a860d9",
+      "scripts/paper/configs/systems/qwen3-gpt41mini.yaml": "1a3a1d8f13d5a33bd58028eb834027010390f01cfd8457a45c07a11ab0f9ce76",
+      "scripts/paper/configs/systems/textemb3-gpt41mini.yaml": "0f2d63aee040103342aa86b5e3d6f4b66a46a631200a8297f3b20c4569f87f56"
+    }
+  },
+  "dataset": {
+    "repo": "xiaowu0162/longmemeval-cleaned",
+    "revision": "98d7416c24c778c2fee6e6f3006e7a073259d48f",
+    "file": "longmemeval_s_cleaned.json",
+    "bytes": 277383467,
+    "sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442"
+  },
+  "papers": {
+    "acl.pdf": {
+      "url": "https://aclanthology.org/2026.acl-long.2125.pdf",
+      "sha256": "877b87f79391f64c07a6e4a9b7c9e6cb803c15329e6f1018d2f7f6afe3f34b49"
+    },
+    "raw-rag.pdf": {
+      "url": "https://arxiv.org/pdf/2610.30755v1",
+      "sha256": "7e5d208d9af9a44f3ad1e65b57576e0ddb9855330e16340c5d0063193366a042"
+    }
+  },
+  "published_results": {
+    "repo": "EverMind-AI/EverMemOS_Eval_Results",
+    "revision": "6bb494b70eed6990ecb34e7fc9e3544b87f2b54a",
+    "directories": [
+      "locomo-evermemos-full",
+      "locomo-mem0-full",
+      "locomo-memos-full",
+      "locomo-memu-full",
+      "locomo-zep-full"
+    ]
+  },
+  "candidate_weights_metadata_only": [
+    {
+      "repo": "Qwen/Qwen3-Embedding-4B",
+      "revision": "5cf2132abc99cad020ac570b19d031efec650f2b",
+      "safetensors": {
+        "model-00001-of-00002.safetensors": {
+          "bytes": 4965826464,
+          "sha256": "e70bfe3c970523fb7ef4eddffed2254ce3f1e7150c3de2af4342de129dd756f8"
+        },
+        "model-00002-of-00002.safetensors": {
+          "bytes": 3077765624,
+          "sha256": "ed1b87c8e9eb7e535a1a155e4fd00d9f4dba80e58a6db48a4c9f82cede7079c1"
+        }
+      }
+    },
+    {
+      "repo": "Qwen/Qwen3-Reranker-4B",
+      "revision": "f16fc5d5d2b9b1d0db8280929242745d79794ef5",
+      "safetensors": {
+        "model-00001-of-00002.safetensors": {
+          "bytes": 4058781760,
+          "sha256": "cf2e87cbf71fa628961532232e04dd6c19702a0a057f5e2aff95ea1aca4fd488"
+        },
+        "model-00002-of-00002.safetensors": {
+          "bytes": 3984833200,
+          "sha256": "78946d22b7f6456ea7a5358dbdf3982de36c5bac1f166a5fd58e18e31db8048a"
+        }
+      }
+    }
+  ],
+  "mini700_long": {
+    "blind.json": "536ed64387cb61053e548c34f17bf2a69dd1aee65057f9f662a32cd184f56d7b",
+    "history.json": "a7826f28665fd568622847605a24636332d491b2774b0d779ff138d37dea8e36"
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "memora": {
+    "repo": "microsoft/Memora",
+    "revision": "dec3f8f2444eace7004fc084abe1be9f3d88270e",
+    "archive_sha256": "8884d76475c46fac575c0e23ef44f8751538ec28b7871201420c92d5e8f95aa2",
+    "files": {
+      "README.md": "4b07d0afdab8cdb381c5fb7b860ffd30fd0e87e9895e97733cd2311a3b238fad",
+      "LICENSE": "54f49f6e7954b1488f173619aa17ccbb3fbece090ebaacdbc0d824e523a71292",
+      "requirements.txt": "997e57f11c2b404097cd671fc168a977ad00619ff3e0d4f26dda24d03ca806a7",
+      "app/longmemeval/README.md": "2c75d218a7516b6f2caef907c9c6487c95b6a407e3dc51e63f22535281add66b",
+      "app/longmemeval/run_memora.py": "4a6f2d44bf53c4505e5372e774a14fbf5bd9e814f711bee296f90979bbfe41a0",
+      "app/longmemeval/run.sh": "e5b88ab4bd6978e058adad07280c331e31778c4c00ef8081acc44a2c66215638",
+      "app/longmemeval/conf/config.yaml": "4db2b6a73f11530142a933c1052f87d1973a7f70d901218e550c842894e444c4",
+      "app/longmemeval/providers/memora/add.py": "a212ef3dce4972bd077c5e1ad68d27a4f99f96492c56cd3fc224d921c147c60e",
+      "app/longmemeval/providers/memora/search.py": "75d82ac8244b08916830e029bc13b2726bdfb7f296dd6b78b751c09feb8c46d4",
+      "app/longmemeval/prompts.py": "56f42a9d8b1f7351d5cd3e73ab5a095ed38761010927ad0c77249ef2d23698c8",
+      "app/longmemeval/evals.py": "25d88e229df20114c893b54b64c541f29b3b0c2f4ebacaa63949eb9388746ac9",
+      "app/longmemeval/metrics/utils.py": "ca7f5377421c1d0c19d1d75e43a0353c34a193d32f276a4e3dd7609fc39fc99a",
+      "src/memora/memora_client.py": "1fae904414bbb6cfdf3d3a6b6ee5071c1027c3a6e8b1059d7084c0e00a873f9c",
+      "src/memora/retriever/prompted_policy_retriever.py": "8b6cc72ceecde19e725f11318b64a2298e2d9cc435109eb048b74dca920d7c1c",
+      "src/memora/retriever/local_policy_retriever.py": "48ea9b592b1c42c93d991060902bcc7b826e025d13d51a467d14efb2b311763e",
+      "src/memora/core/memory.py": "65c2e79e4cb475169f657960c600026a6d7ee15739df88102a11205ffc244a85",
+      "src/memora/core/memory_entry.py": "7e7ea09d6e8957ca38afb38c4e4e96b75d12eb5208566b6321152c2b10d83a36",
+      "src/memora/core/local_memory_store.py": "25719dc8d14b0fe904d36b0deee8c528a4d5b732de2a1c734d06a9bfc6b539e0",
+      "src/memora/builder/chat_memory_builder.py": "2605ce02f4ad0a65ed97d884cdef80cd0295ed5abd2c280c9f29e1bb608ca6af",
+      "src/memora/builder/memory_builder.py": "30c47ce4487c37ad1179f35c5a581427913a5eb9c2af4efdf5527d1caf484924",
+      "src/memora/utils/llm.py": "fe6128034c82b18af7559551e84d61d3b10693199b46d752bf9bc12d34a34cc8",
+      "src/memora/utils/embedding.py": "fd28c505dcd1b5f091e1dad584c3846edefabd3f32df732cf2328798778a6fcd",
+      "src/memora/utils/memory.py": "aa177d12222d3406e6ecc5d55fddc34347b7baeb3c5d3878fb8c6e586919c0b4",
+      "src/memora/db_clients/chromadb_client.py": "7327bb3badd5f9b66c9c8cf5c89cf965706a64c6130a7013abcbad2edc91785a",
+      "src/memora/core/local_client.py": "bacdbbe9af95483b3c59e94eceda2c4acf91ad1655f55692c75c201ce8a1810f",
+      "src/memora/db_clients/factory.py": "5bf0d5c1d9253473070120a06955a986a6ac78ef5fa12c3e135ce0e19cab68db",
+      "src/memora/utils/misc.py": "102a046fbea812a1fdad8ba56ad9830fa36ca4650077ccfc4f2efac371585add"
+    }
+  },
+  "rawrag": {
+    "repo": "Litmeb/RAW-RAG",
+    "revision": "95639191e9547219b426710e50fe1a36235e26fc",
+    "archive_sha256": "4eea4762cd97268d10680fc6a18c9f7b1e905c65a587570cc57b273b37d3aebb",
+    "files": {
+      "README.md": "34236f0dd07ea6d314da706ab59c41dae64474654a4bc670983b7c0171b31beb",
+      "scripts/paper/conditions.json": "0b0cf6ae015d4c6f6b5ce369595a7f1c6231216e79f69d035420fe94c2f2231b",
+      "scripts/paper/configs/systems/textemb3-gpt41mini.yaml": "0f2d63aee040103342aa86b5e3d6f4b66a46a631200a8297f3b20c4569f87f56",
+      "scripts/paper/configs/datasets/longmemeval.yaml": "32f0e945caea1976f2c59d9775083dc0d48ee022a87de99fbdeec0ac25a860d9",
+      "methods/EverCore/evaluation/config/systems/memora.yaml": "76a753009446408bd4ca1d7fcc45c1911903627565bacc27cb4b0ae07c4d5a36",
+      "methods/EverCore/evaluation/src/adapters/memora_adapter.py": "0ba4bfd3adba511f8137262db2f5f4df43f28af731fe354e73831147827db8f1",
+      "methods/EverCore/evaluation/src/adapters/online_base.py": "e22788004c10792c605fd6be06e014971a8982b44ecde3b589cabbf185b38d35"
+    }
+  },
+  "papers": {
+    "2602.03315v1": "df3f59dd4ecc8a591f65ee19ccaa57085e3eba55c4fb73aa699855ae86446045",
+    "2602.03315v2": "c6f1b9381bff11a05b24a5dad6d3a88d200c85e564c364e5813aa1493c1ad760",
+    "2610.30755v1": "7e5d208d9af9a44f3ad1e65b57576e0ddb9855330e16340c5d0063193366a042"
+  },
+  "cleaned": {
+    "source": "hf",
+    "repo": "xiaowu0162/longmemeval-cleaned",
+    "revision": "98d7416c24c778c2fee6e6f3006e7a073259d48f",
+    "files": {
+      "README.md": "fe31783d4e5d132681a25e4192e85def8edd214094939879f5283818c0a4a3e0",
+      "longmemeval_s_cleaned.json": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442"
+    },
+    "harness": "https://github.com/xiaowu0162/LongMemEval/tree/9e0b455f4ef0e2ab8f2e582289761153549043fc"
+  },
+  "official_evaluator": {
+    "repo": "xiaowu0162/LongMemEval",
+    "revision": "9e0b455f4ef0e2ab8f2e582289761153549043fc",
+    "files": {
+      "src/evaluation/evaluate_qa.py": "ecce9c4c79dc89d99534ac17b383a5cbb5b9f0c69ee98adaf0684742e3d95251",
+      "README.md": "c4ff45676683d9e2f7cf7d9099d26426f14635ec110dbb1da818d1019a142573"
+    }
+  },
+  "mini700": {
+    "repo": "hindsightai/agent-memory-benchmark",
+    "revision": "9905feb48f7f0a820629ac06a88b75ecfef77b7f",
+    "files": {
+      "data/longmemeval/s/documents.json.gz": "429c949738911ad887e89756d68b40da66c81c82367ca6c59f66ef746b5c1a13",
+      "long/blind.json": "536ed64387cb61053e548c34f17bf2a69dd1aee65057f9f662a32cd184f56d7b",
+      "long/history.json": "a7826f28665fd568622847605a24636332d491b2774b0d779ff138d37dea8e36"
+    }
+  }
+}

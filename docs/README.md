@@ -178,3 +178,7 @@ v0.11.0 从 `22535d5` 起支持在侧栏[跨 Agent 查看最新回复](v0.11.0/g
 2026-12-24 · [联想超时、本地检索与跨平台验证](v0.17.0/README.md#2026-12-24--联想超时与本地检索)
 
 2026-12-28 · [Web 实验配置速查 · 60 个字段、可选值和 Clean 默认值](v0.17.0/web-profile-reference.md)
+
+2026-12-28 · [v0.18.0 Luna 记忆工作区、候选反馈与回退](v0.18.0/README.md) · [交互时序和 34 题账本](v0.18.0/memory-workspace.html) · [统一判分和逐题差异](v0.18.0/benchmark.md) · [实验 003 复现](../experiments/003_luna_memory/README.md)
+
+- [v0.00.0 · kokoro-memory 独立研究分支与本地研究库](v0.00.0/README.md)

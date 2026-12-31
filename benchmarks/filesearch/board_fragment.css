@@ -1,0 +1,178 @@
+#fsBoard {
+  --fc-accent: #5046cf;
+  --fc-deep: #222b46;
+  --fc-dim: #5e6c83;
+  --fc-bg: #f8f9fe;
+  --fc-line: #e2e6f0;
+  --fc-up: #006853;
+  --fc-down: #ad402c;
+  color: var(--fc-deep);
+  font-variant-numeric: tabular-nums;
+  padding: 24px 0 50px;
+}
+#fsBoard [hidden] { display:none !important }
+#fsBoard a {color:var(--fc-accent);font-weight:550;text-decoration:none}
+#fsBoard a:hover {text-decoration:underline;text-underline-offset:3px}
+#fsBoard :is(h1,h2,h3,p,pre,ol) {margin:0}
+#fsBoard h1 {font-size:clamp(24px,2.1vw,32px);letter-spacing:-.5px;line-height:1.35}
+#fsBoard h2 {font-size:17px;letter-spacing:-.18px}
+#fsBoard h3 {font-size:15px;margin:6px 0 8px}
+#fsBoard p {line-height:1.75}
+#fsBoard .fsTop,#fsBoard .fsBar,#fsBoard .fsControls,#fsBoard .fsSamples,#fsBoard .fsSampleBar {
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
+}
+#fsBoard .fsTop {margin-bottom:19px}
+#fsBoard .fsTop p {font-size:13px;color:var(--fc-dim);margin-top:5px}
+#fsBoard .fsControls {gap:8px;justify-content:flex-start}
+#fsBoard .fsControls :is(a,button),#fsBoard select {
+  cursor:pointer;display:inline-flex;align-items:center;gap:7px;border-radius:7px;font-size:13px;
+  font-weight:570;background:white;color:#35415d;border:1px solid #dce1ef;padding:8px 12px;line-height:1.35;
+}
+#fsBoard .fsControls :is(a,button):hover {border-color:var(--fc-accent);text-decoration:none}
+#fsBoard .fsControls a:last-child {background:var(--fc-accent);color:white;border-color:var(--fc-accent)}
+#fsBoard .fsControls a:last-child:hover {background:#4338af}
+#fsBoard .fsSampleBar {border-bottom:1px solid var(--fc-line);margin-bottom:16px}
+#fsBoard .fsJump {display:flex;gap:4px 16px;align-items:center;flex-wrap:wrap;padding:5px 0}
+#fsBoard .fsJump a {font-size:13px;line-height:2;color:#465477}
+#fsBoard .fsJump a:hover {color:var(--fc-accent)}
+#fsBoard [id] {scroll-margin-top:116px}
+#fsBoard .fsSamples {gap:24px;justify-content:flex-start}
+#fsBoard .fsSamples a {line-height:36px;color:var(--fc-dim);border-bottom:3px solid transparent;font-weight:600}
+#fsBoard .fsSamples [aria-current] {color:var(--fc-accent);border-color:var(--fc-accent)}
+#fsBoard .fsSamples small {margin-left:6px;font-size:12px;opacity:.9}
+#fsBoard .fsStory {padding:10px 0 18px}
+#fsBoard .fsStory>p {font-size:13px;color:var(--fc-dim)}
+#fsBoard .fsStory b {font-size:16px;line-height:1.7}
+#fsBoard .fsMark b {color:var(--fc-accent)}
+#fsBoard .fsBox {background:white;border-radius:12px;border:1px solid var(--fc-line);margin-bottom:16px;overflow:hidden}
+#fsBoard .fsBar {padding:15px 19px;border-bottom:1px solid var(--fc-line)}
+#fsBoard .fsBar :is(label,span) {font-size:13px;color:var(--fc-dim)}
+#fsBoard .fsBar label {max-width:100%;display:flex;align-items:center;gap:8px}
+#fsBoard .fsBar select {min-width:0;max-width:100%;padding:7px 9px}
+#fsBoard .fsX {max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;isolation:isolate}
+#fsBoard table {border-collapse:separate;border-spacing:0;background:white;width:100%;text-align:right;white-space:nowrap}
+#fsBoard :is(td, th) {border:0;border-bottom:1px solid #ebedf5;padding:11px 16px;color:#27334e;background:white;font-size:14px;
+  text-align:right;height:auto;min-width:76px;line-height:1.45;vertical-align:middle;}
+#fsBoard thead {position:static}
+#fsBoard thead th {background:var(--fc-bg);font-size:12px;color:#42516d;font-weight:650;vertical-align:bottom}
+#fsBoard tr>th:first-child {text-align:left;position:sticky;left:0;width:auto;min-width:168px;border-right:1px solid #ebedf5;z-index:2}
+#fsBoard tbody th {font-weight:560}
+#fsBoard th a {font-weight:500}
+#fsBoard :is(th,td) small {margin:3px 0 0;display:block;line-height:1.4;color:var(--fc-dim);font-weight:450;font-size:11px}
+#fsBoard small a {color:#54628c}
+#fsBoard .fsMatrix td {font-size:15px}
+#fsBoard .fsMatrix th[scope=col] {font-size:12.5px}
+#fsBoard .fsMatrix .fsCore {background:#f7f6ff;color:var(--fc-accent);font-weight:690}
+#fsBoard .fsMatrix td.fsCore {font-size:17px}
+#fsBoard .fsMatrix [data-fs-suite=meme],#fsBoard .fsMatrix td:nth-child(8) {border-left:2px solid #e6e8f2}
+#fsBoard .fsMatrix .fsNA {color:#81899c;font-weight:440}
+#fsBoard .fsMark :is(th,td) {background:#f0efff;font-weight:640}
+#fsBoard .fsMark>th:first-child {box-shadow:inset 3px 0 0 var(--fc-accent)}
+#fsBoard tbody tr:hover :is(th,td) {background:#f6f8ff}
+#fsBoard .fsSub,#fsBoard details>.fsText {padding:12px 18px;font-size:13px;color:var(--fc-dim)}
+#fsBoard .fsSub+.fsSub {padding-top:0}
+#fsBoard details {padding:0}
+#fsBoard details summary {display:list-item;padding:16px 18px;cursor:pointer;font-weight:620;font-size:15px;color:#2a3557}
+#fsBoard details[open]>summary {border-bottom:1px solid var(--fc-line)}
+#fsBoard details summary::marker {color:var(--fc-accent)}
+#fsBoard .fsPos {--fsSign:var(--fc-up)}
+#fsBoard .fsNeg {--fsSign:var(--fc-down)}
+#fsBoard .fsD {color:var(--fsSign, var(--fc-dim));font-weight:690;font-size:15px}
+#fsBoard .fsDelta thead th:nth-child(2){text-align:center}
+#fsBoard .fsDelta tr:first-child th {font-weight:720}
+#fsBoard .fsDelta tr:first-child > * {background:#f8f9fc}
+#fsBoard .fsChart {width:29%;min-width:165px}
+#fsBoard .fsGauge {display:block;position:relative;min-height:14px;background:#f1f3f8;border-radius:3px}
+#fsBoard .fsGauge::after {position:absolute;left:50%;top:-3px;height:20px;content:"";width:1px;background:#a1a9c1}
+#fsBoard .fsGauge i {position:absolute;top:1px;bottom:1px;background:var(--fsSign);opacity:.79;border-radius:2px}
+#fsBoard .fsCards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding:18px 20px}
+#fsBoard .fsCards>div {min-width:0;font-size:14px}
+#fsBoard .fsCards p {color:#435371;margin:8px 0;font-size:14px}
+#fsBoard .fsCards code {color:#3e4281;overflow-wrap:anywhere;font-size:.96em}
+#fsBoard pre {font:13px/1.55 ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+  color:#334169;padding:15px;background:#f5f7fc;white-space:pre;overflow:auto;border:1px solid var(--fc-line);border-radius:8px}
+#fsBoard .fsCards ul {padding-left:20px;margin:6px 0}
+#fsBoard .fsCards li {margin:8px 0}
+#fsBoard .fsKey {font-size:11px;letter-spacing:.7px;font-weight:650;color:var(--fc-accent)}
+#fsBoard .fsLinks {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px;padding:0 18px 15px}
+#fsBoard .fsLinks p {font-size:13px;border-bottom:1px solid var(--fc-line);padding:12px 0;scroll-margin-top:28px}
+#fsBoard .fsLinks b {display:block;font-size:14px;margin-bottom:3px}
+#fsBoard .fsHash {font:12px ui-monospace,monospace;overflow-wrap:anywhere}
+#fsBoard .fsNote {font-size:12px;color:var(--fc-dim);line-height:1.7}
+@media(max-width:850px) {
+  #fsBoard .fsCards,#fsBoard .fsLinks {grid-template-columns:1fr}
+  #fsBoard .fsSamples {gap:13px}
+  #fsBoard .fsSamples a {font-size:13px;line-height:32px}
+  #fsBoard .fsSamples small {font-size:10px;margin-left:4px}
+  #fsBoard .fsSampleBar>span {display:none}
+  #fsBoard tr>th:first-child {min-width:132px;max-width:154px;white-space:normal;line-height:1.45}
+  #fsBoard :is(td,th) {padding:10px;font-size:13px}
+  #fsBoard .fsBar {padding:13px}
+  #fsBoard .fsBox {border-radius:9px}
+  #fsBoard .fsBar span {font-size:12px}
+  #fsBoard .fsBar label {width:100%;white-space:nowrap}
+  #fsBoard .fsBar select {flex:1}
+  #fsBoard .fsCards {padding:14px;gap:12px}
+  #fsBoard .fsSub {padding:10px 13px}
+}
+@media(max-width:410px) {
+  #fsBoard .fsSamples {gap:10px}
+  #fsBoard .fsSamples a {font-size:12px}
+  #fsBoard .fsSamples small {display:none}
+  #fsBoard .fsControls :is(a,button) {padding:7px 10px}
+}
+@media print {
+  body:has(#fsBoard:not([hidden])) :is(header,footer,.fsControls,.fsSampleBar) {display:none!important}
+  body:has(#fsBoard:not([hidden])) .wrap {width:100%;margin:auto}
+  #fsBoard :is(td,th,small,.fsMatrix td,.fsMatrix th,.fsMatrix th[scope=col],.fsMatrix td.fsCore) {font-size:7pt!important;padding:4px;min-width:0!important;position:static!important}
+  #fsBoard .fsX {overflow:visible}
+  #fsBoard tr>th:first-child {white-space:normal}
+  #fsBoard .fsBox {border:0;break-inside:avoid}
+  #fsBoard .fsBox:not([open]):is(details) {display:none}
+  #fsBoard .fsMatrix .fsCore {color:inherit}
+  @page {size:A4 landscape;margin:10mm}
+}
+#fsBoard blockquote {margin:7px 0 12px;background:#f7f8fe;border-left:3px solid #bcb7ef;padding:10px 13px;color:#303d5a;line-height:1.58;font-size:14px;overflow-wrap:anywhere}
+#fsBoard .fsCards .fsX {border:1px solid var(--fc-line);border-radius:8px}
+#fsBoard .fsCards .fsX :is(td,th) {font-size:13px;min-width:65px;padding:7px 10px}
+#fsBoard .fsCards .fsX th:first-child {width:100%}
+#fsBoard .fsCards .fsNote {font-size:12px;color:var(--fc-dim)}
+#fsBoard summary:hover,#fsBoard a:focus-visible {color:var(--fc-accent)}
+#fsBoard :focus-visible {outline:2px solid var(--fc-accent);outline-offset:-2px}
+#fsBoard small.fsDistribution{white-space:normal;min-width:165px;max-width:330px;text-align:left;margin:0}
+#fsBoard .fsCards details{border-top:1px solid var(--fc-line);margin-top:12px}
+#fsBoard .fsCards details summary{padding:12px 0;font-size:14px;color:var(--fc-accent)}
+
+#fsBoard .fsPlotGrid {display:grid;grid-template-columns:minmax(0,1fr) 310px;align-items:stretch;gap:22px;padding:20px 20px 0}
+#fsBoard .fsPlotLeft {min-width:0}
+#fsBoard .fsPlot svg {display:block;width:100%;height:300px;font-size:12px;font-family:inherit;stroke:none;stroke-width:1}
+#fsBoard .fsPlot select {appearance:auto;padding-right:5px}
+#fsBoard .fsBox>summary+p:not([class]) {padding:12px 18px 0}
+#fsBoard .fsPlot g[role=button] {cursor:pointer;outline:none}
+#fsBoard .fsPlot g[role=button]:hover circle:first-of-type,
+#fsBoard .fsPlot g[role=button]:focus-visible circle:first-of-type {stroke:var(--fc-deep);stroke-width:1.8}
+#fsBoard .fsLegend,#fsBoard .fsAxes {display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap}
+#fsBoard .fsLegend {padding:0 0 4px 42px;font-size:12px;font-weight:600}
+#fsBoard .fsLegend span:first-child {color:#16645f}
+#fsBoard .fsLegend span:nth-child(2) {color:#5144ce}
+#fsBoard .fsLegend span:last-child {color:#a3530a}
+#fsBoard .fsPlotDetail {padding:15px 16px;border:1px solid var(--fc-line);background:var(--fc-bg);border-radius:10px}
+#fsBoard .fsPlotDetail label {display:flex;white-space:nowrap;gap:10px;align-items:center;font-size:13px;color:var(--fc-dim)}
+#fsBoard .fsPlotDetail select {min-width:0;width:100%;padding:7px 9px;border:1px solid #d9dfed;border-radius:7px;color:var(--fc-deep);background:white}
+#fsBoard [data-fs-dot-detail]>div {display:flex;align-items:baseline;gap:12px;padding:12px 0;color:var(--fc-dim);font-size:13px}
+#fsBoard [data-fs-dot-detail] b {font-size:29px;line-height:1.2;color:var(--fc-accent);letter-spacing:-.5px}
+#fsBoard [data-fs-dot-detail] dl {display:grid;grid-template-columns:1fr auto;gap:10px 4px;margin:0;padding-top:12px;border-top:1px solid #dfe4f0;font-size:13px;line-height:1.5}
+#fsBoard [data-fs-dot-detail] dt {color:var(--fc-dim)}
+#fsBoard [data-fs-dot-detail] dd {margin:0;text-align:right;font-weight:600}
+@media (max-width:900px) {
+  #fsBoard .fsPlotGrid {grid-template-columns:minmax(0,1fr);gap:14px;padding:16px 12px 0}
+  #fsBoard .fsLegend {padding-left:5px;gap:7px 12px}
+  #fsBoard .fsPlot .fsBar {align-items:stretch;flex-direction:column}
+  #fsBoard .fsPlot .fsAxes {flex-direction:column;align-items:stretch}
+  #fsBoard .fsPlot .fsAxes select {flex:1;width:0}
+  #fsBoard .fsPlot svg {height:265px;font-size:11px}
+}
+@media print {
+  #fsBoard .fsPlotGrid {display:block}
+  #fsBoard .fsPlotDetail {display:none}
+}

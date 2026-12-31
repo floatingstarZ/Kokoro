@@ -53,48 +53,271 @@ function memoryRow(a){
     <button class="agent" data-memory="${esc(a.sid)}" aria-label="查看 ${esc(a.name)} 的记忆助手">
       <span class="avatar">${icon("memoryIcon")}</span>
       <span class="identity"><b>${esc(a.name)}-记忆</b>
-      <small><span>记忆助手</span>Luna · low</small></span>${icon("chevron")}</button>
+      <small><span>记忆助手</span>查看记录</small></span>${icon("chevron")}</button>
   </div></div>`;
 }
 
+function libraryHints(e){
+  return e.library || e.packets?.find(p=>p.revision===0)?.items?.[0]?.library || [];
+}
+function explicitReads(e){
+  const r=e.reads||{};
+  const hits=[["编号",r.number],["关键词",r.keyword],["研究库",r.library],["Hindsight",r.hindsight],["Reflect",r.reflect]]
+    .filter(([,n])=>n>0).map(([label,n])=>label+" "+n+" 次");
+  return hits.length?'<p class="readHits">主动查到 · '+esc(hits.join(" · "))+'</p>':"";
+}
+function libraryCard(e){
+  const labels={checkout:"工作树",paper:"论文",repo:"仓库",symbol:"源码",code:"本地实现",journal:"研究记录"};
+  const hints=libraryHints(e);
+  if(!hints.length)return "";
+  return '<section class="memPacket researchHints"><strong>研究库 · 独立参考</strong>'+hints.map(item=>{
+    const ref=String(item.ref||"");
+    const local=/^Notes\/[\w./-]+\.md$/.test(ref)&&!ref.includes("..");
+    const url=local?"http://127.0.0.1:8792/"+ref:/^https:\/\/github\.com\//.test(ref)?ref:null;
+    const source=url?'<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">查看出处 ↗</a>':esc(ref);
+    return '<div class="memItem"><small>'+esc(labels[item.kind]||"参考")+' · '+source+
+      '</small><div><b>'+esc(item.title)+'</b></div><p>'+esc(item.note)+'</p></div>';
+  }).join("")+'</section>';
+}
+function workspaceEntry(e,first){
+  const state={pending:"Luna 复核中",ready:"待本轮工具返回",offered:"已提示修订",local:"本地检索",
+    late:"本轮已结束 · 未提示修订",superseded:"已被新请求替代",failed:"复核失败",silent:"Luna 未选取",same:"沿用本地候选",expired:"已过期"};
+  const ratings={helpful:"有帮助",neutral:"中性",harmful:"误导",unknown:"尚不确定"};
+  const words=e.packets.map(p=>{
+    const label=p.revision===0?"本地候选":p.offered?"Luna 修订 · 已提示":"Luna 复核 · 未提示";
+    return '<section class="memPacket"><strong>'+label+'</strong>'+p.items.map(item=>{
+      const review=item.review;
+      const badge=review?(review.phase==="followup"?"追评 · ":"")+(ratings[review.rating]||"未评"):"未评价";
+      const sources=item.ids.map(i=>"#"+i).join(" ");
+      const override=item.reason?'（原分 '+Number(item.code_score).toFixed(2)+'）':"";
+      return '<div class="memItem"><small>'+esc(item.slot+' · '+sources+' · 置信度 '+Number(item.confidence).toFixed(2)+override)+
+        (p.offered?' · '+esc(badge):'')+'</small><div>'+esc(item.text)+'</div>'+
+        (item.reason?'<p>分数修正 · '+esc(item.reason)+'</p>':'')+
+        (review?.note?'<p>反馈 · '+esc(review.note)+'</p>':'')+'</div>';
+    }).join("")+'</section>';
+  }).join("");
+  return '<details class="recallEvent" '+(first?"open":"")+'><summary><span><time>#'+esc(e.id)+' · '+stamp(e.ts)+'</time><b>'+
+    esc(state[e.status]||e.status)+'</b></span><span class="stimulus">'+esc(e.body)+(e.clipped?"…（节选）":"")+'</span></summary>'+
+    '<p>'+esc(e.engine)+' · 本地 '+esc(e.fast_ms)+' ms'+(Number.isFinite(e.review_ms)?' · 后台 '+(e.review_ms/1000).toFixed(2)+' 秒':'')+
+    ' · '+esc(e.version.slice(0,8))+'</p>'+(e.error?'<p>诊断 · '+esc(e.error)+'</p>':'')+
+    explicitReads(e)+libraryCard(e)+(words||'<p>本轮没有提示旧记录。</p>')+'</details>';
+}
+const recallGrades={H:"增量帮助",R:"轨迹已有",D:"包内重复",B:"仅背景",N:"无关",S:"过时",X:"可能误导",U:"无法判断"};
+function recallStudy(events){
+  const packets=events.map(e=>e.hindsight?.evaluation).filter(e=>e?.protocol==="recall-v1");
+  if(!packets.length)return "";
+  const live=packets.filter(e=>e.cohort==="live");
+  const ratings=live.map(e=>e.reviews.at(-1)?.ratings).filter(Boolean);
+  const count=ratings.filter(s=>s.includes("H")).length;
+  const trial=packets.length-live.length;
+  const coverage=live.length?"最近已评 "+ratings.length+"/"+live.length+" 轮":"暂无正式样本";
+  return `<details class="recallStudy"><summary>召回反馈 · ${coverage}${trial?" · 试录 "+trial+" 轮":""}</summary>
+    <p>最近记录中有返回的正式轮次，${count} 轮标出增量帮助。按最新评价计，未评价与试录不计入结论。</p>
+    <p>本体对照当时可见轨迹的主观判断，未验证回答得分变化。</p></details>`;
+}
+function reviewNotes(evaluation){
+  if(!evaluation)return "";
+  const reviews=evaluation.reviews;
+  if(!reviews.length)return '<p class="recallOpinion">尚未评价</p>';
+  const note=r=>`<p class="recallOpinion"><strong>本体评价 · v${esc(r.revision)}</strong> ${esc(r.note)}</p>`;
+  const history=reviews.slice(0,-1).map(r=>note(r)+"<small>"+esc([...r.ratings].map((c,i)=>(i+1)+" "+recallGrades[c]).join(" · "))+"</small>").join("");
+  return note(reviews.at(-1))+(history?`<details><summary>历史评价</summary>${history}</details>`:"");
+}
+function thoughtEntry(entry,first){
+  const p=entry.hindsight,items=p.items||[],shown=items.filter(i=>i.offered);
+  const review=p.reviews?.at(-1);
+  const status={checking:"后台检查中",queued:"已排队",error:"检查异常",
+    checked:p.outcomes?.silent?"未产生提醒":Object.keys(p.outcomes||{}).some(k=>k.startsWith("skipped"))?"已跳过":"检查完成"};
+  const label=items.length?"已提示 "+shown.length+" / "+items.length+" 条":status[p.state]||"无记录";
+  const notes=items.map(item=>{
+    const index=review?.visible.indexOf(item.seq)??-1;
+    const grade=index>=0?recallGrades[review.ratings[index]]:"";
+    return `<div><strong>Thought #${esc(item.number)} · ${item.offered?"已提示":"未提示"}${grade?" · "+esc(grade):""}</strong>
+      <div>${esc(item.text)}</div></div>`;
+  }).join("");
+  return `<details class="recallEvent" ${first?"open":""}><summary>
+      <span><time>#${esc(entry.id)} · ${stamp(entry.ts)}</time><b>Thoughts · ${esc(label)}</b></span>
+      <span class="stimulus">${esc(entry.body)}${entry.clipped?"…（节选）":""}</span></summary>
+      <p>本地观察 · ${esc(p.model)}${p.finished?" · 后台 "+Math.max(0,p.finished-p.started).toFixed(1)+" 秒":""}</p>
+      ${review?'<p class="recallOpinion"><strong>本体评价</strong> '+esc(review.note)+'</p>':""}
+      ${explicitReads(entry)}<div class="recallHits">${notes}</div></details>`;
+}
 function memoryEntry(entry,first){
-  const done=entry.status==="ok";
+  if(entry.status==="hindsight_thoughts"&&entry.hindsight)return thoughtEntry(entry,first);
+  if(entry.packets)return workspaceEntry(entry,first);
+  const native=entry.status==="hindsight",fallback=entry.status==="hindsight_fallback";
+  const done=native||entry.status==="ok";
+  const facts=entry.hindsight?.items||[];
+  const kind={world:"事实",experience:"经历",observation:"认知"};
+  const evaluation=entry.hindsight?.evaluation;
+  const grades=evaluation?.reviews.at(-1)?.ratings;
+  const recalled=facts.map((f,i)=>{
+    const grade=grades?.[i];
+    const label=grade?`<span class="recallGrade" data-grade="${esc(grade)}">${esc(recallGrades[grade]||"无法判断")}</span>`:"";
+    return `<div><strong>${i+1} · ${esc(kind[f.kind]||"记忆")}${f.source?" · #"+esc(f.source):""}</strong>${label}<div>${esc(f.text)}</div></div>`;
+  }).join("");
+  const reviewState=evaluation?(evaluation.cohort==="pilot"?" · 试录":"")+(grades?" · 已评":" · 待评"):"";
   const local=entry.status==="TimeoutError"&&entry.hits.length>0;
-  const label=local?"联想超时 · 本地检索 "+entry.hits.length+" 条":
-    done?(entry.hits.length?"联想 "+entry.hits.length+" 条":"没有相关记忆"):
+  const label=native?(entry.hindsight?"Hindsight · "+facts.length+" 条":"Hindsight 检索"):
+    fallback?"本地原文回退":local?"联想超时 · 本地检索 "+entry.hits.length+" 条":
+    done?(entry.hits.length?"联想 "+entry.hits.length+" 条":libraryHints(entry).length?"研究库":"没有相关记忆"):
     ({running:"联想中",unknown:"无结果记录",TimeoutError:"联想超时"}[entry.status]||"联想未完成");
   const duration=Number.isFinite(entry.ms)?" · "+(entry.ms/1000).toFixed(2)+" 秒":"";
   return `<details class="recallEvent" ${first?"open":""}>
-    <summary><span><time>#${esc(entry.id)} · ${stamp(entry.ts)}</time><b>${esc(label)}${duration}</b></span>
+    <summary><span><time>#${esc(entry.id)} · ${stamp(entry.ts)}</time><b>${esc(label)}${duration}${reviewState}</b></span>
       <span class="stimulus">${esc(entry.body)}${entry.clipped?"…（节选）":""}</span></summary>
-    <div class="recallHits">${entry.hits.map(n=>`<div><strong>#${esc(n.id)} · ${esc(n.kind)} · ${esc(n.source)}</strong>
+    ${reviewNotes(evaluation)}${explicitReads(entry)}${libraryCard(entry)}<div class="recallHits">${recalled||entry.hits.map(n=>`<div><strong>#${esc(n.id)} · ${esc(n.kind)} · ${esc(n.source)}</strong>
       <div>${esc(n.body)}${n.clipped?"…（节选）":""}</div></div>`).join("")||
       `<p>${done?"本轮没有向本体提示旧记录。":"本轮没有可展示的联想结果。"}</p>`}</div>
   </details>`;
 }
 
+function memoryOverview(working,events,counts,inv,hs){
+  const last=events[0],cat=inv?.catalogue;
+  const rows=events.map(e=>({
+    refs:libraryHints(e).length,
+    hits:e.packets?e.packets.filter(p=>p.offered).flatMap(p=>p.items).length:e.hits.length,
+    reads:Object.values(e.reads||{}).reduce((n,x)=>n+x,0)
+  }));
+  const sum=field=>rows.reduce((n,r)=>n+r[field],0);
+  const shown=events.flatMap(e=>e.packets||[]).filter(p=>p.offered);
+  const items=shown.flatMap(p=>p.items);
+  const cards=[["历史候选",sum("hits")],["研究线索",sum("refs")],["主动查到",sum("reads")+" 次"]];
+  const idList=last?.packets?last.packets.filter(p=>p.offered).flatMap(p=>p.items.flatMap(i=>i.ids)):last?.hits.map(h=>h.id);
+  const ids=[...new Set(idList)].map(i=>"#"+i).join("  ");
+  const pool={lexical:"词法",semantic:"语义",fusion:"融合"}[inv?.pool];
+  const sources=inv?.sources==="user"?" · 限用户原文":"";
+  const pipeline=working?"AgentRecall 首选 · "+(inv?.adviser==="off"?"后台复核关闭":"Luna 后台复核"+(pool?" · "+pool:""))+sources:
+    "本地检索 → Luna 联想 → 提示编号，按需读原文";
+  const latest=last?'<div class="memLatest"><b>最近一次 #'+esc(last.id)+'</b> · '+
+    (last.status==="running"?"联想中":last.status==="unknown"?"无记录":(last.packets?"工作区":"经典")+
+    ' · '+(ids?'候选 '+esc(ids):'无历史候选')+' · '+rows[0].refs+' 条研究线索')+'</div>':"";
+  const store=inv?'<p>经历含 '+esc(inv.inputs)+' 条输入、'+esc(inv.answers)+' 条答复。'+
+    (inv.retired?esc(inv.retired)+' 条旧记录已退出默认召回，仍可按编号查证。':'')+'</p>':"";
+  const show=n=>n==null?"暂不可读":esc(n);
+  const catalogue=cat?'<section class="memSources"><strong>本地研究库</strong><span>'+
+    (cat.automatic?"自动联想 + 主动查阅":"仅主动查阅")+'</span><p>'+
+    ['论文笔记 '+show(cat.papers),'仓库 '+show(cat.repos),'现行记录 '+show(cat.journal),'代码索引 '+show(cat.code)].join(' · ')+
+    '</p></section>':(inv?'<p>此身份未连接研究库</p>':'<p>当前后台未提供研究库状态</p>');
+  if(hs)return '<section class="memOverview">'+store+catalogue+
+    '<p>原文与 Hindsight 分开保存，编号可用于核对原话。'+
+    (hs.compat?"服务下次加载后可查看库内统计。":"")+'</p></section>';
+  return '<section class="memOverview"><div class="memFlow">'+esc(pipeline)+'</div>'+
+    '<h3>最近 '+events.length+' 次输入</h3><div class="memStats">'+cards.map(([label,value])=>
+    '<div><span>'+label+'</span><b>'+esc(value)+'</b></div>').join("")+'</div>'+latest+
+    '<p>候选和线索按提示次数累计。主动查阅仅统计启用计数后的成功查询。均无法证明回答采用了内容。</p>'+
+    (shown.length?'<p>工作区已提示修订 '+shown.filter(p=>p.revision===1).length+' 次 · 逐项反馈 '+items.filter(i=>i.review).length+' / '+items.length+'</p>':"")+
+    '<section class="memSources"><strong>个人记忆 · 累计写入</strong><span>经历 '+esc(counts.E||0)+' · 认知 '+esc(counts.B||0)+
+    ' · 意向 '+esc(counts.I||0)+'</span>'+store+'</section>'+catalogue+'</section>';
+}
+
+function memoryStatus(hs,events){
+  const last=events.find(e=>e.status?.startsWith("hindsight"));
+  const stats=hs.counts||{};
+  const cloud=hs.memory_provider==="openai-codex"||hs.memory_llm==="gpt-6-luna";
+  const model=hs.memory_llm==="gpt-6-luna"?"GPT-6-Luna":hs.memory_llm;
+  const inference=cloud?"云端推理":hs.memory_provider==="ollama"||model==="qwen2.5vl:7b"?"本地推理":"推理模型";
+  const setup=model?'<p class="hsModel">本地存储 · '+inference+' '+esc(model)+'</p>':"";
+  const state=hs.offline?"暂时离线":hs.error?"写入待重试":hs.failed?"整合异常":
+    hs.writing?(hs.pending?"正在整合":"正在写入"):hs.pending?"等待整合":hs.compat?"已接入":"就绪";
+  const metrics=hs.offline||hs.compat?"":`<div class="memStats">
+    <div><span>文档</span><b>${esc(hs.documents||0)}</b></div>
+    <div><span>事实与经历</span><b>${esc((stats.world||0)+(stats.experience||0))}</b></div>
+    <div><span>认知</span><b>${esc(stats.observation||0)}</b></div></div>`;
+  const note=hs.offline?"保留本地原文，服务恢复后补写。":
+    hs.error?"原文已保留，下次写入时重试。":
+    hs.failed?hs.failed+" 条事实整合失败。":
+    last?.status==="hindsight_thoughts"?"Thoughts · 本地观察，按需提醒。Agent 可主动检索。":
+    last?.status==="hindsight_fallback"?"上次检索未完成，已回退到本地原文。":
+    last?.hindsight?"上次召回 "+last.hindsight.items.length+" 条 · "+last.ms+" ms":
+    "新对话在后台写入，复杂问题按需综合。";
+  return `<section class="hsOverview"><div class="hsTitle"><b>Hindsight</b><span>${state}</span></div>
+    ${setup}${metrics}<p>${esc(note)}</p></section>`;
+}
+
 function openMemory(a){
   if(!a?.memory)return;
   show(a.name+"-记忆",`<section id="memoryPanel">
-    <div class="memHead">${icon("memoryIcon")}<strong>记忆助手</strong> Luna · low <span>只读</span>
+    <div class="memHead">${icon("memoryIcon")}<strong>记忆助手</strong> <span>读取中</span>
       <button type="button">刷新</button></div>
     <div class="memBody" aria-live="polite"></div></section>`,"");
   const panel=$("memoryPanel"),body=panel.querySelector(".memBody"),button=panel.querySelector("button");
   async function load(){
     button.disabled=true;
-    body.textContent="正在读取记忆…";
+    const boxBefore=body.querySelector('input[type="search"]');
+    const term=boxBefore?.value||"",checked=body.querySelector('input[type="checkbox"]')?.checked;
+    const y=body.scrollTop;
+    if(!boxBefore)body.textContent="正在读取记忆…";
     try{
-      const {counts,events,usage}=await api({action:"memory-view",sid:a.sid});
+      const snapshot=await api({action:"memory-view",sid:a.sid});
+      const {counts,events,usage,mode,can_switch,inventory}=snapshot;
+      // An already running Web process can serve the new static assets before
+      // it can expose bank counters. Never label graph counts as Hindsight data.
+      const hs=snapshot.hindsight||(!("hindsight" in snapshot)&&events.some(e=>
+        e.status?.startsWith("hindsight")||e.reads?.hindsight||e.reads?.reflect)?{compat:true}:null);
+      const working=mode==="workspace";
       const cost=chatUsage.line(chatUsage.estimate(usage));
-      panel.querySelector(".memHead span").textContent="只读 · "+(events[0]?.status==="running"?"联想中":"按需唤醒");
-      body.innerHTML=`<div class="memStats">${[["E","经历"],["B","认知"],["I","意向"]].map(([k,label])=>
-        `<div><span>${k} · ${label}</span><b>${esc(counts[k]||0)}</b></div>`).join("")}</div>
-        ${cost?`<div class="memCost">记忆线程累计 · ${esc(cost)}（API 估算）</div>`:""}
-        <h3>最近联想</h3><p>最多显示最近 20 次输入。提示给本体的记忆不一定被采用。</p>
-        ${events.map((e,i)=>memoryEntry(e,!i)).join("")||"<p>还没有联想记录。首次直接向本体提问时会唤醒记忆助手。</p>"}`;
+      const advanced=body.querySelector(".memAdvanced")?.open;
+      panel.querySelector(".memHead span").textContent=hs?"独立记忆库":working?"Luna 工作区":"经典联想";
+      body.innerHTML=`${hs?memoryStatus(hs,events)+recallStudy(events):""}
+        <details class="memAdvanced" ${advanced?"open":""}><summary>${hs?"原文与研究库":"记忆详情与设置"}</summary>
+          ${hs?"":`<div class="memMode"><div><b>${working?"Luna 工作区":"经典联想"}</b><p></p></div>
+          ${can_switch?'<button type="button" class="memSwitch">'+(working?"恢复经典模式":"启用工作区")+'</button>':""}</div>`}
+          ${memoryOverview(working,events,counts,inventory,hs)}
+          ${!hs&&cost?`<div class="memCost">记忆线程累计 · ${esc(cost)}（API 估算）</div>`:""}
+        </details>
+        <div class="memRecallTools">
+          <h3>最近记录</h3>
+          <input type="search" aria-label="筛选最近记录" placeholder="搜索问题或记忆">
+          <label ${inventory?.catalogue?"":"hidden"}><input type="checkbox"> 只看研究库</label>
+        </div>
+        <p class="memSummary"></p>
+        ${events.map(e=>memoryEntry(e,false)).join("")||"<p>还没有记录。</p>"}`;
+      const box=body.querySelector('.memRecallTools input[type="search"]');
+      const only=body.querySelector('.memRecallTools input[type="checkbox"]');
+      const cards=[...body.querySelectorAll("details.recallEvent")];
+      function filter(){
+        const needle=box.value.trim().toLowerCase();
+        let visible=0,refs=0;
+        cards.forEach((el,i)=>{
+          const items=libraryHints(events[i]);
+          const matches=!needle||(el.textContent+" "+items.map(x=>x.ref).join(" ")).toLowerCase().includes(needle);
+          el.hidden=!matches||(only.checked&&!items.length&&!events[i].reads?.library);
+          if(!el.hidden){
+            visible++;
+            if(items.length)refs++;
+          }
+        });
+        body.querySelector(".memSummary").hidden=!needle&&!only.checked;
+        body.querySelector(".memSummary").textContent="显示 "+visible+" / "+events.length+" 次 · "+refs+" 次附研究出处";
+      }
+      box.value=term;
+      only.checked=!!checked;
+      box.oninput=only.onchange=filter;
+      filter();
+      body.scrollTop=y;
+      const toggle=body.querySelector(".memSwitch");
+      if(toggle)toggle.onclick=async()=>{
+        toggle.disabled=true;
+        button.disabled=true;
+        try{
+          await api({action:"memory-mode",sid:a.sid,mode:working?"classic":"workspace"});
+          await load();
+        }catch(e){
+          body.querySelector(".memMode p").textContent=e.message;
+          toggle.disabled=false;
+        }finally{button.disabled=false}
+      };
     }catch(e){body.textContent=e.message}
     finally{button.disabled=false}
   }
+  const state=x=>JSON.stringify([x?.active_id,x?.state,x?.updated]);
+  let previous=state(a);
+  panel.syncMemory=()=>{
+    if(button.disabled||!$("dialog").open||panel.contains(document.activeElement))return;
+    const next=state(data.bySid.get(a.sid));
+    if(previous!==next){previous=next;load()}
+  };
   button.onclick=load;
   load();
 }
@@ -127,7 +350,7 @@ function agentList(){
       }
     }
     const match=node.a.name.toLowerCase().includes(q);
-    node.memory=node.a.memory&&(match||(node.a.name+"-记忆 记忆助手 luna").toLowerCase().includes(q));
+    node.memory=node.a.memory&&(match||(node.a.name+"-记忆 记忆助手 luna hindsight").toLowerCase().includes(q));
     if(match||node.memory){
       for(let n=node;n&&!n.visible;n=n.parent)n.visible=true;
     }
@@ -194,7 +417,7 @@ function details(a){
   const links=a.memory?[`<button type="button" data-memory="${esc(a.sid)}">${icon("memoryIcon")}记忆助手 · ${esc(a.name)}-记忆</button>`]:[];
   if(a.memory){
     fields["KoKoRo"]=a.profile?a.profile.model+" · "+a.profile.effort:"Astra · "+a.memory.effort;
-    fields["记忆助手"]="Luna · low，按需唤醒";
+    fields["记忆助手"]="独立记忆，点开查看引擎与记录";
     fields["执行 Worker"]=data.agents.filter(x=>x.owner_sid===a.sid&&!x.closed_at)
       .map(x=>x.name+(x.worker_model?" · "+x.worker_model+" · "+x.worker_effort:"")).join("、")||"暂无";
     fields["继承记录"]=(a.memory.count||0)+" 轮 · 快照";
@@ -572,6 +795,7 @@ function create(owner){
         <p class="hint" id="inheritNote" hidden>复制来源已完成的用户对话与答复，可能含私人资料。仅作独立快照，不同步之后的修改和删除。</p>
         <label>身份与职责<textarea name="identity" rows="2" maxlength="1500" placeholder="可选，例如负责 KoKoRo 项目的开发与维护"></textarea></label>
         <label>本体<select name="effort"><option value="high">Astra · High</option><option value="medium">Astra · Medium</option><option value="low">Astra · Low</option></select></label>
+        ${data.supports_luna_workspace?'<label><input type="checkbox" name="lunaWorkspace">Luna 工作区 · 本地先给正文，后台异步复核</label>':""}
         <label><input type="checkbox" name="withWorker" checked>持久执行 Worker · Luna xhigh</label>
         <label><input type="checkbox" name="withHeartbeat">空闲时定期唤醒</label>
         <label hidden id="heartField">间隔（分钟）<input name="interval" type="number" min="1" max="525600" value="30" disabled required></label>
@@ -583,7 +807,7 @@ function create(owner){
     const config=profileSubmission();
     if(v.withMemory&&!owner&&!(schema&&config.profile)){
       config.memory=config.profile?{worker:false}:{
-        worker:!!v.withWorker,source:v.source||null,identity:v.identity,effort:v.effort,
+        ...(v.lunaWorkspace?{workspace:true}:{}),worker:!!v.withWorker,source:v.source||null,identity:v.identity,effort:v.effort,
         heartbeat:v.withHeartbeat?Number(v.interval):0
       };
     }

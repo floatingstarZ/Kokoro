@@ -1,0 +1,33 @@
+group,name,arxiv,window_first_submitted,openalex,cumulative,citing_works_in_window,main_locomo,main_longmemeval,pdf_pages,protocol,pdf_sha256
+新作,RAW-RAG,2610.30755v1,2026-10-22,W7223380245,18,,1,1,5–6、38,"LoCoMo 四类 1,540 问，LongMemEval-S 500 问，MEME，MemoryAgentBench。BEAM-1M 只比较写入成本。",7e5d208d9af9a44f3ad1e65b57576e0ddb9855330e16340c5d0063193366a042
+新作,MemT-1.0,2610.26825v6,2026-10-19,W7223001506,11,,1,1,18、20,表 2 共 11 套。LoCoMo，LongMemEval-S，BEAM-1M，MemoryAgentBench，MemBench，ImplicitMemBench，PersonaMem，PS-Bench，PerMemSafe，Memora，MemOps。,fd57d7a30eef3274fae6ce72ed29e25ad267f37834f5366dc5699f6da1186a35
+新作,Memory Tax · Net Value,2610.34073v1,2026-10-25,W7224013415,9,,0,1,2–3、6,表 1 用 LongMemEval-S、PersonaMem-v2 的 20%、MINT-Eval 的 10%。图 7 另有 LoCoMo 与 LongMemEval-M 等检索对照。,80f8b607cd2ba1e9b55a00b2065869e62d906fe233b6827b697f1c61073c8fc8
+新作,LEDGER,2611.20927v1,2026-11-16,W7235583923,6,,0,1,5–7,LongMemEval-S 分七层各取 30 问，共 210 问，含拒答。另有持续变化的编程任务。,0dacd41f6af23a16dea1ca24fa706183de0a4222af1b41da0438c0faf25a27c1
+新作,MemFit,2610.00872v1,2026-10-01,W7216504145,5,,1,1,6–8,LoCoMo 去对抗题，LongMemEval-S 500 问，MemGallery。,d09dd76eef09cac2bfffcb21fa8c983071aa570ca6ace1285894a77fd259f690
+新作,Mem++,2610.02002v1,2026-10-01,W7216530988,5,,1,1,6–7,"LoCoMo 四类 1,540 问，LongMemEval-S，OrgMemBench。",6af381626a845c0ada5a42a87dcc08fe897ecf0b939222aa46f228076f727c0c
+新作,Do Conversational Agents Need Explicit Memory?,2610.24671v1,2026-10-17,W7223014620,5,,0,1,4–5,LongMemEval-S 500 问，BEAM-100K 取 20 个对话各 20 问。,d12bdf1be2dc369f7b7c556b211b7c0ba7d82bc32c6ea9fc8405e4474f2e604b
+新作,MemoryTax · Bitter Lesson,2610.29823v1,2026-10-21,W7223250543,5,,1,0,1–3,LoCoMo 只取 1 个对话，419 轮、152 问。与前面的 Net Value 是两篇论文。,2072c9ff8287ccc30e4929dbedbd2bf945240436c7811521843f259711d4b1c9
+经典,A-MEM,2502.12110v11,,W4407759090,2134,703,1,0,5,LoCoMo 含对抗题，另测 DialSim。论文所述题量不能直接映射到今天的 locomo10。,fec32b521c4a1f793442bf1aeb26139c583078350d1cd4ab8f4eccc54a0694f0
+经典,Mem0,2504.19413v1,,W4416895257,1764,535,1,0,6、8–9,LoCoMo，排除对抗题，表 1 按四类报告。,bec870b657aa73405275a6d8fe27bcd4271799e028bc62986ab9c4cd27a3712d
+经典,Zep,2501.13956v1,,W4406840428,960,356,0,1,5–7,DMR 和 LongMemEval-S。,d26f7eb599540e8b14d75e7efda58a07661abbb1b864e58323b5768475a15d42
+经典,MemoryOS,2506.06326v1,,W4416035609,481,137,1,0,5–7,LoCoMo、GVD。,550f4c4df9453de94b95a76a4b26ecd30b81c80be28541d3ddedb39bd9b01fbe
+经典,LightMem,2510.18866v4,,W4416057654,329,122,1,1,6,LongMemEval-S 和 LoCoMo，关注增量处理。,7e9a8e9f39c616528d543ce8520606d47d56032eb004b55d452d0dce5725c23e
+经典,MemOS,2507.03724v4,,W4415163064,317,94,1,1,23–25,LoCoMo、LongMemEval、PreFEval、PersonaMem。表 4 未据此判定 S 或 M。与 MemoryOS 分列。,9b9b71b61487ce9f01d2de014b80201d9a30c4fd43effa33e84ef7d2db824977
+经典,SimpleMem,2601.02553v3,,W7118586615,236,79,1,1,4–5,LoCoMo 含对抗类指标，LongMemEval-S。,8752aa223e004ca286995bc1e8cbde8e89e67ad3aeb9ba0266f3ccab3cc11078
+经典,Hindsight,2512.12818v1,,W4417452330,104,30,1,1,19–20,LongMemEval-S 500 问，LoCoMo。,1c0bb9fd4e53f45107e587766d6fc3b4b3441877567b17bdbbb5172015c120d4
+十二月,LongMemOS,2612.04831v1,2026-12-03,W7240555148,0,,-,-,4,"LongMemEval-S 和 M、LoCoMo 1,540 常规问与 446 对抗问分报、BEAM-1M 与 10M、PersonaMem-v2 128k、MemoryAgentBench。",f16a2fe2e30a06c93b381ef3575ca7e7f8f4bc8dc4f3474d6bd699d8a399b4ba
+十二月,IMPRINT,2612.30095v1,2026-12-18,W7253787458,0,,-,-,7、29,"LoCoMo 1,986 问，LongMemEval 每问约 502 个会话。检索评估排除 30 道拒答题。",bd561ca8f2c855c788fb55bed9d7e068d168e33e48aaf541f72e9c837044af67
+十二月,T-MEM,2612.34037v1,2026-12-21,W7253990495,0,,-,-,4–6,LoCoMo 与 LongMemEval-S，关注证据版本。,095439c7ce668c183bdbdfac493ed19d6e560bedce7513037d09a45142a00b3a
+十二月,What Matters Under a Token Budget?,2612.40094v1,2026-12-24,W7254366847,0,,-,-,6,LongMemEval-S 抽取 100 问后评估符合条件的 84 问，LoCoMo 取 200 问。,0ab170cf548e77c6341142ed8983cddd63b057f7d992f106546d2e7fe36f5455
+专项,BEMULA,2610.18052v1,2026-10-13,W7221750226,19,,-,-,8,按请求遗忘的专门任务。第 6 页提及 LongMemEval 不计为该任务的实验。,983e236cccfaa595b0d66c47c650aac6c24a88cb00ca1b0aeabefe219b415652
+专项,PACMI,2610.05732v1,2026-10-05,W7213494525,18,,-,-,5,级联失效用自建五领域 100 案例、300 查询。,7220535c4481675b2bf3d725694fc4af214a07d6d4452dc2336e0a8d576cb8dd
+专项,PFM,2610.10265v1,2026-10-07,W7221003972,8,,-,-,5、7–8,"主测 1,200 个合成案例。另取 LongMemEval 更新题 32/78、合并 LoCoMo 十段对话诊断归属错误。",d8991841cc02d44050c5eedbbb4abbbb5fb06f521a24e1d24f823053b9293ae1
+专项,MemPABench,2610.30485v1,2026-10-21,W7223409854,6,,-,-,8,交互偏好，检查用户是否需要重复说明。,27d08c99b34f5d6c74fe3f47ccf76b9d565707e0d450c8a71f13595766ddabb6
+专项,WikiTrace,2611.14320v1,2026-11-10,W7225802316,6,,-,-,5,ALFWorld、ScienceWorld、PlanCraft、τ³-bench、AppWorld，关注任务执行。,0f434777c9a3220be87bbc4a5f0c9f952300a9ba55fdcf8788b37c3f525ba8cd
+专项,StateChangeBench,2611.02912v1,2026-11-02,W7225180655,5,,-,-,7,状态改变及其后果，50 个案例含 17 个困难负例。,96f8e76a675333902ffc5dfb6ce1f5c89c8c9bb7905aed41104067bb6696ffdb
+专项,StaleBench,2611.19752v1,2026-11-15,W7234730779,5,,-,-,5,过时检索，TempLAMA 468 条测试事实。,c5f0bf38d641e1fb3ac11d772d4d5fa08fb971aa96ca0c1164354921b555622f
+专项,GrepMem,2611.25123v1,2026-11-18,W7237130965,5,,-,-,5,BCP-Multi、AMA-Bench 文件与流式任务、ContextBench KV 与 Log。,4c326287da5d8419debf6bcbfe583d6e77945dd018ce35fca9f5e0ceea3502db
+专项,When Is a Memory Safe Enough to Act On?,2610.31446v1,2026-10-22,W7223294280,5,,-,-,7–9,ToolSandbox 和 AppWorld，关心行动前是否核验。,003d16c3133fc952183655ba0160d30e2d396e5501e0afdd3782603eaf62492c
+专项,MemDev-Bench,2610.27524v1,2026-10-20,W7223152298,5,,-,-,4–5,真实仓库历史上的代码任务。,557765bda209cc377ca9c6d918df4c80d29ecdfa7e66c2999d5295b3d1d1a776
+边界,MemGPT,2310.08560v2,,W4387636003,4048,1318,-,-,5,更早一代采用 MSC 的深度记忆检索与开场生成。,9f674bcff69c86f11c813dcfad613d8841f5f8ed17979e3c4df06a91df7762e0
+边界,MemEvolve,2512.18746v1,,W7117140353,156,56,-,-,8–9,跨任务经验学习用 WebWalkerQA、xBench、TaskCraft、GAIA。,51ca8a0ca349b7ad111b5380148c6dd34fa4d16f933ac58677fc2246b1566dd5

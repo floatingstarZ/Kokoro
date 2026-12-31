@@ -1,0 +1,27 @@
+{
+  "seed": "mini-v1",
+  "locomo": {
+    "source": "github",
+    "repo": "snap-research/locomo",
+    "revision": "3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376",
+    "files": {
+      "data/locomo10.json": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4"
+    }
+  },
+  "base": "7b6438cecfcc90069363cc9140cc4e03ca4249ae7715cd395e0b6eb55b9caa69",
+  "excluded": "0d0ca587d47a929628893121f749b201fbd7c06b2ae270fe762b9c41980b821a",
+  "samples": {
+    "referent": "3e77da8735602d627bb99a156985f15ffb7809a1e682df4b52de38d9a07c0867",
+    "dc-retail": "a9835972964208d42d8bacb89052710fcfd9f42310f18fb1271ac87aa56cce1f",
+    "cognoscenti": "98d4fbce1533c5235927dafad1c3019d5cc973f6b56ed0c8f5d91db01f0111ff",
+    "groupassist": "8e377a0cac87b7c0112d8c92ca85f61dd68efb23c9d7e4823dd3f737217f364e",
+    "namr": "7c83d1ded9a3f144f38f93029349e8c98953a936978909a208968318d44a3cc7",
+    "drift": "d264955ee86bcbe81334858fd8fe8ef595c3685d1be2f81dc445f10910e8b1db",
+    "forget": "ba7a8cd9c66ca02234b34b16689e21a90476bcc91d563e14043bb3589e6a94f4",
+    "longmemeval-s": "7e8888647e3ebae42e924cfeaee6529af6109f3c6552443c2a8868ec033e0035",
+    "qa-abstain": "803d41a0b5e2bfafefc44cef91de1b21c2934b5c05ff50703a3918813ffd1a71",
+    "qa-no-user-target": "86ec9604daaa5291f542022c11c1e67fb0e43b8fd017449079cb5dcd79d5a199",
+    "locomo": "9b15b6f5e7bd736e1bb12baebd8a7ce3e839d303fdc6ccb63cbbee085599ed7a",
+    "qa-adversarial": "2f4ddcb38b0446df50d5c2369685b4b7d0c2cdca6a5b991569a88087d15ea81f"
+  }
+}

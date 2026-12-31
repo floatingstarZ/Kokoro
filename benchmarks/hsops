@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+umask 077
+cd "$(dirname "$0")/.."
+D=.kokoro/benchmarks/hsops
+py=.kokoro/benchmarks/alignment/env/bin/python
+step=${1:-check}
+workers=${2:-4}
+case "$workers" in [1-9]|1[0-6]) ;; *) echo 'workers must be 1..16' >&2; exit 2;; esac
+case "$step" in
+  setup)
+    "$py" -B benchmarks/hsops_setup.py
+    docker --context colima build -t sdebench-base - < "$D/amb/sdebench/Dockerfile"
+    docker --context colima build -t sdebench-agent-codex - < "$D/amb/sdebench/Dockerfile.agent-codex"
+    ;;
+  prepare)
+    "$py" -B benchmarks/reflect13.py prepare
+    "$py" -B benchmarks/sde_mini.py prepare ;;
+  infer)
+    "$py" -B benchmarks/reflect13.py infer "$workers"
+    "$py" -B benchmarks/sde_mini.py infer --workers "$workers" ;;
+  grade)
+    "$py" -B benchmarks/reflect13.py judge "$workers"
+    "$py" -B benchmarks/sde_mini.py grade --workers "$workers" ;;
+  regrade) "$py" -B benchmarks/hsops_verify.py --regrade ;;
+  check) "$py" -B benchmarks/hsops_verify.py
+         "$py" -B benchmarks/hsops_report.py ;;
+  export) "$py" -B benchmarks/hsops_report.py --export ;;
+  run)
+    for stage in prepare infer grade check; do ./benchmarks/hsops "$stage" "$workers"; done ;;
+  *) echo 'setup | prepare | infer | grade | regrade | check | export | run [workers]' >&2; exit 2 ;;
+esac

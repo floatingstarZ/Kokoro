@@ -26,6 +26,8 @@ const path=require("node:path");
       await page.fill("#modal [name=name]","初见");
       assert.equal(await page.isChecked("[name=withMemory]"),false);
       await page.check("[name=withMemory]");
+      assert.equal(await page.isChecked("[name=lunaWorkspace]"),false);
+      await page.check("[name=lunaWorkspace]");
       assert.equal(await page.isChecked("[name=withWorker]"),true);
       assert.equal(await page.isChecked("[name=withHeartbeat]"),false);
       assert.ok(await page.isDisabled("[name=interval]"));
@@ -52,12 +54,23 @@ const path=require("node:path");
       await memory.click();
       await page.locator("#memoryPanel .memStats").waitFor();
       assert.match(await page.innerText("#memoryPanel"),/还没有联想记录/);
+      await page.locator(".memSwitch",{hasText:"恢复经典模式"}).click();
+      await page.locator(".memSwitch",{hasText:"启用工作区"}).click();
+      await page.locator(".memSwitch",{hasText:"恢复经典模式"}).waitFor();
       const fallback=await page.evaluate(()=>memoryEntry({
         id:4,ts:1,status:"TimeoutError",body:"输入",ms:16000,
         hits:[{id:1,kind:"E",source:"当前输入",body:"旧记录"}]
       },true));
       assert.match(fallback,/联想超时 · 本地检索 1 条/);
       assert.match(fallback,/旧记录/);
+      const revised=await page.evaluate(()=>memoryEntry({
+        id:5,ts:1,status:"late",body:"输入",engine:"AgentRecall",fast_ms:11,version:"12345678",
+        packets:[{revision:1,offered:false,items:[{slot:"A",text:"<img src=x>",ids:[1],
+          confidence:.8,code_score:.5,reason:"<script>",review:null}]}]
+      },true));
+      assert.match(revised,/本轮已结束 · 未提示修订/);
+      assert.match(revised,/原分 0.50/);
+      assert.doesNotMatch(revised,/<img|<script/);
       await page.locator(".memHead button").click();
       await page.locator(".memStats").waitFor();
       assert.ok(await page.isHidden("#confirm"));

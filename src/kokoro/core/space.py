@@ -613,6 +613,7 @@ class Space:
             supports_team_scope=True,
             supports_decisions=True,
             supports_memory=True,
+            supports_luna_workspace=True,
             supports_profiles=not self.scope,
             supports_patrol=True,
         )
@@ -726,6 +727,12 @@ class Space:
                     if entry["profile"]:
                         entry["profile"] = {"name": entry["profile"]["name"]}
             return dict(overview, self=sender, supports_return_result=True, supports_team=True)
+        if op == "memory-mode":
+            if sender != "user":
+                raise RequestError("仅主人可调整记忆工作区")
+            from kokoro.memory.workspace import change
+
+            return change(self, data.get("sid"), data.get("mode"))
         if op == "team-scope" and sender == "user":
             return team_scope.enable(self, data)
         if op == "team" and sender == "user":

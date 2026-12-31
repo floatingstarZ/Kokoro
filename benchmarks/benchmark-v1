@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+umask 077
+cd "$(dirname "$0")/.."
+exec .kokoro/benchmarks/alignment/env/bin/python -B benchmarks/benchmark_v1.py "$@"
