@@ -182,3 +182,4 @@ v0.11.0 从 `22535d5` 起支持在侧栏[跨 Agent 查看最新回复](v0.11.0/g
 2026-12-28 · [v0.18.0 Luna 记忆工作区、候选反馈与回退](v0.18.0/README.md) · [交互时序和 34 题账本](v0.18.0/memory-workspace.html) · [统一判分和逐题差异](v0.18.0/benchmark.md) · [实验 003 复现](../experiments/003_luna_memory/README.md)
 
 - [v0.00.0 · kokoro-memory 独立研究分支与本地研究库](v0.00.0/README.md)
+- [v0.00.1 · Research Agent 记忆优化目标、Mini200-Hard 与同题基线](v0.00.1/MEMORY_GOAL.md)

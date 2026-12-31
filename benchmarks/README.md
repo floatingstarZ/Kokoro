@@ -1,5 +1,9 @@
 # KoKoRo Memory 评测基准
 
+**[Research Agent 从这里开始 · /goal 与实验设计](../docs/v0.00.1/MEMORY_GOAL.md)**
+
+[锁定的 Mini200-Hard 与 Fresh50](mini200/README.md) · [Hindsight、Mem0 等八组同题基线](mini200/baselines.csv) · [主动搜索种子](mini200/SEEDS.md) · [逐题账本计分](mini200/score.py)
+
 **[Memory Leaderboard · Codex Agent + Memory · Mini700 主榜](http://127.0.0.1:8792/leaderboard/)** · [初始约定 v1](http://127.0.0.1:8792/leaderboard/?view=main#mainContract)
 
 [统一评测 v017](http://127.0.0.1:8792/Notes/BenchmarkV1.md) · [LoCoMo 140 题 × 5 组](http://127.0.0.1:8792/Notes/LoCoMo140.csv) · [编码任务 61 题 × 3 轮 × 3 组](http://127.0.0.1:8792/Notes/SDE61.csv) · [冻结版网页](http://127.0.0.1:8792/leaderboard/releases/v017/index.html)

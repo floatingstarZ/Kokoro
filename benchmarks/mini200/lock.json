@@ -1,0 +1,16 @@
+{
+  "name": "Mini200-Hard v1 + Fresh50",
+  "seed": "KoKoRo/mini200-hard/v1/20261231",
+  "sha256": {
+    "../mini700.lock.json": "e84a41e6d4fb5ef6a4669d35ef5b23043e6066ca1f91e80e49c3da20fb71c17d",
+    "../results/baselines.csv.gz": "d48260f41f747a21167bdea4c8fac7276ee768c569c66f39de09f3570b213e85",
+    "../results/datasets.json": "8e52f518e4c74619b2c6b592cf2860111426a6b84d7ce9b0208a3ccb3935c031",
+    "../results/file-memory.csv.gz": "de944747fd5596330cb251cbfdbae59fe4b98aaa1675eae3efa30c797a992e12",
+    "baselines.csv": "7a886515c550647797b7ab369b1365eca968c4c9829f9eed6835845374890ab5",
+    "long-groups.json": "846e728dae6fb08208a0d0cee1c675de88ca4917bb43184e23570ae71869435b",
+    "panel.csv": "cda833e6e3bce6ee3a4eeeae3a38d96953eccb66e5bb0492a4747270c83fbfd7",
+    "panel.py": "f98c0c3d38dd2305cad8c9a465ffe13d2768298faf375cee7d5766393c948dba",
+    "pool.json": "0badb557b111a6072cc8f72132139669becf9a2a40be6fe576383f3ef8854f1e",
+    "score.py": "762d716bc74e26e325dcee61c4f7d2259ee7fa597ca8c756c88bfb095ae0d0f9"
+  }
+}
