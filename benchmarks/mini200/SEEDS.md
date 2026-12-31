@@ -13,6 +13,17 @@
 
 唯一分差来自一题开课日期互相矛盾的记录。V10 同时给出了两种时长，裁判接受其中一种。仅凭这道题无法判断 V10 稳定更强。保留两者分别代表低消耗和较高得分的起点。**Mini200 与 Fresh50 的 V7、V10 尚待实跑。**
 
+### V9 和 V10 的特化代价
+
+旧 G20 中，V9 和 V10 共享同一会话重排实现，改动集中在 Skill。重新按题核对后得到下表。Skill 采用 cl100k_base 计数，Agent token 来自实际模型用量。
+
+| 配置 | Skill token | 答对 | 题均 Agent token | 工具总次数 |
+|---|---:|---:|---:|---:|
+| V9 | 53 | 17/20 | 2,584.00 | 45 |
+| V10 | 44 | 18/20 | 3,200.75 | 54 |
+
+V10 在 14 道题上更省 Agent token，但均值上升 23.9%。例如第 4 题两版都答对，操作从 2 次增至 7 次，Agent 用量从 2,416 增到 9,691。唯一多得分的仍是上面的争议题。这组事后比较只说明短提示和短轨迹是两件事。没有对齐完整开发成本，也没有重复试验，无法据此断言哪条策略更强或学习它更便宜。
+
 ## 复用与移植的边界
 
 原实验工作树的本地参考代码在 `benchmarks/trackb/` 下。`memory_tools.py` 约束操作，`hard10/semantic.py` 构建向量，`hard10/fusion.py` 与 `hard10/h10episodes.py` 实现排序，`general20/` 留有旧评测适配。公开分支保留下面的算法和原 Skill，旧工作树的私有实验目录、索引及模型不随此文档分发。可以使用已提交的 [library.py](../filesearch/library.py)、[retrieve.py](../filesearch/retrieve.py) 和 [address_session.py](../filesearch/next/address_session.py) 搭建适配。后者是另一份原型，预算和接口需要按此处核对。

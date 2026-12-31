@@ -1,7 +1,7 @@
 > **[Research Agent · 记忆优化目标与可复制的 /goal](docs/v0.00.1/MEMORY_GOAL.md)**　·　memory/v0.00.1
 >
-> 先逐套优化，再合并为一套主动搜索系统。目标为 Test100 五套均分 ≥85、题均 Agent ≤3,500 token。
-> [Mini200-Hard 与 Fresh50](benchmarks/mini200/README.md) · [八组同题基线](benchmarks/mini200/baselines.csv) · [V7 / V10 的检索与 Skill](benchmarks/mini200/SEEDS.md) · 下方 v0.00.0 保留历史成绩。
+> 先逐套优化，再让一套主动搜索系统按需复用场景策略，合计最多 100 轮。目标为 Test100 五套均分 ≥85、题均 Agent ≤3,500 token。
+> **[技术手册与实验目录](docs/v0.00.1/memory/README.md)** · [Mini200-Hard 与 Fresh50](benchmarks/mini200/README.md) · [八组同题基线](benchmarks/mini200/baselines.csv) · [V7 / V10 的检索与 Skill](benchmarks/mini200/SEEDS.md) · 下方 v0.00.0 保留历史成绩。
 
 ![KoKoRo · 主 Agent 创建决策分身，分身调度 Worker 并接收回信](docs/v0.11.0/kokoro.svg)
 

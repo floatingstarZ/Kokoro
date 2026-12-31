@@ -2,7 +2,7 @@
 
 **[Research Agent 从这里开始 · /goal 与实验设计](../docs/v0.00.1/MEMORY_GOAL.md)**
 
-[锁定的 Mini200-Hard 与 Fresh50](mini200/README.md) · [Hindsight、Mem0 等八组同题基线](mini200/baselines.csv) · [主动搜索种子](mini200/SEEDS.md) · [逐题账本计分](mini200/score.py)
+[记忆系统技术手册](../docs/v0.00.1/memory/README.md) · [锁定的 Mini200-Hard 与 Fresh50](mini200/README.md) · [Hindsight、Mem0 等八组同题基线](mini200/baselines.csv) · [主动搜索种子](mini200/SEEDS.md) · [逐题账本计分](mini200/score.py)
 
 **[Memory Leaderboard · Codex Agent + Memory · Mini700 主榜](http://127.0.0.1:8792/leaderboard/)** · [初始约定 v1](http://127.0.0.1:8792/leaderboard/?view=main#mainContract)
 
